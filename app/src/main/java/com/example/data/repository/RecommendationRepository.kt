@@ -94,7 +94,7 @@ class RecommendationRepository(
                 !forceRefresh
 
             if (isDuplicateContext) {
-                val cachedDua = duaRepository.getVerifiedDuaById(aiSettings.lastAiDuaId!!)
+                val cachedDua = duaRepository.getVerifiedDuaById(aiSettings.lastAiDuaId)
                 if (cachedDua != null) {
                     prefsRepo.setActiveDua(cachedDua.id, "ক্যাশড AI সুপারিশ", RecommendationSource.AI)
                     return RecommendationResult(cachedDua, RecommendationSource.AI, "ক্যাশড AI সুপারিশ", context.timeSlot)

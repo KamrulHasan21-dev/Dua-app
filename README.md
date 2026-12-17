@@ -355,11 +355,11 @@ To uphold strict religious-content rules:
 ## GitHub Actions
 
 Workflow defined in `.github/workflows/android-build.yml`:
-- Runs on `push` and `pull_request` to `main`.
-- Sets up JDK 17 with Gradle dependency caching.
-- Executes `./gradlew :app:testDebugUnitTest`, `./gradlew :app:lintDebug`, and `./gradlew :app:assembleDebug`.
-- Supports optional signed release APK build when GitHub Secrets (`SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`) are configured.
-- Uploads APK and test/lint reports as workflow artifacts.
+- Runs on `push` and `pull_request` to `main` (plus `workflow_dispatch`).
+- Sets up JDK 21 (Temurin), Android SDK 36 (`android-actions/setup-android@v3`), Gradle caching, and restores `debug.keystore` from `debug.keystore.base64` when missing.
+- Executes `./gradlew :app:testDebugUnitTest` (with `2048m` test heap and full test logging), `./gradlew :app:lintDebug`, and `./gradlew :app:assembleDebug`, piping full logs into `ci-logs/`.
+- Supports optional signed release APK build when GitHub Secrets (`SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_PASSWORD`) are configured.
+- Includes an `if: always()` diagnostic log collector that parses JUnit XML test failures and Gradle error tails into `$GITHUB_STEP_SUMMARY` and uploads `ci-error-and-test-logs` artifacts.
 
 ---
 
@@ -385,7 +385,7 @@ Workflow defined in `.github/workflows/android-build.yml`:
 - [x] Home, Widget Customization, Dua Library (with detail sheet), and Settings screens
 - [x] Jetpack Glance Home Screen Widgets (`AdaptiveDuaGlanceWidget`, `AdaptiveDuaWidgetReceiver`, `WidgetActions`, `WidgetPinHelper`)
 - [x] WorkManager background interval scheduler (`WidgetRefreshScheduler`, `WidgetUpdateWorker`, `BackgroundIntervalEngine`)
-- [x] GitHub Actions CI workflow (`.github/workflows/android-build.yml`)
+- [x] GitHub Actions CI workflow (`.github/workflows/android-build.yml`) with JDK 21, SDK 36 setup, keystore restore, and diagnostic error logging
 - [x] Unit + Robolectric tests (`RecommendationEngineTest`, `VerifiedDuaImporterTest`, `OpenAiCompatibleProviderTest`, `ExampleRobolectricTest`, `ExampleUnitTest`) and build verification
 
 ### Pending
@@ -394,6 +394,10 @@ Workflow defined in `.github/workflows/android-build.yml`:
 ---
 
 ## Changelog
+
+### v1.0.1 (CI Fix & Error Log System)
+- Updated `.github/workflows/android-build.yml` to use JDK 21, configure Android SDK 36 & licenses, restore `debug.keystore` from `debug.keystore.base64`, and collect structured CI error/test logs into `$GITHUB_STEP_SUMMARY` and `ci-error-and-test-logs` artifacts.
+- Updated `app/build.gradle.kts` `testOptions.unitTests` with `maxHeapSize = "2048m"` and `TestExceptionFormat.FULL` logging.
 
 ### v1.0.0 (Verified Build & Test Pass)
 - Implemented complete Adaptive Dua Android application in Kotlin, Jetpack Compose, Material 3, Jetpack Glance, Room, DataStore, WorkManager, and Retrofit/OkHttp/Moshi.
