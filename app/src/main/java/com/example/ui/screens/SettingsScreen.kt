@@ -58,6 +58,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.example.data.backup.RestoreConflictStrategy
 import com.example.data.local.prefs.BackgroundUpdateMode
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.InterFontFamily
@@ -77,15 +83,49 @@ fun SettingsScreen(
     onToggleAiEnabled: (Boolean) -> Unit,
     onTogglePersonalization: (Boolean) -> Unit,
     onSetBackgroundMode: (BackgroundUpdateMode) -> Unit,
+    onToggleChangeDuaOnAppOpen: (Boolean) -> Unit,
+    onToggleBedtimeProtection: (Boolean) -> Unit,
+    onToggleBedtimeOverride: (Boolean) -> Unit,
+    onUpdateBedtimeWindow: (Int, Int) -> Unit,
+    onApplyRecommendedBedtimeHours: () -> Unit,
+    onSelectBedtimeDua: (String) -> Unit,
     onUpdatePersonalContext: (routineNote: String, focusKeywords: String, sleepHour: Int, wakeHour: Int) -> Unit,
     onSavePersonalContext: () -> Unit,
     onClearPersonalContext: () -> Unit,
     onResetLearnedPreferences: () -> Unit,
     onClearAllLibraryData: () -> Unit,
+    onExportBackupToUri: (android.net.Uri, String, Boolean) -> Unit,
+    onInspectBackupFromUri: (android.net.Uri, String) -> Unit,
+    onConfirmRestoreBackup: (RestoreConflictStrategy) -> Unit,
+    onDismissRestoreConfirmation: () -> Unit,
     onClearStatus: () -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var showRestoreDialog by remember { mutableStateOf(false) }
+    var pendingExportPassphrase by remember { mutableStateOf("") }
+    var pendingExportIncludeApi by remember { mutableStateOf(false) }
+    var pendingImportPassphrase by remember { mutableStateOf("") }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri != null && pendingExportPassphrase.isNotEmpty()) {
+            onExportBackupToUri(uri, pendingExportPassphrase, pendingExportIncludeApi)
+        }
+        pendingExportPassphrase = ""
+        pendingExportIncludeApi = false
+    }
+
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null && pendingImportPassphrase.isNotEmpty()) {
+            onInspectBackupFromUri(uri, pendingImportPassphrase)
+        }
+        pendingImportPassphrase = ""
+    }
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage
@@ -317,7 +357,28 @@ fun SettingsScreen(
                     }
                 }
 
-                // 3. Personal Context
+                // 3. App-Open Randomization & Bedtime Protection
+                AppBehaviorAndBedtimeSection(
+                    behavior = state.appBehavior,
+                    isBedtimeActiveNow = state.isCurrentlyInBedtimeProtection,
+                    availableSleepingDuas = state.availableSleepingDuas,
+                    onToggleChangeOnAppOpen = onToggleChangeDuaOnAppOpen,
+                    onToggleBedtimeProtection = onToggleBedtimeProtection,
+                    onToggleBedtimeOverride = onToggleBedtimeOverride,
+                    onUpdateBedtimeWindow = onUpdateBedtimeWindow,
+                    onApplyRecommendedHours = onApplyRecommendedBedtimeHours,
+                    onSelectBedtimeDua = onSelectBedtimeDua,
+                )
+
+                // 4. Backup & Restore
+                BackupAndRestoreSection(
+                    isBusy = state.isBackupBusy,
+                    hasStoredApiKey = state.hasStoredApiKey,
+                    onOpenExportDialog = { showExportDialog = true },
+                    onOpenRestoreDialog = { showRestoreDialog = true },
+                )
+
+                // 5. Personal Context
                 SettingsSectionCard(
                     icon = Icons.Outlined.PersonOutline,
                     title = "ব্যক্তিগত প্রসঙ্গ ও রুটিন",
@@ -359,7 +420,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // 4. Theme Settings
+                // 6. Theme Settings
                 SettingsSectionCard(
                     icon = Icons.Outlined.Palette,
                     title = "থিম সেটিংস",
@@ -379,7 +440,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // 5. Learning & Data Management
+                // 7. Learning & Data Management
                 SettingsSectionCard(
                     icon = Icons.Outlined.Psychology,
                     title = "লার্নিং ও ডেটা ব্যবস্থাপনা",
@@ -428,6 +489,36 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(20.dp))
             }
         }
+    }
+
+    if (showExportDialog) {
+        BackupExportPassphraseDialog(
+            hasStoredApiKey = state.hasStoredApiKey,
+            onDismiss = { showExportDialog = false },
+            onProceedCreateFile = { passphrase, includeKey ->
+                pendingExportPassphrase = passphrase
+                pendingExportIncludeApi = includeKey
+                exportBackupLauncher.launch("adaptive-dua-backup.adbak")
+            },
+        )
+    }
+
+    if (showRestoreDialog) {
+        BackupRestorePassphraseDialog(
+            onDismiss = { showRestoreDialog = false },
+            onPickFileWithPassphrase = { passphrase ->
+                pendingImportPassphrase = passphrase
+                restoreBackupLauncher.launch(arrayOf("*/*"))
+            },
+        )
+    }
+
+    state.pendingRestoreValidation?.let { valid ->
+        RestoreConfirmationDialog(
+            validation = valid,
+            onDismiss = onDismissRestoreConfirmation,
+            onConfirmRestore = onConfirmRestoreBackup,
+        )
     }
 }
 

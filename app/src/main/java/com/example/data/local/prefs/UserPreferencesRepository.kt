@@ -27,6 +27,7 @@ class UserPreferencesRepository(
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val SEED_INITIALIZED = booleanPreferencesKey("seed_initialized")
+        val BG_SEED_INITIALIZED = booleanPreferencesKey("bg_seed_initialized")
         val ACTIVE_DUA_ID = stringPreferencesKey("active_dua_id")
         val MANUAL_PINNED_DUA_ID = stringPreferencesKey("manual_pinned_dua_id")
         val ACTIVE_REASON = stringPreferencesKey("active_reason")
@@ -57,12 +58,26 @@ class UserPreferencesRepository(
         val BG_MODE = stringPreferencesKey("w_bg_mode")
         val MANUAL_CATEGORY = stringPreferencesKey("w_manual_category")
         val REFRESH_INTERVAL_MIN = intPreferencesKey("w_refresh_interval_min")
+        val ACTIVE_BG_ID = stringPreferencesKey("w_active_bg_id")
+        val DYNAMIC_BG_MODE = stringPreferencesKey("w_dynamic_bg_mode")
+        val AUTO_CHANGE_BG_WITH_DUA = booleanPreferencesKey("w_auto_change_bg_with_dua")
 
         // Personal context
         val ROUTINE_NOTE = stringPreferencesKey("ctx_routine_note")
         val SLEEP_HOUR = intPreferencesKey("ctx_sleep_hour")
         val WAKE_HOUR = intPreferencesKey("ctx_wake_hour")
         val FOCUS_KEYWORDS = stringPreferencesKey("ctx_focus_keywords")
+
+        // App behavior (App-open randomization & Bedtime Protection)
+        val CHANGE_DUA_ON_APP_OPEN = booleanPreferencesKey("b_change_dua_on_app_open")
+        val BEDTIME_PROTECTION_ENABLED = booleanPreferencesKey("b_bedtime_enabled")
+        val BEDTIME_START_HOUR = intPreferencesKey("b_bedtime_start_hour")
+        val BEDTIME_START_MINUTE = intPreferencesKey("b_bedtime_start_min")
+        val BEDTIME_END_HOUR = intPreferencesKey("b_bedtime_end_hour")
+        val BEDTIME_END_MINUTE = intPreferencesKey("b_bedtime_end_min")
+        val BEDTIME_OVERRIDE_ACTIVE = booleanPreferencesKey("b_bedtime_override")
+        val BEDTIME_DUA_ID = stringPreferencesKey("b_bedtime_dua_id")
+        val LAST_FOREGROUND_SESSION_ID = longPreferencesKey("b_last_fg_session_id")
 
         // AI settings
         val AI_PROTOCOL = stringPreferencesKey("ai_protocol")
@@ -88,6 +103,10 @@ class UserPreferencesRepository(
         mapPersonalContext(prefs)
     }
 
+    val appBehaviorConfig: Flow<AppBehaviorConfig> = context.adaptiveDuaDataStore.data.map { prefs ->
+        mapAppBehavior(prefs)
+    }
+
     val aiSettings: Flow<AiApiSettings> = context.adaptiveDuaDataStore.data.map { prefs ->
         mapAiSettings(prefs)
     }
@@ -108,10 +127,6 @@ class UserPreferencesRepository(
         prefs[Keys.ACTIVE_SOURCE] ?: "LOCAL"
     }
 
-    val widgetRevision: Flow<Long> = context.adaptiveDuaDataStore.data.map { prefs ->
-        prefs[Keys.WIDGET_REVISION] ?: 0L
-    }
-
     suspend fun isSeedInitialized(): Boolean =
         context.adaptiveDuaDataStore.data.first()[Keys.SEED_INITIALIZED] ?: false
 
@@ -119,11 +134,24 @@ class UserPreferencesRepository(
         context.adaptiveDuaDataStore.edit { it[Keys.SEED_INITIALIZED] = initialized }
     }
 
+    suspend fun isBackgroundSeedInitialized(): Boolean =
+        context.adaptiveDuaDataStore.data.first()[Keys.BG_SEED_INITIALIZED] ?: false
+
+    suspend fun markBackgroundSeedInitialized(initialized: Boolean = true) {
+        context.adaptiveDuaDataStore.edit { it[Keys.BG_SEED_INITIALIZED] = initialized }
+    }
+
+    suspend fun getThemeModeSnapshot(): AppThemeMode =
+        AppThemeMode.fromKey(context.adaptiveDuaDataStore.data.first()[Keys.THEME_MODE])
+
     suspend fun getWidgetConfigSnapshot(): WidgetConfig =
         mapWidgetConfig(context.adaptiveDuaDataStore.data.first())
 
     suspend fun getPersonalContextSnapshot(): PersonalContextConfig =
         mapPersonalContext(context.adaptiveDuaDataStore.data.first())
+
+    suspend fun getAppBehaviorSnapshot(): AppBehaviorConfig =
+        mapAppBehavior(context.adaptiveDuaDataStore.data.first())
 
     suspend fun getAiSettingsSnapshot(): AiApiSettings =
         mapAiSettings(context.adaptiveDuaDataStore.data.first())
@@ -133,6 +161,12 @@ class UserPreferencesRepository(
 
     suspend fun getActiveDuaIdSnapshot(): String? =
         context.adaptiveDuaDataStore.data.first()[Keys.ACTIVE_DUA_ID]
+
+    suspend fun getActiveReasonSnapshot(): String =
+        context.adaptiveDuaDataStore.data.first()[Keys.ACTIVE_REASON] ?: ""
+
+    suspend fun getActiveSourceSnapshot(): String =
+        context.adaptiveDuaDataStore.data.first()[Keys.ACTIVE_SOURCE] ?: "LOCAL"
 
     suspend fun saveThemeMode(mode: AppThemeMode) {
         context.adaptiveDuaDataStore.edit { it[Keys.THEME_MODE] = mode.key }
@@ -167,6 +201,9 @@ class UserPreferencesRepository(
             prefs[Keys.BG_MODE] = config.backgroundMode.key
             prefs[Keys.MANUAL_CATEGORY] = config.manualCategory
             prefs[Keys.REFRESH_INTERVAL_MIN] = config.refreshIntervalMinutes
+            prefs[Keys.ACTIVE_BG_ID] = config.activeBackgroundId
+            prefs[Keys.DYNAMIC_BG_MODE] = config.dynamicBackgroundMode.key
+            prefs[Keys.AUTO_CHANGE_BG_WITH_DUA] = config.autoChangeBackgroundWithDua
             prefs[Keys.WIDGET_REVISION] = (prefs[Keys.WIDGET_REVISION] ?: 0L) + 1L
         }
     }
@@ -211,6 +248,26 @@ class UserPreferencesRepository(
             prefs.remove(Keys.SLEEP_HOUR)
             prefs.remove(Keys.WAKE_HOUR)
             prefs.remove(Keys.FOCUS_KEYWORDS)
+        }
+    }
+
+    suspend fun saveAppBehavior(behavior: AppBehaviorConfig) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.CHANGE_DUA_ON_APP_OPEN] = behavior.changeDuaOnAppOpen
+            prefs[Keys.BEDTIME_PROTECTION_ENABLED] = behavior.bedtimeProtectionEnabled
+            prefs[Keys.BEDTIME_START_HOUR] = behavior.bedtimeStartHour.coerceIn(0, 23)
+            prefs[Keys.BEDTIME_START_MINUTE] = behavior.bedtimeStartMinute.coerceIn(0, 59)
+            prefs[Keys.BEDTIME_END_HOUR] = behavior.bedtimeEndHour.coerceIn(0, 23)
+            prefs[Keys.BEDTIME_END_MINUTE] = behavior.bedtimeEndMinute.coerceIn(0, 59)
+            prefs[Keys.BEDTIME_OVERRIDE_ACTIVE] = behavior.bedtimeOverrideActive
+            prefs[Keys.BEDTIME_DUA_ID] = behavior.bedtimeDuaId
+            prefs[Keys.LAST_FOREGROUND_SESSION_ID] = behavior.lastForegroundSessionId
+        }
+    }
+
+    suspend fun updateLastForegroundSessionId(sessionId: Long) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.LAST_FOREGROUND_SESSION_ID] = sessionId
         }
     }
 
@@ -287,6 +344,9 @@ class UserPreferencesRepository(
         backgroundMode = BackgroundUpdateMode.fromKey(prefs[Keys.BG_MODE]),
         manualCategory = prefs[Keys.MANUAL_CATEGORY] ?: "Morning",
         refreshIntervalMinutes = prefs[Keys.REFRESH_INTERVAL_MIN] ?: 60,
+        activeBackgroundId = prefs[Keys.ACTIVE_BG_ID] ?: "bg_scenic_twilight",
+        dynamicBackgroundMode = BackgroundUpdateMode.fromKey(prefs[Keys.DYNAMIC_BG_MODE]),
+        autoChangeBackgroundWithDua = prefs[Keys.AUTO_CHANGE_BG_WITH_DUA] ?: true,
     )
 
     private fun mapPersonalContext(prefs: Preferences): PersonalContextConfig = PersonalContextConfig(
@@ -294,6 +354,18 @@ class UserPreferencesRepository(
         preferredSleepHour = prefs[Keys.SLEEP_HOUR] ?: 22,
         preferredWakeHour = prefs[Keys.WAKE_HOUR] ?: 5,
         focusKeywords = prefs[Keys.FOCUS_KEYWORDS] ?: "",
+    )
+
+    private fun mapAppBehavior(prefs: Preferences): AppBehaviorConfig = AppBehaviorConfig(
+        changeDuaOnAppOpen = prefs[Keys.CHANGE_DUA_ON_APP_OPEN] ?: false,
+        bedtimeProtectionEnabled = prefs[Keys.BEDTIME_PROTECTION_ENABLED] ?: true,
+        bedtimeStartHour = prefs[Keys.BEDTIME_START_HOUR] ?: 22,
+        bedtimeStartMinute = prefs[Keys.BEDTIME_START_MINUTE] ?: 0,
+        bedtimeEndHour = prefs[Keys.BEDTIME_END_HOUR] ?: 5,
+        bedtimeEndMinute = prefs[Keys.BEDTIME_END_MINUTE] ?: 0,
+        bedtimeOverrideActive = prefs[Keys.BEDTIME_OVERRIDE_ACTIVE] ?: false,
+        bedtimeDuaId = prefs[Keys.BEDTIME_DUA_ID] ?: "bukhari_6324_sleep",
+        lastForegroundSessionId = prefs[Keys.LAST_FOREGROUND_SESSION_ID] ?: 0L,
     )
 
     private fun mapAiSettings(prefs: Preferences): AiApiSettings = AiApiSettings(

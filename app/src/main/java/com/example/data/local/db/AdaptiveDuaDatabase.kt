@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -11,15 +13,79 @@ import androidx.room.RoomDatabase
         FeedbackEntity::class,
         RecommendationHistoryEntity::class,
         PreferenceProfileEntity::class,
+        BackgroundItemEntity::class,
+        AppUsageEventEntity::class,
+        DuaSyncSourceEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AdaptiveDuaDatabase : RoomDatabase() {
     abstract fun duaDao(): DuaDao
     abstract fun feedbackDao(): FeedbackDao
+    abstract fun backgroundDao(): BackgroundDao
+    abstract fun usageAndSyncDao(): UsageAndSyncDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE duas ADD COLUMN verificationStatus TEXT NOT NULL DEFAULT 'VERIFIED'")
+                db.execSQL("ALTER TABLE duas ADD COLUMN sourceType TEXT NOT NULL DEFAULT 'SEED'")
+                db.execSQL("ALTER TABLE duas ADD COLUMN sourceAttribution TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE duas ADD COLUMN contentHash TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_duas_category ON duas(category)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_duas_contentHash ON duas(contentHash)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS backgrounds (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        type TEXT NOT NULL,
+                        drawableName TEXT,
+                        imageUrl TEXT,
+                        localCachePath TEXT,
+                        gradientStartHex INTEGER,
+                        gradientEndHex INTEGER,
+                        solidColorHex INTEGER,
+                        categoryTags TEXT NOT NULL,
+                        attribution TEXT NOT NULL,
+                        licenseInfo TEXT NOT NULL,
+                        isFavorite INTEGER NOT NULL,
+                        isLockedManual INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS usage_events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        eventType TEXT NOT NULL,
+                        duaId TEXT,
+                        category TEXT NOT NULL,
+                        timeSlot TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_usage_events_timestamp ON usage_events(timestamp)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_usage_events_category ON usage_events(category)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS dua_sync_sources (
+                        url TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        lastSyncedAt INTEGER NOT NULL,
+                        importedCount INTEGER NOT NULL,
+                        lastStatus TEXT NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AdaptiveDuaDatabase? = null
 
@@ -29,7 +95,10 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
                     context.applicationContext,
                     AdaptiveDuaDatabase::class.java,
                     "adaptive_dua.db",
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

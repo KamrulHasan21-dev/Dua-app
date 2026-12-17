@@ -84,6 +84,8 @@ import com.example.data.local.prefs.WidgetFontWeight
 import com.example.data.local.prefs.WidgetLanguageMode
 import com.example.data.local.prefs.WidgetSizePreset
 import com.example.data.local.prefs.WidgetTextAlign
+import androidx.compose.ui.unit.DpSize
+import com.example.data.local.db.BackgroundItemEntity
 import com.example.ui.components.LiveWidgetPreviewCard
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAdaptiveColors
@@ -112,16 +114,23 @@ fun WidgetCustomizeScreen(
     onSetBackgroundAlpha: (Float) -> Unit,
     onSetCornerRadius: (Float) -> Unit,
     onSetSizePreset: (WidgetSizePreset) -> Unit,
+    onSetPreviewDimensions: (Float, Float) -> Unit,
     onToggleShowArabic: (Boolean) -> Unit,
     onToggleShowPronunciation: (Boolean) -> Unit,
     onToggleShowMeaning: (Boolean) -> Unit,
     onToggleShowEnglish: (Boolean) -> Unit,
     onToggleShowTitle: (Boolean) -> Unit,
     onSetBackgroundMode: (BackgroundUpdateMode) -> Unit,
+    onSetDynamicBackgroundMode: (BackgroundUpdateMode) -> Unit,
+    onSetAutoChangeBackgroundWithDua: (Boolean) -> Unit,
     onSetManualCategory: (String) -> Unit,
     onSetRefreshInterval: (Int) -> Unit,
     onToggleAiEnabled: (Boolean) -> Unit,
     onTogglePersonalization: (Boolean) -> Unit,
+    onSelectCatalogBackground: (BackgroundItemEntity, Boolean) -> Unit,
+    onToggleBackgroundFavorite: (BackgroundItemEntity) -> Unit,
+    onPickRandomBackground: () -> Unit,
+    onImportOnlineBackground: (url: String, title: String, tags: String, attribution: String, license: String, isManifest: Boolean) -> Unit,
     onPickCustomImageUri: (android.net.Uri) -> Unit,
     onSave: () -> Unit,
     onClearStatus: () -> Unit,
@@ -130,6 +139,7 @@ fun WidgetCustomizeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showFontDialog by remember { mutableStateOf(false) }
+    var showOnlineBgDialog by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -241,10 +251,11 @@ fun WidgetCustomizeScreen(
             ) {
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Live Preview Widget Card (matching Panel 2 top)
+                // Live Preview Widget Card (supports responsive width/height preview)
                 LiveWidgetPreviewCard(
                     dua = state.previewDua,
                     config = state.draftConfig,
+                    simulatedSize = DpSize(state.previewWidthDp.dp, state.previewHeightDp.dp),
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -324,6 +335,7 @@ fun WidgetCustomizeScreen(
                             onSetTextSize = onSetTextSize,
                             onOpenDesignTab = { onSelectTab(CustomizeTab.DESIGN) },
                             onSetSizePreset = onSetSizePreset,
+                            onSetPreviewDimensions = onSetPreviewDimensions,
                             onToggleShowArabic = onToggleShowArabic,
                             onToggleShowPronunciation = onToggleShowPronunciation,
                             onToggleShowMeaning = onToggleShowMeaning,
@@ -344,6 +356,10 @@ fun WidgetCustomizeScreen(
                             onSetSolidColor = onSetSolidColor,
                             onSetBackgroundAlpha = onSetBackgroundAlpha,
                             onSetCornerRadius = onSetCornerRadius,
+                            onSelectCatalogBackground = onSelectCatalogBackground,
+                            onToggleBackgroundFavorite = onToggleBackgroundFavorite,
+                            onPickRandomBackground = onPickRandomBackground,
+                            onOpenOnlineBgDialog = { showOnlineBgDialog = true },
                             onPickPhoto = {
                                 photoPickerLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
@@ -356,6 +372,8 @@ fun WidgetCustomizeScreen(
                         AiAndScheduleSettingsSection(
                             state = state,
                             onSetBackgroundMode = onSetBackgroundMode,
+                            onSetDynamicBackgroundMode = onSetDynamicBackgroundMode,
+                            onSetAutoChangeBackgroundWithDua = onSetAutoChangeBackgroundWithDua,
                             onSetManualCategory = onSetManualCategory,
                             onSetRefreshInterval = onSetRefreshInterval,
                             onToggleAiEnabled = onToggleAiEnabled,
@@ -367,6 +385,13 @@ fun WidgetCustomizeScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+
+    if (showOnlineBgDialog) {
+        OnlineBackgroundImportDialog(
+            onDismiss = { showOnlineBgDialog = false },
+            onImport = onImportOnlineBackground,
+        )
     }
 
     if (showLanguageDialog) {
@@ -495,6 +520,7 @@ private fun ContentSettingsSection(
     onSetTextSize: (Float) -> Unit,
     onOpenDesignTab: () -> Unit,
     onSetSizePreset: (WidgetSizePreset) -> Unit,
+    onSetPreviewDimensions: (Float, Float) -> Unit,
     onToggleShowArabic: (Boolean) -> Unit,
     onToggleShowPronunciation: (Boolean) -> Unit,
     onToggleShowMeaning: (Boolean) -> Unit,
@@ -613,52 +639,71 @@ private fun ContentSettingsSection(
             }
         }
 
-        // Widget Size Row (3 selector boxes matching Panel 2)
+        // Widget Size & Responsive Resize Simulation Card
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, adaptiveColors.border),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "উইজেট সাইজ",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WidgetSizePreset.entries.forEach { preset ->
-                        val selected = cfg.sizePreset == preset
-                        Surface(
-                            modifier = Modifier
-                                .size(width = 48.dp, height = 42.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onSetSizePreset(preset) }
-                                .testTag("widget_size_${preset.key}"),
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) adaptiveColors.primaryLight else MaterialTheme.colorScheme.background,
-                            border = BorderStroke(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.primary else adaptiveColors.border,
-                            ),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = preset.labelBn,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                )
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "উইজেট সাইজ ও রিসাইজ প্রিভিউ",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WidgetSizePreset.entries.forEach { preset ->
+                            val selected = cfg.sizePreset == preset
+                            Surface(
+                                modifier = Modifier
+                                    .size(width = 48.dp, height = 42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSetSizePreset(preset) }
+                                    .testTag("widget_size_${preset.key}"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) adaptiveColors.primaryLight else MaterialTheme.colorScheme.background,
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else adaptiveColors.border,
+                                ),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = preset.labelBn,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "প্রিভিউ মাত্রা: ${state.previewWidthDp.toInt()} × ${state.previewHeightDp.toInt()} dp (লঞ্চারে যেকোনো সাইজে রিসাইজযোগ্য)",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = InterFontFamily,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = state.previewWidthDp,
+                    onValueChange = { onSetPreviewDimensions(it, state.previewHeightDp) },
+                    valueRange = 110f..340f,
+                    modifier = Modifier.testTag("slider_preview_width"),
+                )
+                Slider(
+                    value = state.previewHeightDp,
+                    onValueChange = { onSetPreviewDimensions(state.previewWidthDp, it) },
+                    valueRange = 100f..280f,
+                    modifier = Modifier.testTag("slider_preview_height"),
+                )
             }
         }
 
@@ -702,12 +747,25 @@ private fun DesignSettingsSection(
     onSetSolidColor: (Long) -> Unit,
     onSetBackgroundAlpha: (Float) -> Unit,
     onSetCornerRadius: (Float) -> Unit,
+    onSelectCatalogBackground: (BackgroundItemEntity, Boolean) -> Unit,
+    onToggleBackgroundFavorite: (BackgroundItemEntity) -> Unit,
+    onPickRandomBackground: () -> Unit,
+    onOpenOnlineBgDialog: () -> Unit,
     onPickPhoto: () -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val cfg = state.draftConfig
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DynamicBackgroundCatalogSection(
+            backgrounds = state.backgrounds,
+            activeBackgroundId = cfg.activeBackgroundId,
+            isImportingOnline = state.isImportingOnlineBg,
+            onSelectBackground = onSelectCatalogBackground,
+            onToggleFavorite = onToggleBackgroundFavorite,
+            onPickRandom = onPickRandomBackground,
+            onOpenOnlineImport = onOpenOnlineBgDialog,
+        )
         // Arabic Typography Size & Weight & Alignment
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -910,6 +968,8 @@ private fun DesignSettingsSection(
 private fun AiAndScheduleSettingsSection(
     state: WidgetCustomizeUiState,
     onSetBackgroundMode: (BackgroundUpdateMode) -> Unit,
+    onSetDynamicBackgroundMode: (BackgroundUpdateMode) -> Unit,
+    onSetAutoChangeBackgroundWithDua: (Boolean) -> Unit,
     onSetManualCategory: (String) -> Unit,
     onSetRefreshInterval: (Int) -> Unit,
     onToggleAiEnabled: (Boolean) -> Unit,
@@ -926,7 +986,7 @@ private fun AiAndScheduleSettingsSection(
             border = BorderStroke(1.dp, adaptiveColors.border),
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text("ব্যাকগ্রাউন্ড আপডেট মোড", style = MaterialTheme.typography.titleSmall)
+                Text("দোয়া সুপারিশ মোড", style = MaterialTheme.typography.titleSmall)
                 Spacer(modifier = Modifier.height(8.dp))
                 BackgroundUpdateMode.entries.forEach { mode ->
                     Row(
@@ -970,6 +1030,36 @@ private fun AiAndScheduleSettingsSection(
                         }
                     }
                 }
+            }
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, adaptiveColors.border),
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("ডায়নামিক ব্যাকগ্রাউন্ড নিয়ন্ত্রণ", style = MaterialTheme.typography.titleSmall)
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BackgroundUpdateMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = cfg.dynamicBackgroundMode == mode,
+                            onClick = { onSetDynamicBackgroundMode(mode) },
+                            label = { Text(mode.labelBn) },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                ToggleRow(
+                    label = "দোয়া বদলালে ব্যাকগ্রাউন্ডও পরিবর্তন হবে",
+                    checked = cfg.autoChangeBackgroundWithDua,
+                    onCheckedChange = onSetAutoChangeBackgroundWithDua,
+                )
             }
         }
 

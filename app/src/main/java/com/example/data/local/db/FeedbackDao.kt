@@ -11,8 +11,14 @@ interface FeedbackDao {
     @Insert
     suspend fun insertFeedback(feedback: FeedbackEntity)
 
+    @Insert
+    suspend fun insertAllFeedback(items: List<FeedbackEntity>)
+
     @Query("SELECT * FROM feedback_events ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentFeedback(limit: Int = 50): List<FeedbackEntity>
+
+    @Query("SELECT * FROM feedback_events ORDER BY timestamp ASC")
+    suspend fun getAllFeedback(): List<FeedbackEntity>
 
     @Query("SELECT * FROM feedback_events ORDER BY timestamp DESC LIMIT :limit")
     fun observeRecentFeedback(limit: Int = 30): Flow<List<FeedbackEntity>>
@@ -20,8 +26,14 @@ interface FeedbackDao {
     @Insert
     suspend fun insertHistory(history: RecommendationHistoryEntity)
 
+    @Insert
+    suspend fun insertAllHistory(items: List<RecommendationHistoryEntity>)
+
     @Query("SELECT * FROM recommendation_history ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentHistory(limit: Int = 20): List<RecommendationHistoryEntity>
+
+    @Query("SELECT * FROM recommendation_history ORDER BY timestamp ASC")
+    suspend fun getAllHistory(): List<RecommendationHistoryEntity>
 
     @Query("SELECT * FROM recommendation_history ORDER BY timestamp DESC LIMIT 1")
     suspend fun getLatestHistory(): RecommendationHistoryEntity?
@@ -37,6 +49,9 @@ interface FeedbackDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPreference(profile: PreferenceProfileEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllPreferences(profiles: List<PreferenceProfileEntity>)
 
     @Query("DELETE FROM preference_profile")
     suspend fun clearPreferences()

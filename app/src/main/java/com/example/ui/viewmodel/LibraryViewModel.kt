@@ -7,9 +7,13 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AdaptiveDuaApplication
 import com.example.data.local.db.DuaEntity
+import com.example.data.local.db.DuaSyncSourceEntity
+import com.example.data.local.db.UsageEventType
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.repository.DuaRepository
+import com.example.data.repository.OnlineSyncResult
 import com.example.data.repository.RecommendationRepository
+import com.example.data.repository.UserDuaAddResult
 import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,9 +28,13 @@ data class LibraryUiState(
     val allDuas: List<DuaEntity> = emptyList(),
     val filteredDuas: List<DuaEntity> = emptyList(),
     val categories: List<String> = emptyList(),
+    val syncSources: List<DuaSyncSourceEntity> = emptyList(),
     val searchQuery: String = "",
     val selectedCategory: String? = null,
     val favoritesOnly: Boolean = false,
+    val verifiedOnlyFilter: Boolean = false,
+    val hasMorePages: Boolean = false,
+    val isSyncingOnline: Boolean = false,
     val selectedDuaForDetail: DuaEntity? = null,
     val manualPinnedDuaId: String? = null,
     val statusMessage: String? = null,
@@ -43,6 +51,8 @@ class LibraryViewModel(
     private val queryFlow = MutableStateFlow("")
     private val categoryFlow = MutableStateFlow<String?>(null)
     private val favoritesOnlyFlow = MutableStateFlow(initialFavoritesOnly)
+    private val verifiedOnlyFlow = MutableStateFlow(false)
+    private val pageLimitFlow = MutableStateFlow(PAGE_SIZE)
 
     private val _uiState = MutableStateFlow(LibraryUiState(favoritesOnly = initialFavoritesOnly))
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
@@ -53,41 +63,52 @@ class LibraryViewModel(
         }
         viewModelScope.launch {
             combine(
-                duaRepository.verifiedDuas,
+                duaRepository.allCatalogDuas,
                 queryFlow,
                 categoryFlow,
                 favoritesOnlyFlow,
-                prefsRepository.manualPinnedDuaId,
-            ) { duas, query, category, favOnly, pinnedId ->
-                val filtered = duas.filter { dua ->
-                    val matchesFav = !favOnly || dua.isFavorite
-                    val matchesCat = category == null || dua.category == category
-                    val q = query.trim().lowercase()
-                    val matchesQuery = q.isEmpty() ||
-                        dua.titleBn.lowercase().contains(q) ||
-                        dua.titleEn.lowercase().contains(q) ||
-                        dua.arabicText.contains(q) ||
-                        dua.bengaliPronunciation.lowercase().contains(q) ||
-                        dua.bengaliMeaning.lowercase().contains(q) ||
-                        dua.englishTranslation.lowercase().contains(q) ||
-                        dua.sourceReference.lowercase().contains(q)
-                    matchesFav && matchesCat && matchesQuery
-                }
-                Triple(duas, filtered, pinnedId)
-            }.collect { (all, filtered, pinnedId) ->
+                verifiedOnlyFlow,
+            ) { allCatalog, query, category, favOnly, verifiedOnly ->
+                FilterTuple(allCatalog, query, category, favOnly, verifiedOnly)
+            }.combine(pageLimitFlow) { filter, limit ->
+                filter to limit
+            }.combine(prefsRepository.manualPinnedDuaId) { (filter, limit), pinnedId ->
+                Triple(filter, limit, pinnedId)
+            }.combine(duaRepository.syncSources) { (filter, limit, pinnedId), syncSources ->
+                val paged = duaRepository.getPagedCatalogDuas(
+                    query = filter.query,
+                    category = filter.category,
+                    favoritesOnly = filter.favoritesOnly,
+                    verifiedOnly = filter.verifiedOnly,
+                    limit = limit + 1,
+                    offset = 0,
+                )
+                val hasMore = paged.size > limit
+                val displayed = if (hasMore) paged.take(limit) else paged
+                LibrarySnapshot(
+                    all = filter.allCatalog,
+                    displayed = displayed,
+                    hasMore = hasMore,
+                    pinnedId = pinnedId,
+                    syncSources = syncSources,
+                )
+            }.collect { snap ->
                 _uiState.update { state ->
                     val refreshedDetail = state.selectedDuaForDetail?.let { sel ->
-                        all.firstOrNull { it.id == sel.id }
+                        snap.all.firstOrNull { it.id == sel.id }
                     }
                     state.copy(
-                        allDuas = all,
-                        filteredDuas = filtered,
-                        categories = all.map { it.category }.distinct().sorted(),
+                        allDuas = snap.all,
+                        filteredDuas = snap.displayed,
+                        categories = snap.all.map { it.category }.distinct().sorted(),
+                        syncSources = snap.syncSources,
                         searchQuery = queryFlow.value,
                         selectedCategory = categoryFlow.value,
                         favoritesOnly = favoritesOnlyFlow.value,
+                        verifiedOnlyFilter = verifiedOnlyFlow.value,
+                        hasMorePages = snap.hasMore,
                         selectedDuaForDetail = refreshedDetail,
-                        manualPinnedDuaId = pinnedId,
+                        manualPinnedDuaId = snap.pinnedId,
                     )
                 }
             }
@@ -95,19 +116,48 @@ class LibraryViewModel(
     }
 
     fun setSearchQuery(query: String) {
+        pageLimitFlow.value = PAGE_SIZE
         queryFlow.value = query
     }
 
     fun selectCategory(category: String?) {
+        pageLimitFlow.value = PAGE_SIZE
         categoryFlow.value = category
+        if (!category.isNullOrBlank()) {
+            viewModelScope.launch {
+                duaRepository.logUsageEvent(
+                    eventType = UsageEventType.FILTER_CATEGORY,
+                    category = category,
+                )
+            }
+        }
     }
 
     fun setFavoritesOnly(only: Boolean) {
+        pageLimitFlow.value = PAGE_SIZE
         favoritesOnlyFlow.value = only
+    }
+
+    fun setVerifiedOnlyFilter(only: Boolean) {
+        pageLimitFlow.value = PAGE_SIZE
+        verifiedOnlyFlow.value = only
+    }
+
+    fun loadNextPage() {
+        if (_uiState.value.hasMorePages) {
+            pageLimitFlow.value += PAGE_SIZE
+        }
     }
 
     fun openDuaDetail(dua: DuaEntity) {
         _uiState.update { it.copy(selectedDuaForDetail = dua) }
+        viewModelScope.launch {
+            duaRepository.logUsageEvent(
+                eventType = UsageEventType.VIEW_DUA_DETAIL,
+                duaId = dua.id,
+                category = dua.category,
+            )
+        }
     }
 
     fun closeDuaDetail() {
@@ -123,6 +173,12 @@ class LibraryViewModel(
 
     fun pinDuaToHomeAndWidget(dua: DuaEntity) {
         viewModelScope.launch {
+            if (!dua.isEffectivelyVerified) {
+                _uiState.update {
+                    it.copy(statusMessage = "শুধুমাত্র যাচাইকৃত (Verified) দোয়া উইজেটে পিন করা যাবে")
+                }
+                return@launch
+            }
             recommendationRepository.pinManualDua(dua)
             WidgetUpdater.updateAllWidgets(appContext)
             _uiState.update {
@@ -130,6 +186,49 @@ class LibraryViewModel(
                     statusMessage = "‘${dua.titleBn}’ হোম ও উইজেটে ম্যানুয়ালি সেট করা হয়েছে",
                 )
             }
+        }
+    }
+
+    fun addUserDua(
+        titleBn: String,
+        arabicText: String,
+        bengaliPronunciation: String,
+        bengaliMeaning: String,
+        englishTranslation: String,
+        sourceNote: String,
+        category: String,
+    ) {
+        viewModelScope.launch {
+            val res = duaRepository.addUserDua(
+                titleBn = titleBn,
+                arabicText = arabicText,
+                bengaliPronunciation = bengaliPronunciation,
+                bengaliMeaning = bengaliMeaning,
+                englishTranslation = englishTranslation,
+                sourceNote = sourceNote,
+                category = category,
+            )
+            val msg = when (res) {
+                is UserDuaAddResult.Added -> "ব্যক্তিগত দোয়া যুক্ত হয়েছে (অযাচাইকৃত হিসেবে আলাদা রাখা হয়েছে)"
+                is UserDuaAddResult.Duplicate -> res.reason
+                is UserDuaAddResult.Invalid -> res.reason
+            }
+            _uiState.update { it.copy(statusMessage = msg) }
+        }
+    }
+
+    fun syncOnlineSource(rawUrl: String, sourceName: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingOnline = true) }
+            val result = duaRepository.syncOnlineDuaSource(rawUrl, sourceName)
+            val msg = when (result) {
+                is OnlineSyncResult.Success -> {
+                    val r = result.report
+                    "‘${result.source.name}’ সিঙ্ক সম্পন্ন: ${r.imported.size} নতুন, ${r.duplicateCount} ডুপ্লিকেট বাদ"
+                }
+                is OnlineSyncResult.Error -> result.message
+            }
+            _uiState.update { it.copy(isSyncingOnline = false, statusMessage = msg) }
         }
     }
 
@@ -145,7 +244,8 @@ class LibraryViewModel(
             val report = duaRepository.importVerifiedJson(raw)
             val msg = when {
                 report.errorMessage != null -> report.errorMessage
-                report.rejectedCount > 0 -> "${report.imported.size}টি যাচাইকৃত দোয়া যোগ হয়েছে (${report.rejectedCount}টি অযাচাইকৃত বাতিল)"
+                report.duplicateCount > 0 || report.rejectedCount > 0 ->
+                    "${report.imported.size} নতুন (${report.duplicateCount} ডুপ্লিকেট, ${report.rejectedCount} অযাচাইকৃত বাদ)"
                 else -> "${report.imported.size}টি যাচাইকৃত দোয়া সফলভাবে যোগ হয়েছে"
             }
             _uiState.update { it.copy(statusMessage = msg) }
@@ -173,7 +273,25 @@ class LibraryViewModel(
         _uiState.update { it.copy(statusMessage = null) }
     }
 
+    private data class FilterTuple(
+        val allCatalog: List<DuaEntity>,
+        val query: String,
+        val category: String?,
+        val favoritesOnly: Boolean,
+        val verifiedOnly: Boolean,
+    )
+
+    private data class LibrarySnapshot(
+        val all: List<DuaEntity>,
+        val displayed: List<DuaEntity>,
+        val hasMore: Boolean,
+        val pinnedId: String?,
+        val syncSources: List<DuaSyncSourceEntity>,
+    )
+
     companion object {
+        private const val PAGE_SIZE = 30
+
         fun factory(
             app: AdaptiveDuaApplication,
             initialFavoritesOnly: Boolean = false,

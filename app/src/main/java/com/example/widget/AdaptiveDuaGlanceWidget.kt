@@ -59,16 +59,107 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 
+enum class ResponsiveWidgetTier {
+    COMPACT,
+    MEDIUM,
+    EXPANDED,
+}
+
+data class WidgetLayoutSpec(
+    val tier: ResponsiveWidgetTier,
+    val horizontalPaddingDp: Int,
+    val verticalPaddingDp: Int,
+    val arabicFontSizeSp: Float,
+    val bodyFontSizeSp: Float,
+    val titleFontSizeSp: Float,
+    val arabicMaxLines: Int,
+    val bengaliMaxLines: Int,
+    val showPronunciation: Boolean,
+    val showEnglish: Boolean,
+    val showSourceReference: Boolean,
+    val showDecorativeMoon: Boolean,
+    val showLikeDislikeControls: Boolean,
+) {
+    companion object {
+        fun fromSize(size: DpSize, config: WidgetConfig): WidgetLayoutSpec {
+            val w = size.width.value
+            val h = size.height.value
+            val tier = when {
+                w < 190f || h < 120f -> ResponsiveWidgetTier.COMPACT
+                h >= 200f && w >= 220f -> ResponsiveWidgetTier.EXPANDED
+                else -> ResponsiveWidgetTier.MEDIUM
+            }
+            return when (tier) {
+                ResponsiveWidgetTier.COMPACT -> WidgetLayoutSpec(
+                    tier = tier,
+                    horizontalPaddingDp = 10,
+                    verticalPaddingDp = 8,
+                    arabicFontSizeSp = min(config.arabicTextSizeSp, if (w < 140f) 15f else 17f),
+                    bodyFontSizeSp = min(config.textSizeSp, 11f),
+                    titleFontSizeSp = 10.5f,
+                    arabicMaxLines = 2,
+                    bengaliMaxLines = if (h < 105f) 1 else 2,
+                    showPronunciation = false,
+                    showEnglish = false,
+                    showSourceReference = false,
+                    showDecorativeMoon = false,
+                    showLikeDislikeControls = false,
+                )
+                ResponsiveWidgetTier.MEDIUM -> WidgetLayoutSpec(
+                    tier = tier,
+                    horizontalPaddingDp = 14,
+                    verticalPaddingDp = 12,
+                    arabicFontSizeSp = min(config.arabicTextSizeSp, if (w >= 280f) 22f else 20f),
+                    bodyFontSizeSp = config.textSizeSp.coerceIn(11f, 15f),
+                    titleFontSizeSp = 12f,
+                    arabicMaxLines = 3,
+                    bengaliMaxLines = 2,
+                    showPronunciation = false,
+                    showEnglish = w >= 280f && h >= 140f && config.effectiveShowEnglish(),
+                    showSourceReference = false,
+                    showDecorativeMoon = true,
+                    showLikeDislikeControls = true,
+                )
+                ResponsiveWidgetTier.EXPANDED -> WidgetLayoutSpec(
+                    tier = tier,
+                    horizontalPaddingDp = 16,
+                    verticalPaddingDp = 14,
+                    arabicFontSizeSp = if (h >= 250f) config.arabicTextSizeSp else min(config.arabicTextSizeSp, 24f),
+                    bodyFontSizeSp = config.textSizeSp,
+                    titleFontSizeSp = 12.5f,
+                    arabicMaxLines = 4,
+                    bengaliMaxLines = if (h >= 250f) 4 else 3,
+                    showPronunciation = config.effectiveShowBengali() && config.showBengaliPronunciation,
+                    showEnglish = config.effectiveShowEnglish(),
+                    showSourceReference = true,
+                    showDecorativeMoon = true,
+                    showLikeDislikeControls = true,
+                )
+            }
+        }
+    }
+}
+
 class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
 
     companion object {
-        private val SMALL_SIZE = DpSize(110.dp, 110.dp)
-        private val MEDIUM_SIZE = DpSize(240.dp, 130.dp)
-        private val LARGE_SIZE = DpSize(240.dp, 220.dp)
+        val COMPACT_SQUARE = DpSize(110.dp, 100.dp)
+        val COMPACT_WIDE = DpSize(180.dp, 110.dp)
+        val MEDIUM_STANDARD = DpSize(240.dp, 130.dp)
+        val MEDIUM_WIDE = DpSize(300.dp, 145.dp)
+        val EXPANDED_TALL = DpSize(240.dp, 220.dp)
+        val EXPANDED_FULL = DpSize(310.dp, 260.dp)
     }
 
     override val sizeMode: SizeMode = SizeMode.Responsive(
-        setOf(SMALL_SIZE, MEDIUM_SIZE, LARGE_SIZE),
+        setOf(
+            COMPACT_SQUARE,
+            COMPACT_WIDE,
+            MEDIUM_STANDARD,
+            MEDIUM_WIDE,
+            EXPANDED_TALL,
+            EXPANDED_FULL,
+        ),
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -98,11 +189,11 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
         backgroundBitmap: Bitmap?,
     ) {
         val size = LocalSize.current
-        val isSmall = size.width < 190.dp || size.height < 120.dp
-        val isLarge = size.height >= 200.dp
+        val spec = WidgetLayoutSpec.fromSize(size, config)
+        val isCompact = spec.tier == ResponsiveWidgetTier.COMPACT
 
         val textColor = Color(config.textColorHex.toInt())
-        val secondaryTextColor = textColor.copy(alpha = 0.86f)
+        val secondaryTextColor = textColor.copy(alpha = 0.88f)
 
         val glanceTextAlign = when (config.textAlign) {
             WidgetTextAlign.START -> TextAlign.Start
@@ -138,7 +229,10 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .padding(horizontal = if (isSmall) 10.dp else 16.dp, vertical = if (isSmall) 10.dp else 14.dp),
+                    .padding(
+                        horizontal = spec.horizontalPaddingDp.dp,
+                        vertical = spec.verticalPaddingDp.dp,
+                    ),
                 verticalAlignment = Alignment.Vertical.CenterVertically,
                 horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
             ) {
@@ -147,7 +241,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         text = "যাচাইকৃত দোয়া লোড করুন",
                         style = TextStyle(
                             color = ColorProvider(textColor),
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center,
                         ),
@@ -163,14 +257,14 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                             Image(
                                 provider = ImageProvider(R.drawable.ic_widget_dome),
                                 contentDescription = null,
-                                modifier = GlanceModifier.size(16.dp),
+                                modifier = GlanceModifier.size(if (isCompact) 13.dp else 16.dp),
                             )
-                            Spacer(modifier = GlanceModifier.width(6.dp))
+                            Spacer(modifier = GlanceModifier.width(5.dp))
                             Text(
                                 text = dua.titleBn,
                                 style = TextStyle(
                                     color = ColorProvider(secondaryTextColor),
-                                    fontSize = if (isSmall) 11.sp else 12.sp,
+                                    fontSize = spec.titleFontSizeSp.sp,
                                     fontWeight = FontWeight.Medium,
                                 ),
                                 maxLines = 1,
@@ -180,32 +274,32 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                             Spacer(modifier = GlanceModifier.defaultWeight())
                         }
 
-                        if (!isSmall) {
+                        if (spec.showDecorativeMoon) {
                             Image(
                                 provider = ImageProvider(R.drawable.ic_widget_moon),
                                 contentDescription = null,
-                                modifier = GlanceModifier.size(16.dp),
+                                modifier = GlanceModifier.size(15.dp),
                             )
-                            Spacer(modifier = GlanceModifier.width(10.dp))
+                            Spacer(modifier = GlanceModifier.width(8.dp))
                         }
 
                         Box(
                             modifier = GlanceModifier
-                                .size(32.dp)
+                                .size(if (isCompact) 28.dp else 32.dp)
                                 .clickable(actionRunCallback<RefreshWidgetAction>()),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(
                                 provider = ImageProvider(R.drawable.ic_widget_refresh),
                                 contentDescription = "নতুন দোয়া",
-                                modifier = GlanceModifier.size(18.dp),
+                                modifier = GlanceModifier.size(if (isCompact) 15.dp else 18.dp),
                             )
                         }
                     }
 
                     Spacer(modifier = GlanceModifier.defaultWeight())
 
-                    // Main Dua Content
+                    // Main Dua Content adapted to available bounds
                     Column(
                         modifier = GlanceModifier
                             .fillMaxWidth()
@@ -217,30 +311,25 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         },
                     ) {
                         if (config.effectiveShowArabic()) {
-                            val arabicSp = if (isSmall) {
-                                min(config.arabicTextSizeSp, 18f)
-                            } else {
-                                config.arabicTextSizeSp
-                            }
                             Text(
                                 text = dua.arabicText,
                                 style = TextStyle(
                                     color = ColorProvider(textColor),
-                                    fontSize = arabicSp.sp,
+                                    fontSize = spec.arabicFontSizeSp.sp,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = glanceTextAlign,
                                 ),
-                                maxLines = if (isSmall) 2 else 4,
+                                maxLines = spec.arabicMaxLines,
                             )
                         }
 
-                        if (!isSmall && config.effectiveShowBengali() && config.showBengaliPronunciation && isLarge && dua.bengaliPronunciation.isNotBlank()) {
+                        if (spec.showPronunciation && dua.bengaliPronunciation.isNotBlank()) {
                             Spacer(modifier = GlanceModifier.height(4.dp))
                             Text(
                                 text = dua.bengaliPronunciation,
                                 style = TextStyle(
                                     color = ColorProvider(secondaryTextColor),
-                                    fontSize = max(11f, config.textSizeSp - 1f).sp,
+                                    fontSize = max(10.5f, spec.bodyFontSizeSp - 1f).sp,
                                     fontWeight = FontWeight.Normal,
                                     textAlign = glanceTextAlign,
                                 ),
@@ -249,39 +338,39 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         }
 
                         if (config.effectiveShowBengali() && config.showBengaliMeaning) {
-                            Spacer(modifier = GlanceModifier.height(4.dp))
+                            Spacer(modifier = GlanceModifier.height(3.dp))
                             Text(
                                 text = dua.bengaliMeaning,
                                 style = TextStyle(
                                     color = ColorProvider(secondaryTextColor),
-                                    fontSize = if (isSmall) 11.sp else config.textSizeSp.sp,
+                                    fontSize = spec.bodyFontSizeSp.sp,
                                     fontWeight = glanceWeight,
                                     textAlign = glanceTextAlign,
                                 ),
-                                maxLines = if (isSmall) 2 else if (isLarge) 4 else 2,
+                                maxLines = spec.bengaliMaxLines,
                             )
                         }
 
-                        if (isLarge && config.effectiveShowEnglish() && dua.englishTranslation.isNotBlank()) {
+                        if (spec.showEnglish && dua.englishTranslation.isNotBlank()) {
                             Spacer(modifier = GlanceModifier.height(4.dp))
                             Text(
                                 text = dua.englishTranslation,
                                 style = TextStyle(
                                     color = ColorProvider(secondaryTextColor),
-                                    fontSize = max(11f, config.textSizeSp - 1f).sp,
+                                    fontSize = max(10.5f, spec.bodyFontSizeSp - 1f).sp,
                                     fontWeight = FontWeight.Normal,
                                     textAlign = glanceTextAlign,
                                 ),
-                                maxLines = 3,
+                                maxLines = if (spec.tier == ResponsiveWidgetTier.EXPANDED) 3 else 2,
                             )
                         }
 
-                        if (isLarge) {
+                        if (spec.showSourceReference) {
                             Spacer(modifier = GlanceModifier.height(4.dp))
                             Text(
                                 text = dua.sourceReference,
                                 style = TextStyle(
-                                    color = ColorProvider(textColor.copy(alpha = 0.68f)),
+                                    color = ColorProvider(textColor.copy(alpha = 0.72f)),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium,
                                     textAlign = glanceTextAlign,
@@ -300,38 +389,38 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
                         verticalAlignment = Alignment.Vertical.CenterVertically,
                     ) {
-                        if (!isSmall) {
+                        if (spec.showLikeDislikeControls) {
                             Box(
                                 modifier = GlanceModifier
                                     .defaultWeight()
-                                    .height(34.dp)
+                                    .height(32.dp)
                                     .clickable(actionRunCallback<LikeDuaWidgetAction>(params)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Image(
                                     provider = ImageProvider(R.drawable.ic_widget_thumb_up),
                                     contentDescription = "পছন্দ",
-                                    modifier = GlanceModifier.size(18.dp),
+                                    modifier = GlanceModifier.size(17.dp),
                                 )
                             }
                             Box(
                                 modifier = GlanceModifier
                                     .defaultWeight()
-                                    .height(34.dp)
+                                    .height(32.dp)
                                     .clickable(actionRunCallback<DislikeDuaWidgetAction>(params)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Image(
                                     provider = ImageProvider(R.drawable.ic_widget_thumb_down),
                                     contentDescription = "অপছন্দ",
-                                    modifier = GlanceModifier.size(18.dp),
+                                    modifier = GlanceModifier.size(17.dp),
                                 )
                             }
                         }
                         Box(
                             modifier = GlanceModifier
                                 .defaultWeight()
-                                .height(34.dp)
+                                .height(if (isCompact) 28.dp else 32.dp)
                                 .clickable(actionRunCallback<FavoriteDuaWidgetAction>(params)),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -341,20 +430,20 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                                     else R.drawable.ic_widget_heart_outline,
                                 ),
                                 contentDescription = "প্রিয়",
-                                modifier = GlanceModifier.size(18.dp),
+                                modifier = GlanceModifier.size(if (isCompact) 15.dp else 17.dp),
                             )
                         }
                         Box(
                             modifier = GlanceModifier
                                 .defaultWeight()
-                                .height(34.dp)
+                                .height(if (isCompact) 28.dp else 32.dp)
                                 .clickable(actionStartActivity<MainActivity>()),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(
                                 provider = ImageProvider(R.drawable.ic_widget_more),
                                 contentDescription = "আরও দেখুন",
-                                modifier = GlanceModifier.size(18.dp),
+                                modifier = GlanceModifier.size(if (isCompact) 15.dp else 17.dp),
                             )
                         }
                     }
@@ -407,12 +496,11 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                     canvas.drawBitmap(rawBmp, null, rect, paint)
                     rawBmp.recycle()
 
-                    // Subtle readability scrim matching reference card
                     val scrimPaint = Paint().apply {
                         shader = LinearGradient(
                             0f, 0f, 0f, targetH.toFloat(),
-                            0x440D2235.toInt(),
-                            0x77091724.toInt(),
+                            0x4A0D2235.toInt(),
+                            0x80091724.toInt(),
                             Shader.TileMode.CLAMP,
                         )
                     }

@@ -28,12 +28,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,7 +55,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,16 +84,22 @@ fun DuaLibraryScreen(
     onSearchQueryChange: (String) -> Unit,
     onSelectCategory: (String?) -> Unit,
     onToggleFavoritesOnly: (Boolean) -> Unit,
+    onToggleVerifiedOnly: (Boolean) -> Unit,
+    onLoadNextPage: () -> Unit,
     onOpenDetail: (DuaEntity) -> Unit,
     onCloseDetail: () -> Unit,
     onToggleFavorite: (DuaEntity) -> Unit,
     onPinToWidget: (DuaEntity) -> Unit,
+    onAddUserDua: (String, String, String, String, String, String, String) -> Unit,
+    onSyncOnlineSource: (String, String) -> Unit,
     onImportJsonUri: (android.net.Uri) -> Unit,
     onRestoreVerifiedSeed: () -> Unit,
     onClearStatus: () -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showAddUserDialog by remember { mutableStateOf(false) }
+    var showSyncDialog by remember { mutableStateOf(false) }
 
     val jsonPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -134,10 +146,31 @@ fun DuaLibraryScreen(
                         )
                     }
                     Text(
-                        text = "দোয়া লাইব্রেরি",
+                        text = "দোয়া লাইব্রেরি (${state.allDuas.size})",
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f),
                     )
+                    IconButton(
+                        onClick = { showAddUserDialog = true },
+                        modifier = Modifier.testTag("library_add_user_dua_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = "ব্যক্তিগত দোয়া যোগ করুন",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(
+                        onClick = { showSyncDialog = true },
+                        enabled = !state.isSyncingOnline,
+                        modifier = Modifier.testTag("library_online_sync_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CloudSync,
+                            contentDescription = "অনলাইন সোর্স সিঙ্ক",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     IconButton(
                         onClick = { jsonPickerLauncher.launch(arrayOf("application/json", "text/plain")) },
                         modifier = Modifier.testTag("library_import_button"),
@@ -163,7 +196,6 @@ fun DuaLibraryScreen(
                     .fillMaxSize()
                     .widthIn(max = 600.dp),
             ) {
-                // Search Bar
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = onSearchQueryChange,
@@ -194,7 +226,6 @@ fun DuaLibraryScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Category & Favorites Filter Row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -202,6 +233,15 @@ fun DuaLibraryScreen(
                         .padding(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    FilterChip(
+                        selected = state.verifiedOnlyFilter,
+                        onClick = { onToggleVerifiedOnly(!state.verifiedOnlyFilter) },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Verified, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("শুধু যাচাইকৃত") },
+                        modifier = Modifier.testTag("filter_verified_chip"),
+                    )
                     FilterChip(
                         selected = state.favoritesOnly,
                         onClick = { onToggleFavoritesOnly(!state.favoritesOnly) },
@@ -234,7 +274,6 @@ fun DuaLibraryScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 if (state.filteredDuas.isEmpty()) {
-                    // Verified Content Empty State
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -251,7 +290,7 @@ fun DuaLibraryScreen(
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = if (state.allDuas.isEmpty()) {
-                                    "কোনো যাচাইকৃত দোয়া লোড করা নেই"
+                                    "কোনো দোয়া লোড করা নেই"
                                 } else {
                                     "অনুসন্ধানের সাথে মেলে এমন কোনো দোয়া পাওয়া যায়নি"
                                 },
@@ -260,7 +299,7 @@ fun DuaLibraryScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "শুধুমাত্র যাচাইকৃত ও সূত্র-সমর্থিত কুরআন-হাদিসের দোয়া এখানে যুক্ত করা যায়।",
+                                text = "যাচাইকৃত JSON, অনলাইন HTTPS সোর্স বা ব্যক্তিগত নোট থেকে সংগ্রহ বাড়াতে পারবেন।",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -299,10 +338,38 @@ fun DuaLibraryScreen(
                                 onToggleFavorite = { onToggleFavorite(dua) },
                             )
                         }
+                        if (state.hasMorePages) {
+                            item {
+                                OutlinedButton(
+                                    onClick = onLoadNextPage,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("library_load_more_button"),
+                                ) {
+                                    Text("আরও দোয়া লোড করুন")
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (showAddUserDialog) {
+        AddUserDuaDialog(
+            onDismiss = { showAddUserDialog = false },
+            onSubmit = onAddUserDua,
+        )
+    }
+
+    if (showSyncDialog) {
+        OnlineDuaSyncDialog(
+            existingSources = state.syncSources,
+            onDismiss = { showSyncDialog = false },
+            onSync = onSyncOnlineSource,
+        )
     }
 
     state.selectedDuaForDetail?.let { detailDua ->
@@ -327,6 +394,7 @@ private fun DuaLibraryCard(
     onToggleFavorite: () -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
+    val verified = dua.isEffectivelyVerified
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -348,9 +416,9 @@ private fun DuaLibraryCard(
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Verified,
-                        contentDescription = "যাচাইকৃত",
-                        tint = MaterialTheme.colorScheme.primary,
+                        imageVector = if (verified) Icons.Outlined.Verified else Icons.Outlined.WarningAmber,
+                        contentDescription = if (verified) "যাচাইকৃত" else "অযাচাইকৃত",
+                        tint = if (verified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -402,10 +470,10 @@ private fun DuaLibraryCard(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "${dua.sourceReference} • ${dua.category}",
+                text = "${dua.sourceReference} • ${dua.category}" + if (!verified) " • অযাচাইকৃত" else "",
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = InterFontFamily,
-                color = MaterialTheme.colorScheme.primary,
+                color = if (verified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
             )
         }
     }

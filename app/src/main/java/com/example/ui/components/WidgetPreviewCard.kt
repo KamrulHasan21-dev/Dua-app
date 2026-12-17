@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,6 +46,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,6 +63,8 @@ import com.example.ui.theme.WidgetBlue
 import com.example.ui.theme.WidgetNavy
 import com.example.ui.theme.WidgetPurple
 import com.example.ui.theme.fontFamilyForKey
+import com.example.widget.ResponsiveWidgetTier
+import com.example.widget.WidgetLayoutSpec
 import java.io.File
 
 @Composable
@@ -69,6 +73,7 @@ fun HomeRecommendedDuaCard(
     config: WidgetConfig,
     activePage: Int,
     reason: String,
+    isBedtimeProtected: Boolean = false,
     onNextPage: () -> Unit,
     onOpenDetails: () -> Unit,
     modifier: Modifier = Modifier,
@@ -111,7 +116,7 @@ fun HomeRecommendedDuaCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "এখনকার দোয়া",
+                            text = if (isBedtimeProtected) "ঘুমের সুরক্ষা সক্রিয়" else "এখনকার দোয়া",
                             color = textColor.copy(alpha = 0.9f),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
@@ -230,8 +235,16 @@ fun HomeRecommendedDuaCard(
 fun LiveWidgetPreviewCard(
     dua: DuaEntity?,
     config: WidgetConfig,
+    simulatedSize: DpSize? = null,
     modifier: Modifier = Modifier,
 ) {
+    val effectiveSize = simulatedSize ?: when (config.sizePreset) {
+        WidgetSizePreset.SMALL -> DpSize(165.dp, 115.dp)
+        WidgetSizePreset.MEDIUM -> DpSize(290.dp, 165.dp)
+        WidgetSizePreset.LARGE -> DpSize(320.dp, 236.dp)
+    }
+    val spec = WidgetLayoutSpec.fromSize(effectiveSize, config)
+
     val shape = RoundedCornerShape(config.cornerRadiusDp.dp)
     val textColor = Color(config.textColorHex.toInt())
     val selectedFont = fontFamilyForKey(config.fontFamily)
@@ -252,25 +265,15 @@ fun LiveWidgetPreviewCard(
         WidgetTextAlign.END -> Alignment.End
     }
 
-    val widthFraction = when (config.sizePreset) {
-        WidgetSizePreset.SMALL -> 0.58f
-        WidgetSizePreset.MEDIUM -> 1f
-        WidgetSizePreset.LARGE -> 1f
-    }
-    val minHeight = when (config.sizePreset) {
-        WidgetSizePreset.SMALL -> 142.dp
-        WidgetSizePreset.MEDIUM -> 168.dp
-        WidgetSizePreset.LARGE -> 216.dp
-    }
-
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(widthFraction)
-                .heightIn(min = minHeight)
+                .widthIn(min = 120.dp, max = effectiveSize.width)
+                .fillMaxWidth()
+                .heightIn(min = effectiveSize.height)
                 .testTag("live_widget_preview_card"),
             shape = shape,
             shadowElevation = 6.dp,
@@ -283,7 +286,10 @@ fun LiveWidgetPreviewCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(
+                            horizontal = spec.horizontalPaddingDp.dp,
+                            vertical = spec.verticalPaddingDp.dp,
+                        ),
                     horizontalAlignment = horizontalAlign,
                 ) {
                     Row(
@@ -296,32 +302,35 @@ fun LiveWidgetPreviewCard(
                                 text = dua.titleBn,
                                 color = textColor.copy(alpha = 0.85f),
                                 fontFamily = selectedFont,
-                                fontSize = 12.sp,
+                                fontSize = spec.titleFontSizeSp.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                         } else {
                             Spacer(modifier = Modifier.width(4.dp))
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_widget_moon),
-                                contentDescription = null,
-                                tint = textColor.copy(alpha = 0.9f),
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            if (spec.showDecorativeMoon) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_widget_moon),
+                                    contentDescription = null,
+                                    tint = textColor.copy(alpha = 0.9f),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
                                 contentDescription = null,
                                 tint = textColor.copy(alpha = 0.85f),
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(if (spec.tier == ResponsiveWidgetTier.COMPACT) 14.dp else 16.dp),
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     if (dua != null) {
                         if (config.effectiveShowArabic()) {
@@ -330,26 +339,26 @@ fun LiveWidgetPreviewCard(
                                     text = dua.arabicText,
                                     color = textColor,
                                     fontFamily = NotoNaskhArabicFontFamily,
-                                    fontSize = if (config.sizePreset == WidgetSizePreset.SMALL) {
-                                        config.arabicTextSizeSp.coerceAtMost(18f).sp
-                                    } else {
-                                        config.arabicTextSizeSp.sp
-                                    },
+                                    fontSize = spec.arabicFontSizeSp.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     textAlign = align,
+                                    maxLines = spec.arabicMaxLines,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
 
-                        if (config.sizePreset != WidgetSizePreset.SMALL && config.effectiveShowBengali() && config.showBengaliPronunciation && dua.bengaliPronunciation.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(6.dp))
+                        if (spec.showPronunciation && dua.bengaliPronunciation.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(5.dp))
                             Text(
                                 text = dua.bengaliPronunciation,
                                 color = textColor.copy(alpha = 0.82f),
                                 fontFamily = selectedFont,
-                                fontSize = (config.textSizeSp - 1f).coerceAtLeast(11f).sp,
+                                fontSize = (spec.bodyFontSizeSp - 1f).coerceAtLeast(10.5f).sp,
                                 textAlign = align,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -360,45 +369,61 @@ fun LiveWidgetPreviewCard(
                                 text = dua.bengaliMeaning,
                                 color = textColor.copy(alpha = 0.92f),
                                 fontFamily = selectedFont,
-                                fontSize = config.textSizeSp.sp,
+                                fontSize = spec.bodyFontSizeSp.sp,
                                 fontWeight = weight,
                                 textAlign = align,
-                                maxLines = if (config.sizePreset == WidgetSizePreset.SMALL) 2 else 3,
+                                maxLines = spec.bengaliMaxLines,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
 
-                        if (config.sizePreset == WidgetSizePreset.LARGE && config.effectiveShowEnglish() && dua.englishTranslation.isNotBlank()) {
+                        if (spec.showEnglish && dua.englishTranslation.isNotBlank()) {
                             Spacer(modifier = Modifier.height(5.dp))
                             Text(
                                 text = dua.englishTranslation,
                                 color = textColor.copy(alpha = 0.82f),
                                 fontFamily = fontFamilyForKey("Inter"),
-                                fontSize = (config.textSizeSp - 1f).coerceAtLeast(11f).sp,
+                                fontSize = (spec.bodyFontSizeSp - 1f).coerceAtLeast(10.5f).sp,
                                 textAlign = align,
+                                maxLines = if (spec.tier == ResponsiveWidgetTier.EXPANDED) 3 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        if (spec.showSourceReference) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = dua.sourceReference,
+                                color = textColor.copy(alpha = 0.72f),
+                                fontFamily = fontFamilyForKey("Inter"),
+                                fontSize = 10.sp,
+                                textAlign = align,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
 
-                    if (config.sizePreset != WidgetSizePreset.SMALL) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (spec.showLikeDislikeControls) {
                             Icon(Icons.Outlined.ThumbUp, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
                             Icon(Icons.Outlined.ThumbDown, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
-                            Icon(
-                                if (dua?.isFavorite == true) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = null,
-                                tint = textColor.copy(alpha = 0.8f),
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Icon(Icons.Outlined.MoreHoriz, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
                         }
+                        Icon(
+                            if (dua?.isFavorite == true) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = null,
+                            tint = textColor.copy(alpha = 0.8f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Icon(Icons.Outlined.MoreHoriz, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
                     }
                 }
             }

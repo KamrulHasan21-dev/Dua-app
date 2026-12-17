@@ -1,5 +1,8 @@
 package com.example.data.local.prefs
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 enum class WidgetLanguageMode(val key: String, val labelBn: String) {
     ARABIC_BENGALI("ar_bn", "আরবি + বাংলা"),
     ARABIC_BENGALI_ENGLISH("ar_bn_en", "আরবি + বাংলা + ইংরেজি"),
@@ -12,6 +15,7 @@ enum class WidgetLanguageMode(val key: String, val labelBn: String) {
     }
 }
 
+@Serializable
 enum class WidgetFontWeight(val key: String, val labelBn: String) {
     NORMAL("normal", "স্বাভাবিক"),
     MEDIUM("medium", "মাঝারি"),
@@ -23,6 +27,7 @@ enum class WidgetFontWeight(val key: String, val labelBn: String) {
     }
 }
 
+@Serializable
 enum class WidgetTextAlign(val key: String, val labelBn: String) {
     START("start", "বাম"),
     CENTER("center", "মাঝে"),
@@ -34,10 +39,11 @@ enum class WidgetTextAlign(val key: String, val labelBn: String) {
     }
 }
 
+@Serializable
 enum class WidgetSizePreset(val key: String, val labelBn: String) {
-    SMALL("small", "ছোট"),
-    MEDIUM("medium", "মাঝারি"),
-    LARGE("large", "বড়");
+    SMALL("small", "কম্প্যাক্ট"),
+    MEDIUM("medium", "মিডিয়াম"),
+    LARGE("large", "এক্সপ্যান্ডেড");
 
     companion object {
         fun fromKey(key: String?): WidgetSizePreset =
@@ -45,12 +51,13 @@ enum class WidgetSizePreset(val key: String, val labelBn: String) {
     }
 }
 
+@Serializable
 enum class WidgetBackgroundType(val key: String, val labelBn: String) {
     SCENIC_TWILIGHT("scenic_twilight", "রাতের পাহাড়"),
     SCENIC_DAWN("scenic_dawn", "ভোরের মসজিদ"),
     GRADIENT("gradient", "গ্রেডিয়েন্ট"),
     SOLID("solid", "এক রঙ"),
-    CUSTOM_IMAGE("custom_image", "কাস্টম ছবি");
+    CUSTOM_IMAGE("custom_image", "কাস্টম / অনলাইন ছবি");
 
     companion object {
         fun fromKey(key: String?): WidgetBackgroundType =
@@ -58,11 +65,12 @@ enum class WidgetBackgroundType(val key: String, val labelBn: String) {
     }
 }
 
+@Serializable
 enum class BackgroundUpdateMode(val key: String, val labelBn: String, val descriptionBn: String) {
-    AI_RECOMMENDED("ai_recommended", "এআই সুপারিশ", "সময়, অভ্যাস ও পছন্দ অনুযায়ী এআই/লোকাল বাছাই"),
+    AI_RECOMMENDED("ai_recommended", "এআই / প্রসঙ্গ ভিত্তিক", "সময়, অভ্যাস, দোয়া ও পছন্দ অনুযায়ী বাছাই"),
     RANDOM("random", "র‍্যান্ডম", "নির্ধারিত বিরতিতে স্বয়ংক্রিয় পরিবর্তন"),
-    CATEGORY_BASED("category_based", "ক্যাটাগরি ভিত্তিক", "নির্দিষ্ট ক্যাটাগরির দোয়া থেকে বাছাই"),
-    MANUAL("manual", "ম্যানুয়াল", "ব্যবহারকারীর নির্বাচিত দোয়া স্থির থাকবে");
+    CATEGORY_BASED("category_based", "ক্যাটাগরি ভিত্তিক", "নির্দিষ্ট ক্যাটাগরি অনুযায়ী বাছাই"),
+    MANUAL("manual", "ম্যানুয়াল লক", "ব্যবহারকারীর নির্বাচিত আইটেম স্থির থাকবে");
 
     companion object {
         fun fromKey(key: String?): BackgroundUpdateMode =
@@ -70,6 +78,7 @@ enum class BackgroundUpdateMode(val key: String, val labelBn: String, val descri
     }
 }
 
+@Serializable
 data class WidgetConfig(
     val showArabic: Boolean = true,
     val showBengaliPronunciation: Boolean = true,
@@ -94,6 +103,9 @@ data class WidgetConfig(
     val backgroundMode: BackgroundUpdateMode = BackgroundUpdateMode.AI_RECOMMENDED,
     val manualCategory: String = "Morning",
     val refreshIntervalMinutes: Int = 60,
+    val activeBackgroundId: String = "bg_scenic_twilight",
+    val dynamicBackgroundMode: BackgroundUpdateMode = BackgroundUpdateMode.AI_RECOMMENDED,
+    val autoChangeBackgroundWithDua: Boolean = true,
 ) {
     fun effectiveShowArabic(): Boolean =
         showArabic && languageMode != WidgetLanguageMode.BENGALI_ENGLISH
@@ -107,6 +119,7 @@ data class WidgetConfig(
                 languageMode == WidgetLanguageMode.BENGALI_ENGLISH)
 }
 
+@Serializable
 data class PersonalContextConfig(
     val routineNote: String = "",
     val preferredSleepHour: Int = 22,
@@ -114,6 +127,20 @@ data class PersonalContextConfig(
     val focusKeywords: String = "",
 )
 
+@Serializable
+data class AppBehaviorConfig(
+    val changeDuaOnAppOpen: Boolean = false,
+    val bedtimeProtectionEnabled: Boolean = true,
+    val bedtimeStartHour: Int = 22,
+    val bedtimeStartMinute: Int = 0,
+    val bedtimeEndHour: Int = 5,
+    val bedtimeEndMinute: Int = 0,
+    val bedtimeOverrideActive: Boolean = false,
+    val bedtimeDuaId: String = "bukhari_6324_sleep",
+    val lastForegroundSessionId: Long = 0L,
+)
+
+@Serializable
 data class AiApiSettings(
     val protocol: String = "OpenAI-Compatible",
     val baseUrl: String = "",

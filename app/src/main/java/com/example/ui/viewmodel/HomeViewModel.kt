@@ -6,11 +6,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AdaptiveDuaApplication
 import com.example.data.local.db.DuaEntity
+import com.example.data.local.db.RecommendationSource
+import com.example.data.local.db.UsageEventType
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.local.prefs.WidgetConfig
 import com.example.data.repository.DuaRepository
 import com.example.data.repository.RecommendationRepository
 import com.example.domain.model.ContextTimeSlot
+import com.example.domain.recommendation.BedtimeProtectionEngine
 import com.example.widget.WidgetPinHelper
 import com.example.widget.WidgetPinOutcome
 import com.example.widget.WidgetUpdater
@@ -29,6 +32,7 @@ data class HomeUiState(
     val source: String = "LOCAL",
     val timeSlot: ContextTimeSlot = ContextTimeSlot.current(),
     val widgetConfig: WidgetConfig = WidgetConfig(),
+    val isBedtimeProtected: Boolean = false,
     val showManualPinInstructions: Boolean = false,
     val feedbackBanner: String? = null,
     val activeCardPage: Int = 0,
@@ -39,6 +43,7 @@ class HomeViewModel(
     private val duaRepository: DuaRepository,
     private val recommendationRepository: RecommendationRepository,
     private val prefsRepository: UserPreferencesRepository,
+    private val bedtimeEngine: BedtimeProtectionEngine = BedtimeProtectionEngine(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -59,7 +64,10 @@ class HomeViewModel(
                 prefsRepository.widgetConfig,
             ) { duas, activeId, reason, source, config ->
                 val matched = duas.firstOrNull { it.id == activeId } ?: duas.firstOrNull()
-                Triple(matched, Pair(reason, source), config)
+                val behavior = prefsRepository.getAppBehaviorSnapshot()
+                val ctx = prefsRepository.getPersonalContextSnapshot()
+                val bedtime = bedtimeEngine.evaluate(behavior, ctx, duas)
+                Triple(matched, Triple(reason, source, bedtime.isProtectionActive), config)
             }.collect { (dua, meta, config) ->
                 _uiState.update { state ->
                     state.copy(
@@ -67,6 +75,7 @@ class HomeViewModel(
                         currentDua = dua,
                         reason = meta.first,
                         source = meta.second,
+                        isBedtimeProtected = meta.third,
                         timeSlot = ContextTimeSlot.current(),
                         widgetConfig = config,
                     )
@@ -87,21 +96,44 @@ class HomeViewModel(
     fun refreshRecommendation(allowAi: Boolean = true) {
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true) }
+            val current = _uiState.value.currentDua
+            duaRepository.logUsageEvent(
+                eventType = UsageEventType.MANUAL_REFRESH,
+                duaId = current?.id,
+                category = current?.category.orEmpty(),
+            )
             val result = recommendationRepository.getOrComputeCurrentDua(
                 forceRefresh = true,
                 allowAiCall = allowAi,
             )
             WidgetUpdater.updateAllWidgets(appContext)
+            val banner = when {
+                result == null -> "কোনো যাচাইকৃত দোয়া পাওয়া যায়নি"
+                result.source == RecommendationSource.BEDTIME ->
+                    "ঘুমের সুরক্ষা সক্রিয় — রাতের দোয়া সংরক্ষিত (সেটিংস থেকে ওভাররাইড করুন)"
+                else -> null
+            }
             _uiState.update {
                 it.copy(
                     isRefreshing = false,
                     currentDua = result?.dua ?: it.currentDua,
                     reason = result?.reason ?: it.reason,
                     source = result?.source ?: it.source,
+                    isBedtimeProtected = result?.source == RecommendationSource.BEDTIME,
                     timeSlot = ContextTimeSlot.current(),
-                    feedbackBanner = if (result == null) "কোনো যাচাইকৃত দোয়া পাওয়া যায়নি" else null,
+                    feedbackBanner = banner,
                 )
             }
+        }
+    }
+
+    fun onDuaDetailOpened(dua: DuaEntity) {
+        viewModelScope.launch {
+            duaRepository.logUsageEvent(
+                eventType = UsageEventType.VIEW_DUA_DETAIL,
+                duaId = dua.id,
+                category = dua.category,
+            )
         }
     }
 
@@ -175,6 +207,7 @@ class HomeViewModel(
                         duaRepository = app.duaRepository,
                         recommendationRepository = app.recommendationRepository,
                         prefsRepository = app.prefsRepository,
+                        bedtimeEngine = app.bedtimeProtectionEngine,
                     ) as T
                 }
             }

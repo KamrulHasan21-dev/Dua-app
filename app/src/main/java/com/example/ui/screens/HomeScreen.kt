@@ -90,6 +90,7 @@ fun HomeScreen(
     onAddWidgetClick: () -> Unit,
     onDismissPinDialog: () -> Unit,
     onClearBanner: () -> Unit,
+    onDetailOpened: (DuaEntity) -> Unit = {},
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -209,7 +210,11 @@ fun HomeScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = state.timeSlot.greetingSubtitleBn,
+                        text = if (state.isBedtimeProtected) {
+                            "রাতের ঘুমের সুরক্ষা সক্রিয় — প্রশান্তির দোয়া সংরক্ষিত"
+                        } else {
+                            state.timeSlot.greetingSubtitleBn
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -225,8 +230,14 @@ fun HomeScreen(
                         config = state.widgetConfig,
                         activePage = state.activeCardPage,
                         reason = state.reason,
+                        isBedtimeProtected = state.isBedtimeProtected,
                         onNextPage = onCycleCardPage,
-                        onOpenDetails = { detailDua = state.currentDua },
+                        onOpenDetails = {
+                            state.currentDua?.let { d ->
+                                onDetailOpened(d)
+                                detailDua = d
+                            }
+                        },
                     )
                 }
 

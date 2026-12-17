@@ -3,7 +3,9 @@ package com.example.data.local.db
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
+@Serializable
 @Entity(
     tableName = "feedback_events",
     indices = [Index(value = ["duaId"]), Index(value = ["timestamp"])],

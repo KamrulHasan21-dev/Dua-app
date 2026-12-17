@@ -77,7 +77,7 @@ fun DuaDetailBottomSheet(
             ) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = adaptiveColors.primaryLight,
+                    color = if (dua.isEffectivelyVerified) adaptiveColors.primaryLight else MaterialTheme.colorScheme.errorContainer,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -85,15 +85,19 @@ fun DuaDetailBottomSheet(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Verified,
-                            contentDescription = "যাচাইকৃত",
-                            tint = MaterialTheme.colorScheme.primary,
+                            contentDescription = if (dua.isEffectivelyVerified) "যাচাইকৃত" else "অযাচাইকৃত",
+                            tint = if (dua.isEffectivelyVerified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(15.dp),
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "যাচাইকৃত • ${dua.category}",
+                            text = if (dua.isEffectivelyVerified) {
+                                "যাচাইকৃত • ${dua.category}"
+                            } else {
+                                "অযাচাইকৃত (${dua.sourceType}) • ${dua.category}"
+                            },
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = if (dua.isEffectivelyVerified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                         )
                     }
                 }

@@ -2,7 +2,9 @@ package com.example.data.local.db
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
+@Serializable
 @Entity(tableName = "preference_profile")
 data class PreferenceProfileEntity(
     @PrimaryKey val category: String,

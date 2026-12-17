@@ -2,43 +2,61 @@ package com.example.data.repository
 
 import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.RecommendationSource
+import com.example.data.local.db.UsageEventType
 import com.example.data.local.prefs.BackgroundUpdateMode
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.remote.AIProvider
 import com.example.data.remote.AiApiConfig
 import com.example.data.remote.AiConnectionTestResult
 import com.example.data.remote.AiSelectionResponse
+import com.example.domain.model.ContextTimeSlot
 import com.example.domain.model.RecommendationContext
 import com.example.domain.model.RecommendationResult
+import com.example.domain.recommendation.BedtimeProtectionEngine
+import com.example.domain.recommendation.BedtimeStatus
 import com.example.domain.recommendation.RecommendationEngine
+import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 class RecommendationRepository(
     private val duaRepository: DuaRepository,
+    private val backgroundRepository: BackgroundRepository,
     private val prefsRepo: UserPreferencesRepository,
     private val localEngine: RecommendationEngine,
     private val aiProvider: AIProvider,
+    private val bedtimeEngine: BedtimeProtectionEngine = BedtimeProtectionEngine(),
 ) {
     /**
      * Resolves the active Dua for display on Home and Widget.
-     * Prioritizes manual pin -> cached active dua -> local deterministic engine -> optional AI (when requested/eligible).
+     * Priority order:
+     * 1. Manual pin / MANUAL mode (user override always wins unless forced refresh)
+     * 2. Bedtime Protection (preserves verified sleeping dua & blocks ordinary randomization)
+     * 3. Existing active Dua (when not forcing refresh)
+     * 4. Optional AI provider (when cooldown + signature checks pass)
+     * 5. Local deterministic adaptive engine (incorporating time, context, feedback, favorites & usage)
      */
     suspend fun getOrComputeCurrentDua(
         forceRefresh: Boolean = false,
         allowAiCall: Boolean = false,
+        calendar: Calendar = Calendar.getInstance(),
     ): RecommendationResult? {
         duaRepository.ensureSeededIfFirstLaunch()
+        backgroundRepository.ensureSeededIfFirstLaunch()
+
         val verifiedDuas = duaRepository.getVerifiedDuas()
         if (verifiedDuas.isEmpty()) return null
 
         val widgetConfig = prefsRepo.getWidgetConfigSnapshot()
         val personalCtx = prefsRepo.getPersonalContextSnapshot()
+        val behavior = prefsRepo.getAppBehaviorSnapshot()
         val aiSettings = prefsRepo.getAiSettingsSnapshot()
+
         val context = RecommendationContext.now(
             routineNote = personalCtx.routineNote,
             focusKeywords = personalCtx.focusKeywords,
             preferredSleepHour = personalCtx.preferredSleepHour,
             preferredWakeHour = personalCtx.preferredWakeHour,
+            calendar = calendar,
         )
 
         // 1. Respect manual pin / manual mode unless explicitly refreshing
@@ -56,8 +74,40 @@ class RecommendationRepository(
             }
         }
 
-        // 2. If not forcing refresh and an active verified dua exists, return it without burning tokens
+        // 2. Bedtime Protection: preserves verified sleeping dua and prevents ordinary randomization
+        val bedtimeStatus = bedtimeEngine.evaluate(
+            behavior = behavior,
+            personalContext = personalCtx,
+            verifiedDuas = verifiedDuas,
+            calendar = calendar,
+        )
         val currentActiveId = prefsRepo.getActiveDuaIdSnapshot()
+        if (bedtimeStatus.isProtectionActive && bedtimeStatus.sleepingDua != null) {
+            val sleepDua = bedtimeStatus.sleepingDua
+            val reason = "ঘুমের সুরক্ষা সক্রিয় — রাতের শান্ত দোয়া সংরক্ষিত"
+            if (currentActiveId != sleepDua.id) {
+                prefsRepo.setActiveDua(sleepDua.id, reason, RecommendationSource.BEDTIME)
+                duaRepository.recordRecommendation(
+                    duaId = sleepDua.id,
+                    timeSlot = context.timeSlot.key,
+                    source = RecommendationSource.BEDTIME,
+                    reason = reason,
+                )
+                backgroundRepository.selectAndApplyBackgroundForDua(
+                    dua = sleepDua,
+                    timeSlot = context.timeSlot,
+                    forceChange = false,
+                )
+            }
+            return RecommendationResult(
+                dua = sleepDua,
+                source = RecommendationSource.BEDTIME,
+                reason = reason,
+                timeSlot = context.timeSlot,
+            )
+        }
+
+        // 3. Return current active dua if not forcing refresh
         if (!forceRefresh && currentActiveId != null) {
             val existing = duaRepository.getVerifiedDuaById(currentActiveId)
             if (existing != null) {
@@ -78,8 +128,9 @@ class RecommendationRepository(
         val preferences = duaRepository.getPreferenceProfiles()
         val recentHistory = duaRepository.getRecentHistory(20)
         val recentFeedback = duaRepository.getRecentFeedback(50)
+        val recentUsage = duaRepository.getRecentUsageEvents(40)
 
-        // 3. Optional AI call ONLY when enabled, configured, allowed, and cooldown + dedup pass
+        // 4. Optional AI call ONLY when enabled, configured, allowed, and cooldown + dedup pass
         if (allowAiCall &&
             widgetConfig.backgroundMode == BackgroundUpdateMode.AI_RECOMMENDED &&
             aiSettings.aiEnabled &&
@@ -97,6 +148,7 @@ class RecommendationRepository(
                 val cachedDua = duaRepository.getVerifiedDuaById(aiSettings.lastAiDuaId)
                 if (cachedDua != null) {
                     prefsRepo.setActiveDua(cachedDua.id, "ক্যাশড AI সুপারিশ", RecommendationSource.AI)
+                    backgroundRepository.selectAndApplyBackgroundForDua(cachedDua, context.timeSlot, forceChange = true)
                     return RecommendationResult(cachedDua, RecommendationSource.AI, "ক্যাশড AI সুপারিশ", context.timeSlot)
                 }
             }
@@ -131,6 +183,11 @@ class RecommendationRepository(
                                 source = RecommendationSource.AI,
                                 reason = aiResponse.reason,
                             )
+                            backgroundRepository.selectAndApplyBackgroundForDua(
+                                dua = verifiedDua,
+                                timeSlot = context.timeSlot,
+                                forceChange = true,
+                            )
                             return RecommendationResult(
                                 dua = verifiedDua,
                                 source = RecommendationSource.AI,
@@ -143,7 +200,7 @@ class RecommendationRepository(
             }
         }
 
-        // 4. Local deterministic adaptive recommendation (always works offline at zero token cost)
+        // 5. Local deterministic adaptive recommendation
         val localResult = localEngine.recommend(
             verifiedDuas = verifiedDuas,
             context = context,
@@ -154,6 +211,7 @@ class RecommendationRepository(
             manualCategory = widgetConfig.manualCategory,
             personalizationEnabled = aiSettings.personalizationEnabled,
             excludeDuaId = if (forceRefresh) currentActiveId else null,
+            recentUsageEvents = recentUsage,
         ) ?: return null
 
         prefsRepo.setActiveDua(localResult.dua.id, localResult.reason, localResult.source)
@@ -163,11 +221,49 @@ class RecommendationRepository(
             source = localResult.source,
             reason = localResult.reason,
         )
+        backgroundRepository.selectAndApplyBackgroundForDua(
+            dua = localResult.dua,
+            timeSlot = context.timeSlot,
+            forceChange = forceRefresh || currentActiveId != localResult.dua.id,
+        )
         return localResult
     }
 
+    /**
+     * Triggered once per genuine background-to-foreground transition when
+     * "Change Dua When App Opens" is enabled. Respects Bedtime Protection and manual mode.
+     */
+    suspend fun handleAppOpenRefresh(
+        calendar: Calendar = Calendar.getInstance(),
+    ): RecommendationResult? {
+        val widgetConfig = prefsRepo.getWidgetConfigSnapshot()
+        if (widgetConfig.backgroundMode == BackgroundUpdateMode.MANUAL ||
+            prefsRepo.getManualPinnedDuaIdSnapshot() != null
+        ) {
+            return getOrComputeCurrentDua(forceRefresh = false, allowAiCall = false, calendar = calendar)
+        }
+        return getOrComputeCurrentDua(
+            forceRefresh = true,
+            allowAiCall = false,
+            calendar = calendar,
+        )
+    }
+
+    suspend fun evaluateCurrentBedtimeStatus(
+        calendar: Calendar = Calendar.getInstance(),
+    ): BedtimeStatus {
+        duaRepository.ensureSeededIfFirstLaunch()
+        return bedtimeEngine.evaluate(
+            behavior = prefsRepo.getAppBehaviorSnapshot(),
+            personalContext = prefsRepo.getPersonalContextSnapshot(),
+            verifiedDuas = duaRepository.getVerifiedDuas(),
+            calendar = calendar,
+        )
+    }
+
     suspend fun pinManualDua(dua: DuaEntity) {
-        val slot = com.example.domain.model.ContextTimeSlot.current()
+        if (!dua.isEffectivelyVerified) return
+        val slot = ContextTimeSlot.current()
         val reason = "ম্যানুয়াল পিন: ${dua.titleBn}"
         prefsRepo.setActiveDua(
             duaId = dua.id,
@@ -181,6 +277,13 @@ class RecommendationRepository(
             source = RecommendationSource.MANUAL,
             reason = reason,
         )
+        duaRepository.logUsageEvent(
+            eventType = UsageEventType.PIN_WIDGET_DUA,
+            duaId = dua.id,
+            category = dua.category,
+            timeSlot = slot.key,
+        )
+        backgroundRepository.selectAndApplyBackgroundForDua(dua = dua, timeSlot = slot, forceChange = false)
     }
 
     suspend fun testAiConnection(

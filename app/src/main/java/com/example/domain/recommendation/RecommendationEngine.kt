@@ -1,5 +1,6 @@
 package com.example.domain.recommendation
 
+import com.example.data.local.db.AppUsageEventEntity
 import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.FeedbackActionType
 import com.example.data.local.db.FeedbackEntity
@@ -9,11 +10,12 @@ import com.example.data.local.db.RecommendationSource
 import com.example.data.local.prefs.BackgroundUpdateMode
 import com.example.domain.model.RecommendationContext
 import com.example.domain.model.RecommendationResult
+import kotlin.math.min
 import kotlin.random.Random
 
 /**
  * Deterministic, offline-first local adaptive recommendation engine.
- * Never invents religious content; strictly scores and selects from verified DuaEntity rows.
+ * Never invents religious content; strictly filters, scores, and selects from verified DuaEntity rows.
  */
 class RecommendationEngine {
 
@@ -27,18 +29,20 @@ class RecommendationEngine {
         manualCategory: String,
         personalizationEnabled: Boolean,
         excludeDuaId: String? = null,
+        recentUsageEvents: List<AppUsageEventEntity> = emptyList(),
         random: Random = Random.Default,
     ): RecommendationResult? {
-        if (verifiedDuas.isEmpty()) return null
+        val verifiedOnly = verifiedDuas.filter { it.isEffectivelyVerified }
+        if (verifiedOnly.isEmpty()) return null
 
         val candidatePool = when (backgroundMode) {
             BackgroundUpdateMode.CATEGORY_BASED -> {
-                val filtered = verifiedDuas.filter {
+                val filtered = verifiedOnly.filter {
                     it.category.equals(manualCategory, ignoreCase = true)
                 }
-                filtered.ifEmpty { verifiedDuas }
+                filtered.ifEmpty { verifiedOnly }
             }
-            else -> verifiedDuas
+            else -> verifiedOnly
         }
 
         if (backgroundMode == BackgroundUpdateMode.RANDOM) {
@@ -53,15 +57,21 @@ class RecommendationEngine {
         }
 
         val prefMap = preferences.associateBy { it.category }
-        val recentDuaIds = recentHistory.take(4).map { it.duaId }
+        val recentDuaIds = recentHistory.take(5).map { it.duaId }
         val lastCategory = recentHistory.firstOrNull()?.let { latest ->
-            verifiedDuas.firstOrNull { it.id == latest.duaId }?.category
+            verifiedOnly.firstOrNull { it.id == latest.duaId }?.category
         }
         val recentlyDislikedIds = recentFeedback
             .filter { it.actionType == FeedbackActionType.DISLIKE }
-            .take(10)
+            .take(12)
             .map { it.duaId }
             .toSet()
+
+        // Aggregate recent in-app usage engagement signals by category (only from genuine in-app actions)
+        val usageCategoryAffinity = recentUsageEvents
+            .filter { it.category.isNotBlank() }
+            .groupingBy { it.category }
+            .eachCount()
 
         val userKeywords = extractKeywords("${context.routineNote} ${context.focusKeywords}")
 
@@ -76,7 +86,7 @@ class RecommendationEngine {
                 reasons.add(context.timeSlot.labelBn)
             }
 
-            // 2. Sleep / Wake routine window alignment (only boosts if near sleep/wake or explicitly noted)
+            // 2. Sleep / Wake routine window alignment
             val isSleepWindow = isHourInSleepWindow(context.hourOfDay, context.preferredSleepHour)
             if (isSleepWindow && (tags.contains("sleep") || tags.contains("bedtime"))) {
                 score += 1.4
@@ -105,11 +115,21 @@ class RecommendationEngine {
                 reasons.add("জুমাবার")
             }
 
-            // 5. Learned preference profile (when personalization is enabled)
+            // 5. Learned preference profile + favorite & in-app usage engagement
             if (personalizationEnabled) {
                 val catPref = prefMap[dua.category]?.score ?: 0.0
                 score += catPref
                 if (catPref > 0.5) reasons.add("পছন্দ অনুযায়ী")
+
+                val usageCount = usageCategoryAffinity[dua.category] ?: 0
+                if (usageCount > 0) {
+                    score += min(0.9, usageCount * 0.2)
+                    if (usageCount >= 2) reasons.add("সাম্প্রতিক ব্যবহার")
+                }
+
+                if (dua.isFavorite) {
+                    score += 0.35
+                }
             }
 
             // 6. Recent dislike suppression
@@ -119,19 +139,20 @@ class RecommendationEngine {
 
             // 7. Repetition avoidance & category variety
             val recencyIdx = recentDuaIds.indexOf(dua.id)
-            if (recencyIdx == 0) score -= 3.0
-            else if (recencyIdx in 1..3) score -= (2.0 - recencyIdx * 0.4)
+            if (recencyIdx == 0) score -= 3.2
+            else if (recencyIdx in 1..4) score -= (2.2 - recencyIdx * 0.35)
 
             if (dua.id == excludeDuaId) {
-                score -= 4.0
+                score -= 4.5
             }
 
             if (lastCategory != null && dua.category == lastCategory && candidatePool.size > 1) {
                 score -= 0.7
             }
 
-            // Deterministic tie-breaker + slight jitter for variety
-            val tieBreak = ((dua.id.hashCode() and 0xFF) / 255.0) * 0.05
+            // Deterministic tie-breaker + subtle rotation by dayOfMonth
+            val daySalt = ((dua.id.hashCode() + context.dayOfMonth * 31) and 0xFF) / 255.0
+            val tieBreak = daySalt * 0.05
             Triple(dua, score + tieBreak, reasons)
         }
 
@@ -160,7 +181,6 @@ class RecommendationEngine {
         if (raw.isBlank()) return emptySet()
         val normalized = raw.lowercase()
         val tokens = normalized.split(Regex("[\\s,.;:/]+")).filter { it.length >= 2 }.toMutableSet()
-        // Map common Bengali context words to canonical English context tags
         if (normalized.contains("ঘুম") || normalized.contains("শো") || normalized.contains("sleep") || normalized.contains("bed")) {
             tokens.addAll(listOf("sleep", "bedtime", "night"))
         }
