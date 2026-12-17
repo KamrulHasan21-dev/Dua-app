@@ -1,0 +1,94 @@
+package com.example
+
+import com.example.data.local.db.VerifiedSeedDuas
+import com.example.data.remote.AiApiConfig
+import com.example.data.remote.AiConnectionTestResult
+import com.example.data.remote.AiSelectionResponse
+import com.example.data.remote.OpenAiCompatibleProvider
+import com.example.domain.model.ContextTimeSlot
+import com.example.domain.model.RecommendationContext
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Calendar
+
+class OpenAiCompatibleProviderTest {
+
+    @Test
+    fun `validates base url schemes and rejects non-https remote urls`() {
+        val provider = OpenAiCompatibleProvider()
+        assertEquals(
+            "https://api.openai.com/v1/chat/completions",
+            provider.validateAndBuildChatEndpoint("https://api.openai.com/v1/"),
+        )
+        assertEquals(
+            "http://localhost:11434/v1/chat/completions",
+            provider.validateAndBuildChatEndpoint("http://localhost:11434/v1"),
+        )
+        assertNull(provider.validateAndBuildChatEndpoint("http://insecure.example.com/v1"))
+        assertNull(provider.validateAndBuildChatEndpoint("not-a-url"))
+    }
+
+    @Test
+    fun `rejects hallucinated dua id not present in verified database candidates`() = runTest {
+        val fakeClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val json = """
+                    {"choices":[{"message":{"role":"assistant","content":"{\"selectedDuaId\":\"invented_fake_999\",\"reason\":\"test\"}"}}]}
+                """.trimIndent()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(json.toResponseBody())
+                    .build()
+            }
+            .build()
+
+        val provider = OpenAiCompatibleProvider(client = fakeClient)
+        val ctx = RecommendationContext(10, Calendar.MONDAY, 1, ContextTimeSlot.MORNING, "", "", 22, 5)
+        val res = provider.selectVerifiedDuaId(
+            config = AiApiConfig("OpenAI-Compatible", "https://api.openai.com/v1", "sk-secret", "gpt-4o-mini"),
+            context = ctx,
+            candidates = VerifiedSeedDuas.INITIAL_VERIFIED_DUAS,
+            topPreferredCategory = null,
+        )
+        assertTrue(res is AiSelectionResponse.Failed)
+    }
+
+    @Test
+    fun `accepts valid verified dua id and testConnection succeeds without exposing key`() = runTest {
+        val fakeClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val json = """
+                    {"choices":[{"message":{"role":"assistant","content":"{\"selectedDuaId\":\"bukhari_6324_sleep\",\"reason\":\"রাতের দোয়া\"}"}}]}
+                """.trimIndent()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(json.toResponseBody())
+                    .build()
+            }
+            .build()
+
+        val provider = OpenAiCompatibleProvider(client = fakeClient)
+        val cfg = AiApiConfig("OpenAI-Compatible", "https://api.openai.com/v1", "sk-secret-key-1234", "gpt-4o-mini")
+        val ctx = RecommendationContext(22, Calendar.MONDAY, 1, ContextTimeSlot.NIGHT, "", "", 22, 5)
+        val res = provider.selectVerifiedDuaId(cfg, ctx, VerifiedSeedDuas.INITIAL_VERIFIED_DUAS, null)
+        assertTrue(res is AiSelectionResponse.Selected)
+        assertEquals("bukhari_6324_sleep", (res as AiSelectionResponse.Selected).duaId)
+
+        val testRes = provider.testConnection(cfg)
+        assertTrue(testRes is AiConnectionTestResult.Success)
+        assertTrue(!(testRes as AiConnectionTestResult.Success).message.contains("sk-secret-key-1234"))
+    }
+}

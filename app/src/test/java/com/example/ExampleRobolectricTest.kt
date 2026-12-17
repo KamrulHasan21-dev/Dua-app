@@ -1,0 +1,63 @@
+package com.example
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.db.AdaptiveDuaDatabase
+import com.example.data.local.db.VerifiedSeedDuas
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+    @get:Rule
+    val composeTestRule = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun `app name matches Adaptive Dua`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("Adaptive Dua", context.getString(R.string.app_name))
+    }
+
+    @Test
+    fun `room database seeds and retrieves verified duas`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AdaptiveDuaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            db.duaDao().insertAll(VerifiedSeedDuas.INITIAL_VERIFIED_DUAS)
+            val all = db.duaDao().getVerifiedDuas()
+            assertEquals(VerifiedSeedDuas.INITIAL_VERIFIED_DUAS.size, all.size)
+            val sleepDua = db.duaDao().getVerifiedDuaById("bukhari_6324_sleep")
+            assertNotNull(sleepDua)
+            assertEquals("Sahih al-Bukhari 6324", sleepDua!!.sourceReference)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `home screen renders core elements and navigates to widget customization`() {
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_recommended_dua_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("add_widget_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("quick_action_customize").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("live_widget_preview_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("customize_save_button").assertIsDisplayed()
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Adaptive Dua",
+  "description": "Context-aware Islamic dua companion and customizable Jetpack Glance home screen widget with verified content and local adaptive learning.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

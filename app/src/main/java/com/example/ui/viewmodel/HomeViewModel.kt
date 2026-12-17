@@ -1,0 +1,182 @@
+package com.example.ui.viewmodel
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.AdaptiveDuaApplication
+import com.example.data.local.db.DuaEntity
+import com.example.data.local.prefs.UserPreferencesRepository
+import com.example.data.local.prefs.WidgetConfig
+import com.example.data.repository.DuaRepository
+import com.example.data.repository.RecommendationRepository
+import com.example.domain.model.ContextTimeSlot
+import com.example.widget.WidgetPinHelper
+import com.example.widget.WidgetPinOutcome
+import com.example.widget.WidgetUpdater
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class HomeUiState(
+    val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
+    val currentDua: DuaEntity? = null,
+    val reason: String = "",
+    val source: String = "LOCAL",
+    val timeSlot: ContextTimeSlot = ContextTimeSlot.current(),
+    val widgetConfig: WidgetConfig = WidgetConfig(),
+    val showManualPinInstructions: Boolean = false,
+    val feedbackBanner: String? = null,
+    val activeCardPage: Int = 0,
+)
+
+class HomeViewModel(
+    private val appContext: Context,
+    private val duaRepository: DuaRepository,
+    private val recommendationRepository: RecommendationRepository,
+    private val prefsRepository: UserPreferencesRepository,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(HomeUiState())
+    val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    init {
+        observeState()
+        loadInitialRecommendation()
+    }
+
+    private fun observeState() {
+        viewModelScope.launch {
+            combine(
+                duaRepository.verifiedDuas,
+                prefsRepository.activeDuaId,
+                prefsRepository.activeReason,
+                prefsRepository.activeSource,
+                prefsRepository.widgetConfig,
+            ) { duas, activeId, reason, source, config ->
+                val matched = duas.firstOrNull { it.id == activeId } ?: duas.firstOrNull()
+                Triple(matched, Pair(reason, source), config)
+            }.collect { (dua, meta, config) ->
+                _uiState.update { state ->
+                    state.copy(
+                        isLoading = false,
+                        currentDua = dua,
+                        reason = meta.first,
+                        source = meta.second,
+                        timeSlot = ContextTimeSlot.current(),
+                        widgetConfig = config,
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadInitialRecommendation() {
+        viewModelScope.launch {
+            recommendationRepository.getOrComputeCurrentDua(
+                forceRefresh = false,
+                allowAiCall = false,
+            )
+        }
+    }
+
+    fun refreshRecommendation(allowAi: Boolean = true) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshing = true) }
+            val result = recommendationRepository.getOrComputeCurrentDua(
+                forceRefresh = true,
+                allowAiCall = allowAi,
+            )
+            WidgetUpdater.updateAllWidgets(appContext)
+            _uiState.update {
+                it.copy(
+                    isRefreshing = false,
+                    currentDua = result?.dua ?: it.currentDua,
+                    reason = result?.reason ?: it.reason,
+                    source = result?.source ?: it.source,
+                    timeSlot = ContextTimeSlot.current(),
+                    feedbackBanner = if (result == null) "কোনো যাচাইকৃত দোয়া পাওয়া যায়নি" else null,
+                )
+            }
+        }
+    }
+
+    fun setActiveCardPage(page: Int) {
+        _uiState.update { it.copy(activeCardPage = page.coerceIn(0, 2)) }
+    }
+
+    fun likeCurrentDua() {
+        val dua = _uiState.value.currentDua ?: return
+        viewModelScope.launch {
+            duaRepository.recordLike(dua, ContextTimeSlot.current().key)
+            _uiState.update { it.copy(feedbackBanner = "পছন্দ সংরক্ষিত হয়েছে — ভবিষ্যৎ সুপারিশে অগ্রাধিকার পাবে") }
+        }
+    }
+
+    fun dislikeCurrentDua() {
+        val dua = _uiState.value.currentDua ?: return
+        viewModelScope.launch {
+            duaRepository.recordDislike(dua, ContextTimeSlot.current().key)
+            val next = recommendationRepository.getOrComputeCurrentDua(forceRefresh = true, allowAiCall = false)
+            WidgetUpdater.updateAllWidgets(appContext)
+            _uiState.update {
+                it.copy(
+                    currentDua = next?.dua ?: it.currentDua,
+                    reason = next?.reason ?: it.reason,
+                    feedbackBanner = "মতামত সংরক্ষিত হয়েছে ও নতুন দোয়া দেখানো হচ্ছে",
+                )
+            }
+        }
+    }
+
+    fun toggleFavoriteCurrentDua() {
+        val dua = _uiState.value.currentDua ?: return
+        viewModelScope.launch {
+            val isNowFav = duaRepository.toggleFavorite(dua)
+            WidgetUpdater.updateAllWidgets(appContext)
+            _uiState.update {
+                it.copy(
+                    feedbackBanner = if (isNowFav) "পছন্দের তালিকায় যোগ করা হয়েছে" else "পছন্দের তালিকা থেকে সরানো হয়েছে",
+                )
+            }
+        }
+    }
+
+    fun requestAddWidgetToHomeScreen() {
+        when (WidgetPinHelper.requestPinWidget(appContext)) {
+            WidgetPinOutcome.Requested -> {
+                _uiState.update { it.copy(feedbackBanner = "হোম স্ক্রিনে উইজেট যোগ করার অনুরোধ পাঠানো হয়েছে") }
+            }
+            WidgetPinOutcome.UnsupportedLauncher -> {
+                _uiState.update { it.copy(showManualPinInstructions = true) }
+            }
+        }
+    }
+
+    fun dismissManualPinDialog() {
+        _uiState.update { it.copy(showManualPinInstructions = false) }
+    }
+
+    fun clearFeedbackBanner() {
+        _uiState.update { it.copy(feedbackBanner = null) }
+    }
+
+    companion object {
+        fun factory(app: AdaptiveDuaApplication): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return HomeViewModel(
+                        appContext = app.applicationContext,
+                        duaRepository = app.duaRepository,
+                        recommendationRepository = app.recommendationRepository,
+                        prefsRepository = app.prefsRepository,
+                    ) as T
+                }
+            }
+    }
+}

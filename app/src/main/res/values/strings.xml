@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Adaptive Dua</string>
+    <string name="widget_description">Context-aware verified Dua widget with Arabic, Bengali, and English support.</string>
+    <string name="greeting_assalamu_alaikum">আসসালামু আলাইকুম</string>
+    <string name="subtitle_dua_ready">আপনার জন্য উপযুক্ত দোয়া প্রস্তুত আছে</string>
+    <string name="current_dua_label">এখনকার দোয়া</string>
+    <string name="add_widget_to_home">+ হোম স্ক্রিনে উইজেট যোগ করুন</string>
+    <string name="nav_home">হোম</string>
+    <string name="nav_customize">কাস্টমাইজ</string>
+    <string name="nav_library">দোয়া লাইব্রেরি</string>
+    <string name="nav_settings">সেটিংস</string>
+    <string name="quick_customize">কাস্টমাইজ</string>
+    <string name="quick_widget">উইজেট</string>
+    <string name="quick_favorites">পছন্দের দোয়া</string>
+    <string name="widget_customize_title">উইজেট কাস্টমাইজ</string>
+    <string name="save_changes">সংরক্ষণ করুন</string>
+    <string name="tab_content">কনটেন্ট</string>
+    <string name="tab_design">ডিজাইন</string>
+    <string name="tab_ai">এআই</string>
+    <string name="verified_badge">যাচাইকৃত</string>
+</resources>
