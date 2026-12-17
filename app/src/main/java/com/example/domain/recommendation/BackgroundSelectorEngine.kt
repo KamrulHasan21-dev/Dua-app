@@ -7,8 +7,8 @@ import com.example.domain.model.ContextTimeSlot
 import kotlin.random.Random
 
 /**
- * Selects an optimal background from an unlimited catalog of built-in, gradient,
- * locally cached, and online-imported backgrounds while honoring manual locks.
+ * Selects an optimal background according to the Dua's meaning, category, context tags,
+ * current time slot, favorites, and manual lock overrides without any fixed asset limit.
  */
 class BackgroundSelectorEngine {
 
@@ -19,6 +19,7 @@ class BackgroundSelectorEngine {
         mode: BackgroundUpdateMode,
         preferredCategoryFilter: String = "",
         excludeBackgroundId: String? = null,
+        contextKeywords: Set<String> = emptySet(),
         random: Random = Random.Default,
     ): BackgroundItemEntity? {
         if (catalog.isEmpty()) return null
@@ -47,25 +48,30 @@ class BackgroundSelectorEngine {
             }
         }
 
-        // AI / Context-aware scoring based on Dua tags, category, time slot, and favorites
-        val duaTokens = buildSet {
-            dua?.let {
-                addAll(it.tagSet())
-                add(it.category.lowercase())
+        // Meaning, category, and context token extraction
+        val semanticTokens = buildSet {
+            dua?.let { d ->
+                addAll(d.tagSet())
+                add(d.category.lowercase())
+                val meaningText = "${d.titleEn} ${d.englishTranslation} ${d.bengaliMeaning}".lowercase()
+                meaningText.split(Regex("[\\s,.;:!?()]+"))
+                    .filter { it.length >= 4 }
+                    .forEach { add(it) }
             }
+            contextKeywords.forEach { add(it.lowercase()) }
             add(timeSlot.tag)
         }
 
         val scored = catalog.map { bg ->
             var score = 0.0
             val bgTags = bg.tagSet()
-            val overlap = duaTokens.count { token ->
+            val overlap = semanticTokens.count { token ->
                 bgTags.any { it.contains(token) || token.contains(it) }
             }
-            score += overlap * 2.2
+            score += overlap * 2.1
             if (bg.isFavorite) score += 0.8
-            if (bg.id == excludeBackgroundId && catalog.size > 1) score -= 1.2
-            bg to (score + random.nextDouble() * 0.25)
+            if (bg.id == excludeBackgroundId && catalog.size > 1) score -= 1.0
+            bg to (score + random.nextDouble() * 0.20)
         }
 
         return scored.maxByOrNull { it.second }?.first ?: catalog.first()

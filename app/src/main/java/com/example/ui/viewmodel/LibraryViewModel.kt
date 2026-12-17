@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AdaptiveDuaApplication
+import com.example.data.local.db.DuaCategoryEntity
 import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.DuaSyncSourceEntity
 import com.example.data.local.db.UsageEventType
@@ -13,6 +14,8 @@ import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.repository.DuaRepository
 import com.example.data.repository.OnlineSyncResult
 import com.example.data.repository.RecommendationRepository
+import com.example.data.repository.UmmahApiRepository
+import com.example.data.repository.UmmahSyncOutcome
 import com.example.data.repository.UserDuaAddResult
 import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +31,9 @@ data class LibraryUiState(
     val allDuas: List<DuaEntity> = emptyList(),
     val filteredDuas: List<DuaEntity> = emptyList(),
     val categories: List<String> = emptyList(),
+    val syncedCategories: List<DuaCategoryEntity> = emptyList(),
     val syncSources: List<DuaSyncSourceEntity> = emptyList(),
+    val ummahSyncSummary: String? = null,
     val searchQuery: String = "",
     val selectedCategory: String? = null,
     val favoritesOnly: Boolean = false,
@@ -45,6 +50,7 @@ class LibraryViewModel(
     private val duaRepository: DuaRepository,
     private val recommendationRepository: RecommendationRepository,
     private val prefsRepository: UserPreferencesRepository,
+    private val ummahApiRepository: UmmahApiRepository? = null,
     initialFavoritesOnly: Boolean = false,
 ) : ViewModel() {
 
@@ -85,14 +91,20 @@ class LibraryViewModel(
                 )
                 val hasMore = paged.size > limit
                 val displayed = if (hasMore) paged.take(limit) else paged
+                val ummahCats = ummahApiRepository?.let { repo ->
+                    // Categories from Room flow below
+                    emptyList<DuaCategoryEntity>()
+                } ?: emptyList()
                 LibrarySnapshot(
                     all = filter.allCatalog,
                     displayed = displayed,
                     hasMore = hasMore,
                     pinnedId = pinnedId,
                     syncSources = syncSources,
+                    ummahCategories = ummahCats,
                 )
             }.collect { snap ->
+                val ummahSrc = snap.syncSources.firstOrNull { it.url == UmmahApiRepository.UMMAH_API_SOURCE_KEY }
                 _uiState.update { state ->
                     val refreshedDetail = state.selectedDuaForDetail?.let { sel ->
                         snap.all.firstOrNull { it.id == sel.id }
@@ -102,6 +114,7 @@ class LibraryViewModel(
                         filteredDuas = snap.displayed,
                         categories = snap.all.map { it.category }.distinct().sorted(),
                         syncSources = snap.syncSources,
+                        ummahSyncSummary = ummahSrc?.lastStatus,
                         searchQuery = queryFlow.value,
                         selectedCategory = categoryFlow.value,
                         favoritesOnly = favoritesOnlyFlow.value,
@@ -110,6 +123,13 @@ class LibraryViewModel(
                         selectedDuaForDetail = refreshedDetail,
                         manualPinnedDuaId = snap.pinnedId,
                     )
+                }
+            }
+        }
+        ummahApiRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.syncedCategories.collect { cats ->
+                    _uiState.update { it.copy(syncedCategories = cats) }
                 }
             }
         }
@@ -232,6 +252,56 @@ class LibraryViewModel(
         }
     }
 
+    fun syncWithUmmahApi(force: Boolean = true) {
+        val repo = ummahApiRepository ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingOnline = true) }
+            val msg = when (val res = repo.syncFullCatalog(force = force)) {
+                is UmmahSyncOutcome.Success ->
+                    "UmmahAPI সিঙ্ক সম্পন্ন: মোট ${res.fetchedCount} (${res.newlyAddedCount} নতুন, ${res.updatedCount} আপডেট, ${res.categoriesCount} ক্যাটাগরি)"
+                is UmmahSyncOutcome.SkippedFresh ->
+                    "UmmahAPI ইতিমধ্যেই আপ-টু-ডেট (${res.providerTotalCount}টি দোয়া ক্যাশ করা আছে)"
+                is UmmahSyncOutcome.Error -> res.message
+            }
+            _uiState.update { it.copy(isSyncingOnline = false, statusMessage = msg) }
+        }
+    }
+
+    fun searchUmmahApi(query: String = queryFlow.value) {
+        val repo = ummahApiRepository ?: return
+        val clean = query.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingOnline = true) }
+            val remoteMatches = repo.searchRemoteAndCache(clean)
+            _uiState.update {
+                it.copy(
+                    isSyncingOnline = false,
+                    statusMessage = if (remoteMatches.isNotEmpty()) {
+                        "UmmahAPI অনুসন্ধানে ${remoteMatches.size}টি দোয়া পাওয়া ও ক্যাশ করা হয়েছে"
+                    } else {
+                        "UmmahAPI-তে ‘$clean’ খুঁজে পাওয়া যায়নি (স্থানীয় ক্যাশে দেখুন)"
+                    },
+                )
+            }
+        }
+    }
+
+    fun fetchRandomUmmahDua() {
+        val repo = ummahApiRepository ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingOnline = true) }
+            val fetched = repo.fetchRandomAndCache()
+            _uiState.update {
+                it.copy(
+                    isSyncingOnline = false,
+                    selectedDuaForDetail = fetched ?: it.selectedDuaForDetail,
+                    statusMessage = if (fetched == null) "UmmahAPI থেকে র‍্যান্ডম দোয়া আনা যায়নি (অফলাইন)" else null,
+                )
+            }
+        }
+    }
+
     fun importVerifiedJsonFromUri(uri: Uri) {
         viewModelScope.launch {
             val raw = withContext(Dispatchers.IO) {
@@ -287,6 +357,7 @@ class LibraryViewModel(
         val hasMore: Boolean,
         val pinnedId: String?,
         val syncSources: List<DuaSyncSourceEntity>,
+        val ummahCategories: List<DuaCategoryEntity>,
     )
 
     companion object {
@@ -303,6 +374,7 @@ class LibraryViewModel(
                     duaRepository = app.duaRepository,
                     recommendationRepository = app.recommendationRepository,
                     prefsRepository = app.prefsRepository,
+                    ummahApiRepository = app.ummahApiRepository,
                     initialFavoritesOnly = initialFavoritesOnly,
                 ) as T
             }

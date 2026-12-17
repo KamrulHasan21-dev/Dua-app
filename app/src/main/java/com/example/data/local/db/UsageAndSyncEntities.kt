@@ -25,6 +25,7 @@ object UsageEventType {
     const val FILTER_CATEGORY = "FILTER_CATEGORY"
     const val MANUAL_REFRESH = "MANUAL_REFRESH"
     const val PIN_WIDGET_DUA = "PIN_WIDGET_DUA"
+    const val SEARCH_QUERY = "SEARCH_QUERY"
 }
 
 @Serializable
@@ -35,4 +36,15 @@ data class DuaSyncSourceEntity(
     val lastSyncedAt: Long = 0L,
     val importedCount: Int = 0,
     val lastStatus: String = "",
+    val catalogChecksum: String = "",
+    val providerTotalCount: Int = 0,
+)
+
+@Serializable
+@Entity(tableName = "ummah_categories")
+data class DuaCategoryEntity(
+    @PrimaryKey val slug: String,
+    val name: String,
+    val duaCount: Int = 0,
+    val syncedAt: Long = System.currentTimeMillis(),
 )

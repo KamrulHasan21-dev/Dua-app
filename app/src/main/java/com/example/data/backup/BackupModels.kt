@@ -2,6 +2,7 @@ package com.example.data.backup
 
 import com.example.data.local.db.AppUsageEventEntity
 import com.example.data.local.db.BackgroundItemEntity
+import com.example.data.local.db.DuaCategoryEntity
 import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.DuaSyncSourceEntity
 import com.example.data.local.db.FeedbackEntity
@@ -67,6 +68,7 @@ data class BackupPayload(
     val preferenceProfiles: List<PreferenceProfileEntity> = emptyList(),
     val usageEvents: List<AppUsageEventEntity> = emptyList(),
     val syncSources: List<DuaSyncSourceEntity> = emptyList(),
+    val ummahCategories: List<DuaCategoryEntity> = emptyList(),
 )
 
 @Serializable

@@ -66,7 +66,8 @@ class HomeViewModel(
                 val matched = duas.firstOrNull { it.id == activeId } ?: duas.firstOrNull()
                 val behavior = prefsRepository.getAppBehaviorSnapshot()
                 val ctx = prefsRepository.getPersonalContextSnapshot()
-                val bedtime = bedtimeEngine.evaluate(behavior, ctx, duas)
+                val recentFeedback = duaRepository.getRecentFeedback(50)
+                val bedtime = bedtimeEngine.evaluate(behavior, ctx, duas, recentFeedback)
                 Triple(matched, Triple(reason, source, bedtime.isProtectionActive), config)
             }.collect { (dua, meta, config) ->
                 _uiState.update { state ->
@@ -110,7 +111,7 @@ class HomeViewModel(
             val banner = when {
                 result == null -> "কোনো যাচাইকৃত দোয়া পাওয়া যায়নি"
                 result.source == RecommendationSource.BEDTIME ->
-                    "ঘুমের সুরক্ষা সক্রিয় — রাতের দোয়া সংরক্ষিত (সেটিংস থেকে ওভাররাইড করুন)"
+                    "বেডটাইম মোড সক্রিয় — রাতের দোয়া সংরক্ষিত (সেটিংস থেকে ওভাররাইড করুন)"
                 else -> null
             }
             _uiState.update {

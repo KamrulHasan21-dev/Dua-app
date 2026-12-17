@@ -143,7 +143,7 @@ fun DuaDetailBottomSheet(
             if (dua.bengaliPronunciation.isNotBlank()) {
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "উচ্চারণ",
+                    text = "বাংলা উচ্চারণ",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -153,20 +153,43 @@ fun DuaDetailBottomSheet(
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+            } else if (dua.transliteration.isNotBlank()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "Transliteration (Pronunciation)",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = InterFontFamily,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = dua.transliteration,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontFamily = InterFontFamily,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "অর্থ (বাংলা)",
+                text = "বাংলা অর্থ (অনুমোদিত)",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = dua.bengaliMeaning,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            if (dua.hasApprovedBengaliTranslation) {
+                Text(
+                    text = dua.bengaliMeaning,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            } else {
+                Text(
+                    text = "এই দোয়ার অনুমোদিত বাংলা অনুবাদ এখনো যুক্ত হয়নি। নিচে মূল উৎসের ইংরেজি অনুবাদ দেওয়া হলো।",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             if (dua.englishTranslation.isNotBlank()) {
                 Spacer(modifier = Modifier.height(14.dp))
@@ -181,7 +204,14 @@ fun DuaDetailBottomSheet(
                     text = dua.englishTranslation,
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = InterFontFamily,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            } else if (!dua.hasApprovedBengaliTranslation) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "অনুবাদ অনুপলব্ধ (Translation unavailable)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
 

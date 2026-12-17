@@ -277,11 +277,15 @@ class BackgroundRepository(
                     val body = resp.body?.string().orEmpty()
                     val items = json.decodeFromString<List<RemoteBackgroundManifestItem>>(body)
                     var importedCount = 0
-                    for (item in items.take(25)) {
+                    for (item in items) {
                         val imgUrl = item.imageUrl.trim().toHttpUrlOrNull() ?: continue
                         if (imgUrl.scheme != "https" || item.licenseInfo.isBlank()) continue
                         val id = item.id.trim().ifEmpty { "bg_net_${imgUrl.toString().hashCode().toUInt().toString(16)}" }
-                        val localPath = downloadAndCacheOptimizedImage(imgUrl.toString(), "$id.jpg") ?: continue
+                        val existing = backgroundDao.getBackgroundById(id)
+                        val existingValidCache = existing?.localCachePath?.takeIf { File(it).exists() }
+                        val localPath = existingValidCache
+                            ?: downloadAndCacheOptimizedImage(imgUrl.toString(), "$id.jpg")
+                            ?: continue
                         backgroundDao.upsert(
                             BackgroundItemEntity(
                                 id = id,

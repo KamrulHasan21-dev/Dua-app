@@ -67,6 +67,7 @@ class UserPreferencesRepository(
         val SLEEP_HOUR = intPreferencesKey("ctx_sleep_hour")
         val WAKE_HOUR = intPreferencesKey("ctx_wake_hour")
         val FOCUS_KEYWORDS = stringPreferencesKey("ctx_focus_keywords")
+        val HAS_USER_SLEEP_SCHEDULE = booleanPreferencesKey("ctx_has_user_sleep_schedule")
 
         // App behavior (App-open randomization & Bedtime Protection)
         val CHANGE_DUA_ON_APP_OPEN = booleanPreferencesKey("b_change_dua_on_app_open")
@@ -78,6 +79,7 @@ class UserPreferencesRepository(
         val BEDTIME_OVERRIDE_ACTIVE = booleanPreferencesKey("b_bedtime_override")
         val BEDTIME_DUA_ID = stringPreferencesKey("b_bedtime_dua_id")
         val LAST_FOREGROUND_SESSION_ID = longPreferencesKey("b_last_fg_session_id")
+        val BEDTIME_HAS_CUSTOM_SCHEDULE = booleanPreferencesKey("b_bedtime_custom_schedule")
 
         // AI settings
         val AI_PROTOCOL = stringPreferencesKey("ai_protocol")
@@ -239,6 +241,7 @@ class UserPreferencesRepository(
             prefs[Keys.SLEEP_HOUR] = ctx.preferredSleepHour.coerceIn(0, 23)
             prefs[Keys.WAKE_HOUR] = ctx.preferredWakeHour.coerceIn(0, 23)
             prefs[Keys.FOCUS_KEYWORDS] = ctx.focusKeywords.trim()
+            prefs[Keys.HAS_USER_SLEEP_SCHEDULE] = ctx.hasUserConfiguredSleepSchedule
         }
     }
 
@@ -248,6 +251,7 @@ class UserPreferencesRepository(
             prefs.remove(Keys.SLEEP_HOUR)
             prefs.remove(Keys.WAKE_HOUR)
             prefs.remove(Keys.FOCUS_KEYWORDS)
+            prefs.remove(Keys.HAS_USER_SLEEP_SCHEDULE)
         }
     }
 
@@ -262,6 +266,7 @@ class UserPreferencesRepository(
             prefs[Keys.BEDTIME_OVERRIDE_ACTIVE] = behavior.bedtimeOverrideActive
             prefs[Keys.BEDTIME_DUA_ID] = behavior.bedtimeDuaId
             prefs[Keys.LAST_FOREGROUND_SESSION_ID] = behavior.lastForegroundSessionId
+            prefs[Keys.BEDTIME_HAS_CUSTOM_SCHEDULE] = behavior.bedtimeHasCustomSchedule
         }
     }
 
@@ -354,6 +359,7 @@ class UserPreferencesRepository(
         preferredSleepHour = prefs[Keys.SLEEP_HOUR] ?: 22,
         preferredWakeHour = prefs[Keys.WAKE_HOUR] ?: 5,
         focusKeywords = prefs[Keys.FOCUS_KEYWORDS] ?: "",
+        hasUserConfiguredSleepSchedule = prefs[Keys.HAS_USER_SLEEP_SCHEDULE] ?: false,
     )
 
     private fun mapAppBehavior(prefs: Preferences): AppBehaviorConfig = AppBehaviorConfig(
@@ -366,6 +372,7 @@ class UserPreferencesRepository(
         bedtimeOverrideActive = prefs[Keys.BEDTIME_OVERRIDE_ACTIVE] ?: false,
         bedtimeDuaId = prefs[Keys.BEDTIME_DUA_ID] ?: "bukhari_6324_sleep",
         lastForegroundSessionId = prefs[Keys.LAST_FOREGROUND_SESSION_ID] ?: 0L,
+        bedtimeHasCustomSchedule = prefs[Keys.BEDTIME_HAS_CUSTOM_SCHEDULE] ?: false,
     )
 
     private fun mapAiSettings(prefs: Preferences): AiApiSettings = AiApiSettings(

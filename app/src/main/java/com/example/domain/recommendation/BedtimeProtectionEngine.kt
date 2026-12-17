@@ -1,6 +1,8 @@
 package com.example.domain.recommendation
 
 import com.example.data.local.db.DuaEntity
+import com.example.data.local.db.FeedbackActionType
+import com.example.data.local.db.FeedbackEntity
 import com.example.data.local.prefs.AppBehaviorConfig
 import com.example.data.local.prefs.PersonalContextConfig
 import java.util.Calendar
@@ -9,15 +11,19 @@ data class BedtimeStatus(
     val isBedtimeWindow: Boolean,
     val isProtectionActive: Boolean,
     val isOverridden: Boolean,
+    val hasLearnedOrConfiguredSchedule: Boolean,
     val recommendedStartHour: Int,
     val recommendedEndHour: Int,
     val sleepingDua: DuaEntity?,
 )
 
 /**
- * Evaluates Bedtime Protection state from local wall-clock time, user-configured window,
- * override state, and personal routine hints. Never fabricates religious text and always
- * resolves to an existing verified sleeping dua.
+ * Evaluates adaptive bedtime preferences from:
+ * 1. Explicit editable user bedtime schedule (`bedtimeHasCustomSchedule`)
+ * 2. User-provided routine & sleep preferences (`hasUserConfiguredSleepSchedule` or routine keywords)
+ * 3. Learned night feedback patterns on verified sleep duas
+ *
+ * Does NOT impose a universal fixed bedtime schedule and never claims to know if the user is asleep.
  */
 class BedtimeProtectionEngine {
 
@@ -25,30 +31,103 @@ class BedtimeProtectionEngine {
         behavior: AppBehaviorConfig,
         personalContext: PersonalContextConfig,
         verifiedDuas: List<DuaEntity>,
+        recentFeedback: List<FeedbackEntity> = emptyList(),
         calendar: Calendar = Calendar.getInstance(),
     ): BedtimeStatus {
+        val learnedWindow = deriveLearnedWindow(personalContext, verifiedDuas, recentFeedback)
+        val hasSchedule = behavior.bedtimeHasCustomSchedule || learnedWindow != null
+
+        val effectiveStartHour = when {
+            behavior.bedtimeHasCustomSchedule -> behavior.bedtimeStartHour
+            learnedWindow != null -> learnedWindow.first
+            else -> behavior.bedtimeStartHour
+        }
+        val effectiveStartMin = if (behavior.bedtimeHasCustomSchedule) behavior.bedtimeStartMinute else 0
+        val effectiveEndHour = when {
+            behavior.bedtimeHasCustomSchedule -> behavior.bedtimeEndHour
+            learnedWindow != null -> learnedWindow.second
+            else -> behavior.bedtimeEndHour
+        }
+        val effectiveEndMin = if (behavior.bedtimeHasCustomSchedule) behavior.bedtimeEndMinute else 0
+
         val hour = calendar.get(Calendar.HOUR_OF_DAY)
         val minute = calendar.get(Calendar.MINUTE)
-        val inWindow = isWithinBedtimeWindow(
-            hour = hour,
-            minute = minute,
-            startHour = behavior.bedtimeStartHour,
-            startMinute = behavior.bedtimeStartMinute,
-            endHour = behavior.bedtimeEndHour,
-            endMinute = behavior.bedtimeEndMinute,
-        )
+        val inWindow = if (hasSchedule) {
+            isWithinBedtimeWindow(
+                hour = hour,
+                minute = minute,
+                startHour = effectiveStartHour,
+                startMinute = effectiveStartMin,
+                endHour = effectiveEndHour,
+                endMinute = effectiveEndMin,
+            )
+        } else {
+            false
+        }
+
         val protectionActive = behavior.bedtimeProtectionEnabled && inWindow && !behavior.bedtimeOverrideActive
         val sleepingDua = resolveVerifiedSleepingDua(behavior.bedtimeDuaId, verifiedDuas)
-        val (recStart, recEnd) = recommendBedtimeHours(personalContext)
+        val (recStart, recEnd) = learnedWindow ?: recommendBedtimeHours(personalContext)
 
         return BedtimeStatus(
             isBedtimeWindow = inWindow,
             isProtectionActive = protectionActive,
             isOverridden = behavior.bedtimeOverrideActive,
+            hasLearnedOrConfiguredSchedule = hasSchedule,
             recommendedStartHour = recStart,
             recommendedEndHour = recEnd,
             sleepingDua = sleepingDua,
         )
+    }
+
+    fun deriveLearnedWindow(
+        personalContext: PersonalContextConfig,
+        verifiedDuas: List<DuaEntity>,
+        recentFeedback: List<FeedbackEntity>,
+    ): Pair<Int, Int>? {
+        val sleepDuaIds = verifiedDuas
+            .filter { d ->
+                val tags = d.tagSet()
+                tags.contains("sleep") || tags.contains("bedtime") || d.category.contains("sleep", ignoreCase = true)
+            }
+            .map { it.id }
+            .toSet()
+
+        val nightFeedbackHours = recentFeedback.mapNotNull { fb ->
+            if ((fb.actionType == FeedbackActionType.LIKE || fb.actionType == FeedbackActionType.FAVORITE) &&
+                fb.duaId in sleepDuaIds &&
+                fb.timestamp > 0L
+            ) {
+                val cal = Calendar.getInstance().apply { timeInMillis = fb.timestamp }
+                val h = cal.get(Calendar.HOUR_OF_DAY)
+                if (h >= 20 || h <= 4) h else null
+            } else null
+        }
+
+        if (nightFeedbackHours.size >= 2) {
+            val modalHour = nightFeedbackHours.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+            if (modalHour != null) {
+                val endHour = if (personalContext.hasUserConfiguredSleepSchedule) {
+                    personalContext.preferredWakeHour.coerceIn(0, 23)
+                } else {
+                    (modalHour + 7) % 24
+                }
+                return modalHour to endHour
+            }
+        }
+
+        val routineLower = "${personalContext.routineNote} ${personalContext.focusKeywords}".lowercase()
+        val hasRoutineHint = personalContext.hasUserConfiguredSleepSchedule ||
+            routineLower.contains("ঘুম") ||
+            routineLower.contains("sleep") ||
+            routineLower.contains("bedtime") ||
+            routineLower.contains("তাহাজ্জুদ") ||
+            routineLower.contains("tahajjud")
+
+        if (hasRoutineHint) {
+            return recommendBedtimeHours(personalContext)
+        }
+        return null
     }
 
     fun isWithinBedtimeWindow(
@@ -67,7 +146,6 @@ class BedtimeProtectionEngine {
         return if (startTotal < endTotal) {
             nowTotal in startTotal until endTotal
         } else {
-            // Overnight wrap-around (e.g., 22:00 -> 05:00)
             nowTotal >= startTotal || nowTotal < endTotal
         }
     }
@@ -94,7 +172,7 @@ class BedtimeProtectionEngine {
             ?: verifiedOnly.firstOrNull { dua ->
                 val tags = dua.tagSet()
                 tags.contains("sleep") || tags.contains("bedtime") ||
-                    dua.category.equals("Sleep", ignoreCase = true)
+                    dua.category.contains("sleep", ignoreCase = true)
             }
     }
 }

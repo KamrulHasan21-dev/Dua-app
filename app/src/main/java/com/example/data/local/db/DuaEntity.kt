@@ -15,6 +15,13 @@ object DuaSourceType {
     const val IMPORTED = "IMPORTED"
     const val USER_ADDED = "USER_ADDED"
     const val ONLINE_SYNC = "ONLINE_SYNC"
+    const val UMMAH_API = "UMMAH_API"
+}
+
+object DuaTranslationStatus {
+    const val BENGALI_APPROVED = "BENGALI_APPROVED"
+    const val ENGLISH_ONLY = "ENGLISH_ONLY"
+    const val UNAVAILABLE = "UNAVAILABLE"
 }
 
 @Serializable
@@ -41,6 +48,16 @@ data class DuaEntity(
     val sourceType: String = DuaSourceType.SEED,
     val sourceAttribution: String = "",
     val contentHash: String = computeContentHash(arabicText, sourceReference),
+    val transliteration: String = "",
+    val translationStatus: String = if (bengaliMeaning.isNotBlank()) {
+        DuaTranslationStatus.BENGALI_APPROVED
+    } else if (englishTranslation.isNotBlank()) {
+        DuaTranslationStatus.ENGLISH_ONLY
+    } else {
+        DuaTranslationStatus.UNAVAILABLE
+    },
+    val remoteId: String = "",
+    val providerUpdatedAt: Long = 0L,
 ) {
     fun tagSet(): Set<String> =
         contextTags.split(',')
@@ -51,8 +68,20 @@ data class DuaEntity(
     val isEffectivelyVerified: Boolean
         get() = isVerified && verificationStatus == DuaVerificationStatus.VERIFIED
 
+    val hasApprovedBengaliTranslation: Boolean
+        get() = translationStatus == DuaTranslationStatus.BENGALI_APPROVED && bengaliMeaning.isNotBlank()
+
+    fun primaryDisplayMeaning(preferEnglishIfNoBengali: Boolean = true): String = when {
+        hasApprovedBengaliTranslation -> bengaliMeaning
+        preferEnglishIfNoBengali && englishTranslation.isNotBlank() -> englishTranslation
+        else -> ""
+    }
+
+    fun primaryDisplayPronunciation(): String =
+        bengaliPronunciation.ifBlank { transliteration }
+
     companion object {
-        private val ARABIC_DIACRITICS_REGEX = Regex("[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\s]+")
+        private val ARABIC_DIACRITICS_REGEX = Regex("[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\s\\p{Punct}]+")
 
         fun normalizeArabicForDedup(arabic: String): String =
             arabic.replace(ARABIC_DIACRITICS_REGEX, "").trim()

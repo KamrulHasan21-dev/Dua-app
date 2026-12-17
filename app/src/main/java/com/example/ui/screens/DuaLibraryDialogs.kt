@@ -125,7 +125,10 @@ fun AddUserDuaDialog(
 @Composable
 fun OnlineDuaSyncDialog(
     existingSources: List<DuaSyncSourceEntity>,
+    ummahSyncSummary: String? = null,
+    isSyncing: Boolean = false,
     onDismiss: () -> Unit,
+    onSyncUmmahApi: () -> Unit = {},
     onSync: (url: String, name: String) -> Unit,
 ) {
     var url by remember { mutableStateOf("") }
@@ -133,13 +136,38 @@ fun OnlineDuaSyncDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("অনলাইন যাচাইকৃত সোর্স সিঙ্ক") },
+        title = { Text("UmmahAPI ও অনলাইন দোয়া সিঙ্ক") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
-                    text = "শুধুমাত্র HTTPS JSON প্যাক থেকে যাচাইকৃত (isVerified=true ও রেফারেন্সসহ) দোয়া ডুপ্লিকেট বাদ দিয়ে যুক্ত হবে।",
+                    text = "প্রাথমিক উৎস: UmmahAPI (ummahapi.com) — কোনো API Key ছাড়াই সরকারিভাবে নথিভুক্ত সংগ্রহ (বর্তমানে প্রায় ১২৭টি দোয়া) সিঙ্ক ও অফলাইনে ক্যাশ করুন।",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!ummahSyncSummary.isNullOrBlank()) {
+                    Text(
+                        text = "সর্বশেষ অবস্থা: $ummahSyncSummary",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Button(
+                    onClick = {
+                        onSyncUmmahApi()
+                        onDismiss()
+                    },
+                    enabled = !isSyncing,
+                    modifier = Modifier.fillMaxWidth().testTag("sync_ummah_api_button"),
+                ) {
+                    Text("UmmahAPI সম্পূর্ণ সিঙ্ক করুন")
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "বিকল্প HTTPS JSON প্যাক (isVerified=true ও রেফারেন্সসহ):",
+                    style = MaterialTheme.typography.labelMedium,
                 )
                 OutlinedTextField(
                     value = url,
@@ -177,7 +205,7 @@ fun OnlineDuaSyncDialog(
                 enabled = url.trim().startsWith("https://"),
                 modifier = Modifier.testTag("sync_source_submit_button"),
             ) {
-                Text("সিঙ্ক করুন")
+                Text("কাস্টম সিঙ্ক")
             }
         },
         dismissButton = {

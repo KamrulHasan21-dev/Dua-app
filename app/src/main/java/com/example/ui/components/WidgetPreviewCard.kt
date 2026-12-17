@@ -182,9 +182,10 @@ fun HomeRecommendedDuaCard(
                             )
                         }
                         1 -> {
-                            if (dua.bengaliPronunciation.isNotBlank()) {
+                            val displayPron = dua.primaryDisplayPronunciation()
+                            if (displayPron.isNotBlank()) {
                                 Text(
-                                    text = dua.bengaliPronunciation,
+                                    text = displayPron,
                                     color = textColor.copy(alpha = 0.85f),
                                     fontFamily = fontFamilyForKey(config.fontFamily),
                                     fontSize = 13.sp,
@@ -193,15 +194,25 @@ fun HomeRecommendedDuaCard(
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                             }
+                            val displayMeaning = dua.primaryDisplayMeaning(preferEnglishIfNoBengali = true)
                             Text(
-                                text = dua.bengaliMeaning,
+                                text = displayMeaning.ifBlank { "অনুবাদ উপলব্ধ নেই" },
                                 color = textColor,
-                                fontFamily = fontFamilyForKey(config.fontFamily),
+                                fontFamily = fontFamilyForKey(if (dua.hasApprovedBengaliTranslation) config.fontFamily else "Inter"),
                                 fontSize = 15.sp,
                                 lineHeight = 23.sp,
                                 fontWeight = FontWeight.Medium,
                                 textAlign = TextAlign.Center,
                             )
+                            if (!dua.hasApprovedBengaliTranslation && dua.englishTranslation.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "বাংলা অনুবাদ অনুপলব্ধ (ইংরেজি অনুবাদ)",
+                                    color = textColor.copy(alpha = 0.7f),
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
                         else -> {
                             if (dua.englishTranslation.isNotBlank()) {
@@ -349,10 +360,11 @@ fun LiveWidgetPreviewCard(
                             }
                         }
 
-                        if (spec.showPronunciation && dua.bengaliPronunciation.isNotBlank()) {
+                        val displayPron = dua.primaryDisplayPronunciation()
+                        if (spec.showPronunciation && displayPron.isNotBlank()) {
                             Spacer(modifier = Modifier.height(5.dp))
                             Text(
-                                text = dua.bengaliPronunciation,
+                                text = displayPron,
                                 color = textColor.copy(alpha = 0.82f),
                                 fontFamily = selectedFont,
                                 fontSize = (spec.bodyFontSizeSp - 1f).coerceAtLeast(10.5f).sp,
@@ -363,12 +375,13 @@ fun LiveWidgetPreviewCard(
                             )
                         }
 
-                        if (config.effectiveShowBengali() && config.showBengaliMeaning) {
+                        val primaryMeaning = dua.primaryDisplayMeaning(preferEnglishIfNoBengali = true)
+                        if (config.effectiveShowBengali() && config.showBengaliMeaning && primaryMeaning.isNotBlank()) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = dua.bengaliMeaning,
+                                text = primaryMeaning,
                                 color = textColor.copy(alpha = 0.92f),
-                                fontFamily = selectedFont,
+                                fontFamily = if (dua.hasApprovedBengaliTranslation) selectedFont else fontFamilyForKey("Inter"),
                                 fontSize = spec.bodyFontSizeSp.sp,
                                 fontWeight = weight,
                                 textAlign = align,
@@ -378,7 +391,10 @@ fun LiveWidgetPreviewCard(
                             )
                         }
 
-                        if (spec.showEnglish && dua.englishTranslation.isNotBlank()) {
+                        if (spec.showEnglish &&
+                            dua.englishTranslation.isNotBlank() &&
+                            primaryMeaning != dua.englishTranslation
+                        ) {
                             Spacer(modifier = Modifier.height(5.dp))
                             Text(
                                 text = dua.englishTranslation,
@@ -407,23 +423,25 @@ fun LiveWidgetPreviewCard(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (spec.showLikeDislikeControls) {
-                            Icon(Icons.Outlined.ThumbUp, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
-                            Icon(Icons.Outlined.ThumbDown, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                    if (spec.showBottomActions) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (spec.showLikeDislikeControls) {
+                                Icon(Icons.Outlined.ThumbUp, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.ThumbDown, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                            }
+                            Icon(
+                                if (dua?.isFavorite == true) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = null,
+                                tint = textColor.copy(alpha = 0.8f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Icon(Icons.Outlined.MoreHoriz, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
                         }
-                        Icon(
-                            if (dua?.isFavorite == true) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = null,
-                            tint = textColor.copy(alpha = 0.8f),
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Icon(Icons.Outlined.MoreHoriz, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
                     }
                 }
             }

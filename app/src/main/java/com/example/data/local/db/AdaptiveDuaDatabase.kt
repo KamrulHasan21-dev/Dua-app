@@ -16,8 +16,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BackgroundItemEntity::class,
         AppUsageEventEntity::class,
         DuaSyncSourceEntity::class,
+        DuaCategoryEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AdaptiveDuaDatabase : RoomDatabase() {
@@ -86,6 +87,29 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE duas ADD COLUMN transliteration TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE duas ADD COLUMN translationStatus TEXT NOT NULL DEFAULT 'BENGALI_APPROVED'")
+                db.execSQL("ALTER TABLE duas ADD COLUMN remoteId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE duas ADD COLUMN providerUpdatedAt INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("ALTER TABLE dua_sync_sources ADD COLUMN catalogChecksum TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE dua_sync_sources ADD COLUMN providerTotalCount INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS ummah_categories (
+                        slug TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        duaCount INTEGER NOT NULL,
+                        syncedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AdaptiveDuaDatabase? = null
 
@@ -96,7 +120,7 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
                     AdaptiveDuaDatabase::class.java,
                     "adaptive_dua.db",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

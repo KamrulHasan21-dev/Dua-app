@@ -4,13 +4,8 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.os.Bundle
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import com.example.worker.WidgetRefreshScheduler
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 class AdaptiveDuaWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = AdaptiveDuaGlanceWidget()
@@ -18,6 +13,7 @@ class AdaptiveDuaWidgetReceiver : GlanceAppWidgetReceiver() {
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
         WidgetRefreshScheduler.ensurePeriodicScheduled(context, intervalMinutes = 60)
+        WidgetRefreshScheduler.ensureUmmahApiSyncScheduled(context)
     }
 
     override fun onUpdate(
@@ -35,17 +31,8 @@ class AdaptiveDuaWidgetReceiver : GlanceAppWidgetReceiver() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
+        // GlanceAppWidgetReceiver handles goAsync() internally and triggers resize/provideGlance.
+        // Do not call goAsync() a second time on this BroadcastReceiver invocation.
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        val pendingResult = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            try {
-                val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(appWidgetId)
-                glanceAppWidget.update(context, glanceId)
-            } catch (_: Exception) {
-                // Fallback safely if glanceId mapping isn't ready in synthetic/unit contexts
-            } finally {
-                pendingResult?.finish()
-            }
-        }
     }
 }

@@ -59,12 +59,15 @@ import java.util.Locale
 fun AppBehaviorAndBedtimeSection(
     behavior: AppBehaviorConfig,
     isBedtimeActiveNow: Boolean,
+    hasLearnedOrConfiguredSchedule: Boolean = false,
+    recommendedHours: Pair<Int, Int> = 22 to 5,
     availableSleepingDuas: List<DuaEntity>,
     onToggleChangeOnAppOpen: (Boolean) -> Unit,
     onToggleBedtimeProtection: (Boolean) -> Unit,
     onToggleBedtimeOverride: (Boolean) -> Unit,
     onUpdateBedtimeWindow: (Int, Int) -> Unit,
     onApplyRecommendedHours: () -> Unit,
+    onClearCustomSchedule: () -> Unit = {},
     onSelectBedtimeDua: (String) -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
@@ -83,7 +86,7 @@ fun AppBehaviorAndBedtimeSection(
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("অ্যাপ ওপেন ও ঘুমের সুরক্ষা", style = MaterialTheme.typography.titleMedium)
+                Text("অ্যাপ ওপেন ও বেডটাইম মোড", style = MaterialTheme.typography.titleMedium)
             }
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -97,7 +100,7 @@ fun AppBehaviorAndBedtimeSection(
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("Change Dua When App Opens", style = MaterialTheme.typography.bodyLarge, fontFamily = InterFontFamily)
                     Text(
-                        "অ্যাপ খুললেই নতুন উপযুক্ত দোয়া ও ব্যাকগ্রাউন্ড",
+                        "অ্যাপ খুললে প্রাসঙ্গিক হলে নতুন দোয়া ও ব্যাকগ্রাউন্ড বেছে নেয়",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -119,10 +122,17 @@ fun AppBehaviorAndBedtimeSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("ঘুমের সুরক্ষা (Bedtime Protection)", style = MaterialTheme.typography.bodyLarge)
+                    Text("বেডটাইম সুরক্ষা (Bedtime Protection)", style = MaterialTheme.typography.bodyLarge)
+                    val subtitle = when {
+                        isBedtimeActiveNow -> "সক্রিয় — সংরক্ষিত ঘুমের দোয়া রাখা হয়েছে (ঘুমন্ত অবস্থা অনুমান করে না)"
+                        behavior.bedtimeHasCustomSchedule ->
+                            "কাস্টম সময়: ${formatHour(behavior.bedtimeStartHour)} – ${formatHour(behavior.bedtimeEndHour)}"
+                        hasLearnedOrConfiguredSchedule ->
+                            "রুটিন/অভ্যাস থেকে শেখা সময়: ${formatHour(recommendedHours.first)} – ${formatHour(recommendedHours.second)}"
+                        else -> "নির্দিষ্ট স্থায়ী সময়সীমা নেই — রুটিন/অভ্যাস থেকে শিখবে বা নিচে সময় দিন"
+                    }
                     Text(
-                        if (isBedtimeActiveNow) "সক্রিয় — ঘুমের দোয়া সংরক্ষিত ও র‍্যান্ডম পরিবর্তন বন্ধ"
-                        else "নির্ধারিত রাতের সময়ে ঘুমের দোয়া অপরিবর্তিত রাখে",
+                        text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isBedtimeActiveNow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -156,11 +166,21 @@ fun AppBehaviorAndBedtimeSection(
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = onApplyRecommendedHours,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                ) {
-                    Text("ব্যক্তিগত রুটিন অনুযায়ী ঘুমের সময় সাজেস্ট করুন")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onApplyRecommendedHours,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text("রুটিন অনুযায়ী সময় সেট")
+                    }
+                    if (behavior.bedtimeHasCustomSchedule) {
+                        TextButton(
+                            onClick = onClearCustomSchedule,
+                            modifier = Modifier.height(48.dp),
+                        ) {
+                            Text("অভ্যাস-ভিত্তিক মোড")
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))

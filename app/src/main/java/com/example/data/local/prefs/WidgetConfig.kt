@@ -125,6 +125,7 @@ data class PersonalContextConfig(
     val preferredSleepHour: Int = 22,
     val preferredWakeHour: Int = 5,
     val focusKeywords: String = "",
+    val hasUserConfiguredSleepSchedule: Boolean = false,
 )
 
 @Serializable
@@ -138,6 +139,7 @@ data class AppBehaviorConfig(
     val bedtimeOverrideActive: Boolean = false,
     val bedtimeDuaId: String = "bukhari_6324_sleep",
     val lastForegroundSessionId: Long = 0L,
+    val bedtimeHasCustomSchedule: Boolean = false,
 )
 
 @Serializable

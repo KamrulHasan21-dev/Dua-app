@@ -53,6 +53,8 @@ data class SettingsUiState(
     val backgroundMode: BackgroundUpdateMode = BackgroundUpdateMode.AI_RECOMMENDED,
     val appBehavior: AppBehaviorConfig = AppBehaviorConfig(),
     val isCurrentlyInBedtimeProtection: Boolean = false,
+    val hasLearnedOrConfiguredBedtimeSchedule: Boolean = false,
+    val recommendedBedtimeHours: Pair<Int, Int> = 22 to 5,
     val availableSleepingDuas: List<DuaEntity> = emptyList(),
     val learnedProfiles: List<PreferenceProfileEntity> = emptyList(),
     val isBackupBusy: Boolean = false,
@@ -88,7 +90,13 @@ class SettingsViewModel(
             }.combine(duaRepository.preferenceProfiles) { prefsTuple, profiles ->
                 prefsTuple to profiles
             }.combine(duaRepository.verifiedDuas) { (prefsTuple, profiles), verifiedDuas ->
-                val bedtimeStatus = bedtimeEngine.evaluate(prefsTuple.behavior, prefsTuple.ctx, verifiedDuas)
+                val recentFeedback = duaRepository.getRecentFeedback(50)
+                val bedtimeStatus = bedtimeEngine.evaluate(
+                    behavior = prefsTuple.behavior,
+                    personalContext = prefsTuple.ctx,
+                    verifiedDuas = verifiedDuas,
+                    recentFeedback = recentFeedback,
+                )
                 val sleepCandidates = verifiedDuas.filter {
                     val tags = it.tagSet()
                     tags.contains("sleep") || tags.contains("bedtime") || tags.contains("night")
@@ -101,6 +109,8 @@ class SettingsViewModel(
                     behavior = prefsTuple.behavior,
                     profiles = profiles,
                     isBedtimeActive = bedtimeStatus.isProtectionActive,
+                    hasBedtimeSchedule = bedtimeStatus.hasLearnedOrConfiguredSchedule,
+                    recommendedHours = bedtimeStatus.recommendedStartHour to bedtimeStatus.recommendedEndHour,
                     sleepingDuas = sleepCandidates,
                 )
             }.collect { snap ->
@@ -122,6 +132,8 @@ class SettingsViewModel(
                         backgroundMode = snap.bgMode,
                         appBehavior = snap.behavior,
                         isCurrentlyInBedtimeProtection = snap.isBedtimeActive,
+                        hasLearnedOrConfiguredBedtimeSchedule = snap.hasBedtimeSchedule,
+                        recommendedBedtimeHours = snap.recommendedHours,
                         availableSleepingDuas = snap.sleepingDuas,
                         learnedProfiles = snap.profiles,
                     )
@@ -297,11 +309,12 @@ class SettingsViewModel(
             val next = _uiState.value.appBehavior.copy(
                 bedtimeStartHour = startHour.coerceIn(0, 23),
                 bedtimeEndHour = endHour.coerceIn(0, 23),
+                bedtimeHasCustomSchedule = true,
             )
             prefsRepository.saveAppBehavior(next)
             recommendationRepository.getOrComputeCurrentDua(forceRefresh = false, allowAiCall = false)
             WidgetUpdater.updateAllWidgets(appContext)
-            _uiState.update { it.copy(statusMessage = "ঘুমের সুরক্ষা সময়সীমা আপডেট হয়েছে") }
+            _uiState.update { it.copy(statusMessage = "বেডটাইম সময়সূচি সংরক্ষিত হয়েছে") }
         }
     }
 
@@ -312,9 +325,20 @@ class SettingsViewModel(
                 preferredSleepHour = _uiState.value.preferredSleepHour,
                 preferredWakeHour = _uiState.value.preferredWakeHour,
                 focusKeywords = _uiState.value.focusKeywords,
+                hasUserConfiguredSleepSchedule = true,
             ),
         )
         updateBedtimeWindow(recStart, recEnd)
+    }
+
+    fun clearCustomBedtimeSchedule() {
+        viewModelScope.launch {
+            val next = _uiState.value.appBehavior.copy(bedtimeHasCustomSchedule = false)
+            prefsRepository.saveAppBehavior(next)
+            recommendationRepository.getOrComputeCurrentDua(forceRefresh = false, allowAiCall = false)
+            WidgetUpdater.updateAllWidgets(appContext)
+            _uiState.update { it.copy(statusMessage = "কাস্টম বেডটাইম সময় মুছে অভ্যাস-ভিত্তিক মোডে ফেরানো হয়েছে") }
+        }
     }
 
     fun selectBedtimeDua(duaId: String) {
@@ -351,6 +375,7 @@ class SettingsViewModel(
                     preferredSleepHour = s.preferredSleepHour,
                     preferredWakeHour = s.preferredWakeHour,
                     focusKeywords = s.focusKeywords,
+                    hasUserConfiguredSleepSchedule = s.routineNote.isNotBlank() || s.focusKeywords.isNotBlank(),
                 ),
             )
             recommendationRepository.getOrComputeCurrentDua(forceRefresh = true, allowAiCall = false)
@@ -502,6 +527,8 @@ class SettingsViewModel(
         val behavior: AppBehaviorConfig,
         val profiles: List<PreferenceProfileEntity>,
         val isBedtimeActive: Boolean,
+        val hasBedtimeSchedule: Boolean,
+        val recommendedHours: Pair<Int, Int>,
         val sleepingDuas: List<DuaEntity>,
     )
 

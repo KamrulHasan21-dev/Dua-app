@@ -65,6 +65,9 @@ interface UsageAndSyncDao {
     @Query("SELECT * FROM dua_sync_sources ORDER BY lastSyncedAt DESC")
     suspend fun getAllSyncSources(): List<DuaSyncSourceEntity>
 
+    @Query("SELECT * FROM dua_sync_sources WHERE url = :url LIMIT 1")
+    suspend fun getSyncSource(url: String): DuaSyncSourceEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSyncSource(source: DuaSyncSourceEntity)
 
@@ -76,4 +79,16 @@ interface UsageAndSyncDao {
 
     @Query("DELETE FROM dua_sync_sources")
     suspend fun clearSyncSources()
+
+    @Query("SELECT * FROM ummah_categories ORDER BY name ASC")
+    fun observeCategories(): Flow<List<DuaCategoryEntity>>
+
+    @Query("SELECT * FROM ummah_categories ORDER BY name ASC")
+    suspend fun getAllSyncedCategories(): List<DuaCategoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCategories(categories: List<DuaCategoryEntity>)
+
+    @Query("DELETE FROM ummah_categories")
+    suspend fun clearCategories()
 }

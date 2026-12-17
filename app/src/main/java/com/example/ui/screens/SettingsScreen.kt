@@ -88,6 +88,7 @@ fun SettingsScreen(
     onToggleBedtimeOverride: (Boolean) -> Unit,
     onUpdateBedtimeWindow: (Int, Int) -> Unit,
     onApplyRecommendedBedtimeHours: () -> Unit,
+    onClearCustomBedtimeSchedule: () -> Unit = {},
     onSelectBedtimeDua: (String) -> Unit,
     onUpdatePersonalContext: (routineNote: String, focusKeywords: String, sleepHour: Int, wakeHour: Int) -> Unit,
     onSavePersonalContext: () -> Unit,
@@ -361,12 +362,15 @@ fun SettingsScreen(
                 AppBehaviorAndBedtimeSection(
                     behavior = state.appBehavior,
                     isBedtimeActiveNow = state.isCurrentlyInBedtimeProtection,
+                    hasLearnedOrConfiguredSchedule = state.hasLearnedOrConfiguredBedtimeSchedule,
+                    recommendedHours = state.recommendedBedtimeHours,
                     availableSleepingDuas = state.availableSleepingDuas,
                     onToggleChangeOnAppOpen = onToggleChangeDuaOnAppOpen,
                     onToggleBedtimeProtection = onToggleBedtimeProtection,
                     onToggleBedtimeOverride = onToggleBedtimeOverride,
                     onUpdateBedtimeWindow = onUpdateBedtimeWindow,
                     onApplyRecommendedHours = onApplyRecommendedBedtimeHours,
+                    onClearCustomSchedule = onClearCustomBedtimeSchedule,
                     onSelectBedtimeDua = onSelectBedtimeDua,
                 )
 

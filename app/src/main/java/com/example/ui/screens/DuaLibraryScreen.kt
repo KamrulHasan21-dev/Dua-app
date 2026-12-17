@@ -92,6 +92,9 @@ fun DuaLibraryScreen(
     onPinToWidget: (DuaEntity) -> Unit,
     onAddUserDua: (String, String, String, String, String, String, String) -> Unit,
     onSyncOnlineSource: (String, String) -> Unit,
+    onSyncUmmahApi: () -> Unit = {},
+    onSearchUmmahApi: (String) -> Unit = {},
+    onFetchRandomUmmahDua: () -> Unit = {},
     onImportJsonUri: (android.net.Uri) -> Unit,
     onRestoreVerifiedSeed: () -> Unit,
     onClearStatus: () -> Unit,
@@ -234,6 +237,35 @@ fun DuaLibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FilterChip(
+                        selected = false,
+                        onClick = onSyncUmmahApi,
+                        enabled = !state.isSyncingOnline,
+                        leadingIcon = {
+                            Icon(Icons.Outlined.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text(if (state.isSyncingOnline) "সিঙ্ক হচ্ছে..." else "UmmahAPI সিঙ্ক") },
+                        modifier = Modifier.testTag("filter_ummah_sync_chip"),
+                    )
+                    if (state.searchQuery.isNotBlank()) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { onSearchUmmahApi(state.searchQuery) },
+                            enabled = !state.isSyncingOnline,
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            label = { Text("UmmahAPI-তে খুঁজুন") },
+                            modifier = Modifier.testTag("filter_ummah_remote_search_chip"),
+                        )
+                    }
+                    FilterChip(
+                        selected = false,
+                        onClick = onFetchRandomUmmahDua,
+                        enabled = !state.isSyncingOnline,
+                        label = { Text("র‍্যান্ডম (API)") },
+                        modifier = Modifier.testTag("filter_ummah_random_chip"),
+                    )
+                    FilterChip(
                         selected = state.verifiedOnlyFilter,
                         onClick = { onToggleVerifiedOnly(!state.verifiedOnlyFilter) },
                         leadingIcon = {
@@ -367,7 +399,10 @@ fun DuaLibraryScreen(
     if (showSyncDialog) {
         OnlineDuaSyncDialog(
             existingSources = state.syncSources,
+            ummahSyncSummary = state.ummahSyncSummary,
+            isSyncing = state.isSyncingOnline,
             onDismiss = { showSyncDialog = false },
+            onSyncUmmahApi = onSyncUmmahApi,
             onSync = onSyncOnlineSource,
         )
     }
@@ -461,16 +496,24 @@ private fun DuaLibraryCard(
             }
 
             Spacer(modifier = Modifier.height(6.dp))
+            val meaningText = dua.primaryDisplayMeaning(preferEnglishIfNoBengali = true)
             Text(
-                text = dua.bengaliMeaning,
+                text = meaningText.ifBlank { "অনুবাদ উপলব্ধ নেই" },
                 style = MaterialTheme.typography.bodyMedium,
+                fontFamily = if (dua.hasApprovedBengaliTranslation) MaterialTheme.typography.bodyMedium.fontFamily else InterFontFamily,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(8.dp))
+            val translationLabel = when {
+                !verified -> "অযাচাইকৃত"
+                dua.hasApprovedBengaliTranslation -> "অনুমোদিত বাংলা"
+                dua.englishTranslation.isNotBlank() -> "শুধু ইংরেজি"
+                else -> "অনুবাদ নেই"
+            }
             Text(
-                text = "${dua.sourceReference} • ${dua.category}" + if (!verified) " • অযাচাইকৃত" else "",
+                text = "${dua.sourceReference} • ${dua.category} • $translationLabel",
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = InterFontFamily,
                 color = if (verified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,

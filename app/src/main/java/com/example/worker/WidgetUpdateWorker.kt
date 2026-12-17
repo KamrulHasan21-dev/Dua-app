@@ -18,19 +18,14 @@ class WidgetUpdateWorker(
         val app = applicationContext as? AdaptiveDuaApplication ?: return Result.success()
         val widgetConfig = app.prefsRepository.getWidgetConfigSnapshot()
         if (widgetConfig.backgroundMode == BackgroundUpdateMode.MANUAL) {
-            // In Manual mode, respect user pin and only refresh visual layout if needed
             WidgetUpdater.updateAllWidgets(app)
             return Result.success()
         }
 
-        // Background refreshes stay zero-token by default using local adaptive engine
-        app.recommendationRepository.getOrComputeCurrentDua(
-            forceRefresh = true,
-            allowAiCall = false,
-        )
+        // Let the adaptive engine (or configured AI respecting cooldown) decide whether to retain or switch
+        app.recommendationRepository.evaluateAdaptiveBackgroundUpdate()
         WidgetUpdater.updateAllWidgets(app)
 
-        // Schedule next bounded random delay if Random mode is active
         if (widgetConfig.backgroundMode == BackgroundUpdateMode.RANDOM) {
             val nextDelay = BackgroundIntervalEngine.computeNextDelayMinutes(
                 preferredBaseMinutes = widgetConfig.refreshIntervalMinutes,

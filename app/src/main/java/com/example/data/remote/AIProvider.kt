@@ -11,7 +11,12 @@ data class AiApiConfig(
 )
 
 sealed class AiSelectionResponse {
-    data class Selected(val duaId: String, val reason: String) : AiSelectionResponse()
+    data class Selected(
+        val duaId: String,
+        val reason: String,
+        val shouldKeepCurrent: Boolean = false,
+    ) : AiSelectionResponse()
+
     data class Failed(val userSafeMessage: String) : AiSelectionResponse()
 }
 
@@ -22,7 +27,8 @@ sealed class AiConnectionTestResult {
 
 /**
  * Modular AI provider contract. Providers may ONLY select existing verified Dua IDs
- * and must never generate or alter religious texts, translations, or references.
+ * (or decide to keep the current relevant verified Dua) and must never generate
+ * or alter religious texts, translations, or references.
  */
 interface AIProvider {
     val protocolName: String
@@ -32,6 +38,7 @@ interface AIProvider {
         context: RecommendationContext,
         candidates: List<DuaEntity>,
         topPreferredCategory: String?,
+        currentDuaId: String? = null,
     ): AiSelectionResponse
 
     suspend fun testConnection(config: AiApiConfig): AiConnectionTestResult

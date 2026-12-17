@@ -25,6 +25,7 @@ class OpenAiCompatibleProvider(
         context: RecommendationContext,
         candidates: List<DuaEntity>,
         topPreferredCategory: String?,
+        currentDuaId: String?,
     ): AiSelectionResponse = withContext(Dispatchers.IO) {
         if (candidates.isEmpty()) {
             return@withContext AiSelectionResponse.Failed("কোনো যাচাইকৃত দোয়া পাওয়া যায়নি।")
@@ -36,11 +37,14 @@ class OpenAiCompatibleProvider(
         }
 
         // Ultra-compact candidate list (ID + category + tags only) to minimize token cost
-        val compactCandidates = candidates.take(20).joinToString("\n") { d ->
+        val compactCandidates = candidates.take(28).joinToString("\n") { d ->
             "${d.id}|${d.category}|${d.contextTags}"
         }
         val userContextSnippet = buildString {
             append("time=${context.timeSlot.key};hour=${context.hourOfDay};friday=${context.isFriday}")
+            if (!currentDuaId.isNullOrBlank()) {
+                append(";currentDuaId=$currentDuaId")
+            }
             if (context.routineNote.isNotBlank()) {
                 append(";routine=${context.routineNote.take(80)}")
             }
@@ -57,14 +61,14 @@ class OpenAiCompatibleProvider(
             messages = listOf(
                 ChatMessageDto(
                     role = "system",
-                    content = "Select exactly one id from Candidates matching Context. Never invent text. Reply ONLY JSON: {\"selectedDuaId\":\"...\",\"reason\":\"short Bengali reason\"}",
+                    content = "Decide whether to keep currentDuaId (action:\"keep\") or switch (action:\"switch\") to the most relevant id from Candidates. Never invent text or assume sleep without context. Reply ONLY JSON: {\"action\":\"keep\"|\"switch\",\"selectedDuaId\":\"...\",\"reason\":\"short Bengali reason\"}",
                 ),
                 ChatMessageDto(
                     role = "user",
                     content = "Context: $userContextSnippet\nCandidates(id|category|tags):\n$compactCandidates",
                 ),
             ),
-            maxTokens = 96,
+            maxTokens = 110,
             temperature = 0.2,
         )
 
@@ -93,13 +97,24 @@ class OpenAiCompatibleProvider(
                 val cleanJson = extractJsonObject(content)
                     ?: return@withContext AiSelectionResponse.Failed("AI থেকে সঠিক JSON উত্তর পাওয়া যায়নি।")
                 val selection = selectionAdapter.fromJson(cleanJson)
+                val action = selection?.action?.trim()?.lowercase().orEmpty()
                 val chosenId = selection?.selectedDuaId?.trim().orEmpty()
+                    .ifEmpty { if (action == "keep") currentDuaId.orEmpty() else "" }
+
                 if (chosenId.isBlank() || candidates.none { it.id == chosenId }) {
                     return@withContext AiSelectionResponse.Failed("AI নির্বাচিত ID যাচাইকৃত ডাটাবেসে পাওয়া যায়নি।")
                 }
-                val reason = selection?.reason?.trim()?.take(80).orEmpty()
-                    .ifEmpty { "AI প্রসঙ্গ অনুযায়ী নির্বাচিত" }
-                AiSelectionResponse.Selected(duaId = chosenId, reason = reason)
+                val keepCurrent = (action == "keep" || chosenId == currentDuaId) && currentDuaId != null
+                val reason = selection?.reason?.trim()?.take(90).orEmpty()
+                    .ifEmpty {
+                        if (keepCurrent) "বর্তমান দোয়াটি এখনো সবচেয়ে প্রাসঙ্গিক"
+                        else "AI প্রসঙ্গ অনুযায়ী নির্বাচিত"
+                    }
+                AiSelectionResponse.Selected(
+                    duaId = chosenId,
+                    reason = reason,
+                    shouldKeepCurrent = keepCurrent,
+                )
             }
         } catch (_: Exception) {
             AiSelectionResponse.Failed("নেটওয়ার্ক বা সার্ভার সংযোগ ব্যর্থ হয়েছে। লোকাল ইঞ্জিন সচল আছে।")

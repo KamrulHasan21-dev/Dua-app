@@ -106,7 +106,7 @@ class BackupAndRestoreRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val stack = buildTestStack(context)
         try {
-            stack.duaRepo.ensureSeededIfFirstLaunch()
+            stack.duaRepo.restoreVerifiedSeedDuas()
             stack.bgRepo.ensureSeededIfFirstLaunch()
             stack.prefs.saveThemeMode(AppThemeMode.DARK)
             stack.prefs.savePersonalContext(
@@ -188,7 +188,7 @@ class BackupAndRestoreRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val stack = buildTestStack(context)
         try {
-            stack.duaRepo.ensureSeededIfFirstLaunch()
+            stack.duaRepo.restoreVerifiedSeedDuas()
             val backupOut = stack.backupManager.createEncryptedBackup("Pass1234", includeApiKey = false) as BackupExportResult.Success
 
             // Add a local user dua AFTER backup
@@ -231,7 +231,7 @@ class BackupAndRestoreRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val stack = buildTestStack(context)
         try {
-            stack.duaRepo.ensureSeededIfFirstLaunch()
+            stack.duaRepo.restoreVerifiedSeedDuas()
             stack.bgRepo.ensureSeededIfFirstLaunch()
             stack.prefs.saveAppBehavior(
                 AppBehaviorConfig(
@@ -249,14 +249,24 @@ class BackupAndRestoreRobolectricTest {
                 recommendationRepository = stack.recRepo,
             )
 
-            // First foreground transition (session 100) changes dua
+            // First foreground transition (session 100) evaluates adaptively and does not force arbitrary change
             val firstOutcome = tracker.onGenuineForegroundTransition(100L)
             assertTrue(firstOutcome.wasGenuineTransition)
             assertNotNull(firstOutcome.updatedDuaId)
-            assertNotEquals(initial!!.dua.id, firstOutcome.updatedDuaId)
 
-            // Duplicate call within same session 100 is rejected
-            val dupOutcome = tracker.onGenuineForegroundTransition(100L)
+            // When user picks RANDOM or shifts context, genuine foreground transition updates to another dua
+            stack.prefs.saveWidgetConfig(
+                stack.prefs.getWidgetConfigSnapshot().copy(
+                    backgroundMode = com.example.data.local.prefs.BackgroundUpdateMode.RANDOM,
+                ),
+            )
+            val secondOutcome = tracker.onGenuineForegroundTransition(101L)
+            assertTrue(secondOutcome.wasGenuineTransition)
+            assertNotNull(secondOutcome.updatedDuaId)
+            assertNotEquals(initial!!.dua.id, secondOutcome.updatedDuaId)
+
+            // Duplicate call within same session 101 is rejected
+            val dupOutcome = tracker.onGenuineForegroundTransition(101L)
             assertFalse(dupOutcome.wasGenuineTransition)
             assertEquals("DUPLICATE_SESSION", dupOutcome.skippedReason)
 
@@ -278,7 +288,7 @@ class BackupAndRestoreRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val stack = buildTestStack(context)
         try {
-            stack.duaRepo.ensureSeededIfFirstLaunch()
+            stack.duaRepo.restoreVerifiedSeedDuas()
             stack.bgRepo.ensureSeededIfFirstLaunch()
             stack.prefs.saveAppBehavior(
                 AppBehaviorConfig(
@@ -287,6 +297,7 @@ class BackupAndRestoreRobolectricTest {
                     bedtimeStartHour = 22,
                     bedtimeEndHour = 5,
                     bedtimeDuaId = "bukhari_6324_sleep",
+                    bedtimeHasCustomSchedule = true,
                 ),
             )
             val nightCal = Calendar.getInstance().apply {
@@ -408,16 +419,19 @@ class BackupAndRestoreRobolectricTest {
         try {
             val rawDb = helper.writableDatabase
             AdaptiveDuaDatabase.MIGRATION_1_2.migrate(rawDb)
+            AdaptiveDuaDatabase.MIGRATION_2_3.migrate(rawDb)
 
-            rawDb.query("SELECT id, verificationStatus, sourceType, isFavorite FROM duas WHERE id = 'legacy_dua_1'").use { cursor ->
+            rawDb.query("SELECT id, verificationStatus, sourceType, isFavorite, translationStatus, transliteration FROM duas WHERE id = 'legacy_dua_1'").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("legacy_dua_1", cursor.getString(0))
                 assertEquals("VERIFIED", cursor.getString(1))
                 assertEquals("SEED", cursor.getString(2))
                 assertEquals(1, cursor.getInt(3))
+                assertEquals("BENGALI_APPROVED", cursor.getString(4))
+                assertEquals("", cursor.getString(5))
             }
-            rawDb.query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('backgrounds','usage_events','dua_sync_sources')").use { cursor ->
-                assertEquals(3, cursor.count)
+            rawDb.query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('backgrounds','usage_events','dua_sync_sources','ummah_categories')").use { cursor ->
+                assertEquals(4, cursor.count)
             }
         } finally {
             helper.close()

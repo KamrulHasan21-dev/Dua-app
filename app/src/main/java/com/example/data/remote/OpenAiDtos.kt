@@ -7,7 +7,7 @@ import com.squareup.moshi.JsonClass
 data class ChatCompletionRequest(
     @Json(name = "model") val model: String,
     @Json(name = "messages") val messages: List<ChatMessageDto>,
-    @Json(name = "max_tokens") val maxTokens: Int = 96,
+    @Json(name = "max_tokens") val maxTokens: Int = 110,
     @Json(name = "temperature") val temperature: Double = 0.2,
 )
 
@@ -29,6 +29,7 @@ data class ChatChoiceDto(
 
 @JsonClass(generateAdapter = true)
 data class AiSelectionPayload(
+    @Json(name = "action") val action: String? = null,
     @Json(name = "selectedDuaId") val selectedDuaId: String? = null,
     @Json(name = "reason") val reason: String? = null,
 )

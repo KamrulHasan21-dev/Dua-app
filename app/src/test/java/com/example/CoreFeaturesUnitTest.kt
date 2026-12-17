@@ -65,9 +65,26 @@ class CoreFeaturesUnitTest {
     }
 
     @Test
-    fun `bedtime protection handles overnight wrap-around and user override`() {
+    fun `bedtime protection handles overnight wrap-around, learned absence, and user override`() {
         val engine = BedtimeProtectionEngine()
         val duas = VerifiedSeedDuas.INITIAL_VERIFIED_DUAS
+        val nightCal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 30)
+        }
+
+        // Without custom schedule, routine hints, or learned night feedback, no fixed bedtime is forced
+        val unconfiguredStatus = engine.evaluate(
+            behavior = AppBehaviorConfig(bedtimeProtectionEnabled = true, bedtimeHasCustomSchedule = false),
+            personalContext = PersonalContextConfig(hasUserConfiguredSleepSchedule = false),
+            verifiedDuas = duas,
+            recentFeedback = emptyList(),
+            calendar = nightCal,
+        )
+        assertFalse(unconfiguredStatus.hasLearnedOrConfiguredSchedule)
+        assertFalse(unconfiguredStatus.isBedtimeWindow)
+        assertFalse(unconfiguredStatus.isProtectionActive)
+
         val behavior = AppBehaviorConfig(
             bedtimeProtectionEnabled = true,
             bedtimeStartHour = 22,
@@ -76,14 +93,11 @@ class CoreFeaturesUnitTest {
             bedtimeEndMinute = 0,
             bedtimeOverrideActive = false,
             bedtimeDuaId = "bukhari_6324_sleep",
+            bedtimeHasCustomSchedule = true,
         )
-        val personal = PersonalContextConfig(preferredSleepHour = 22, preferredWakeHour = 5)
+        val personal = PersonalContextConfig(preferredSleepHour = 22, preferredWakeHour = 5, hasUserConfiguredSleepSchedule = true)
 
-        val nightCal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 30)
-        }
-        val activeStatus = engine.evaluate(behavior, personal, duas, nightCal)
+        val activeStatus = engine.evaluate(behavior, personal, duas, calendar = nightCal)
         assertTrue(activeStatus.isBedtimeWindow)
         assertTrue(activeStatus.isProtectionActive)
         assertEquals("bukhari_6324_sleep", activeStatus.sleepingDua?.id)
@@ -92,15 +106,15 @@ class CoreFeaturesUnitTest {
             set(Calendar.HOUR_OF_DAY, 3)
             set(Calendar.MINUTE, 15)
         }
-        assertTrue(engine.evaluate(behavior, personal, duas, earlyMorningCal).isProtectionActive)
+        assertTrue(engine.evaluate(behavior, personal, duas, calendar = earlyMorningCal).isProtectionActive)
 
         val afternoonCal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 14)
             set(Calendar.MINUTE, 0)
         }
-        assertFalse(engine.evaluate(behavior, personal, duas, afternoonCal).isProtectionActive)
+        assertFalse(engine.evaluate(behavior, personal, duas, calendar = afternoonCal).isProtectionActive)
 
-        val overridden = engine.evaluate(behavior.copy(bedtimeOverrideActive = true), personal, duas, nightCal)
+        val overridden = engine.evaluate(behavior.copy(bedtimeOverrideActive = true), personal, duas, calendar = nightCal)
         assertTrue(overridden.isBedtimeWindow)
         assertFalse(overridden.isProtectionActive)
     }

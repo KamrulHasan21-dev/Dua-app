@@ -35,6 +35,7 @@ interface DuaDao {
             LOWER(titleEn) LIKE '%' || LOWER(:query) || '%' OR
             arabicText LIKE '%' || :query || '%' OR
             LOWER(bengaliPronunciation) LIKE '%' || LOWER(:query) || '%' OR
+            LOWER(transliteration) LIKE '%' || LOWER(:query) || '%' OR
             LOWER(bengaliMeaning) LIKE '%' || LOWER(:query) || '%' OR
             LOWER(englishTranslation) LIKE '%' || LOWER(:query) || '%' OR
             LOWER(sourceReference) LIKE '%' || LOWER(:query) || '%'
@@ -57,6 +58,9 @@ interface DuaDao {
 
     @Query("SELECT * FROM duas WHERE id = :id LIMIT 1")
     suspend fun getAnyDuaById(id: String): DuaEntity?
+
+    @Query("SELECT id FROM duas WHERE isFavorite = 1")
+    suspend fun getFavoriteDuaIds(): List<String>
 
     @Query("SELECT DISTINCT category FROM duas ORDER BY category ASC")
     fun observeCategories(): Flow<List<String>>

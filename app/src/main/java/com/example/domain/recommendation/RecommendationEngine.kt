@@ -13,9 +13,20 @@ import com.example.domain.model.RecommendationResult
 import kotlin.math.min
 import kotlin.random.Random
 
+data class RecommendationDecision(
+    val selectedResult: RecommendationResult,
+    val shouldChange: Boolean,
+    val currentRelevanceScore: Double,
+    val selectedRelevanceScore: Double,
+)
+
 /**
- * Deterministic, offline-first local adaptive recommendation engine.
- * Never invents religious content; strictly filters, scores, and selects from verified DuaEntity rows.
+ * Adaptive, offline-first local recommendation engine.
+ * - Uses personalization, feedback, previous interactions, local time/date, user routine (if provided),
+ *   recently displayed duas, category preferences, and history.
+ * - Does NOT impose rigid hardcoded category rotation or force a change when retaining the current
+ *   relevant Dua preserves better relevance.
+ * - Never invents religious content; strictly filters verified DuaEntity rows.
  */
 class RecommendationEngine {
 
@@ -32,6 +43,40 @@ class RecommendationEngine {
         recentUsageEvents: List<AppUsageEventEntity> = emptyList(),
         random: Random = Random.Default,
     ): RecommendationResult? {
+        return evaluateAdaptiveDecision(
+            verifiedDuas = verifiedDuas,
+            context = context,
+            preferences = preferences,
+            recentHistory = recentHistory,
+            recentFeedback = recentFeedback,
+            backgroundMode = backgroundMode,
+            manualCategory = manualCategory,
+            personalizationEnabled = personalizationEnabled,
+            currentActiveDuaId = excludeDuaId,
+            userInitiatedRefresh = excludeDuaId != null,
+            recentUsageEvents = recentUsageEvents,
+            random = random,
+        )?.selectedResult
+    }
+
+    /**
+     * Evaluates whether switching to a new verified Dua improves relevance over retaining
+     * the currently active Dua (unless userInitiatedRefresh is true).
+     */
+    fun evaluateAdaptiveDecision(
+        verifiedDuas: List<DuaEntity>,
+        context: RecommendationContext,
+        preferences: List<PreferenceProfileEntity>,
+        recentHistory: List<RecommendationHistoryEntity>,
+        recentFeedback: List<FeedbackEntity>,
+        backgroundMode: BackgroundUpdateMode,
+        manualCategory: String,
+        personalizationEnabled: Boolean,
+        currentActiveDuaId: String? = null,
+        userInitiatedRefresh: Boolean = false,
+        recentUsageEvents: List<AppUsageEventEntity> = emptyList(),
+        random: Random = Random.Default,
+    ): RecommendationDecision? {
         val verifiedOnly = verifiedDuas.filter { it.isEffectivelyVerified }
         if (verifiedOnly.isEmpty()) return null
 
@@ -46,135 +91,221 @@ class RecommendationEngine {
         }
 
         if (backgroundMode == BackgroundUpdateMode.RANDOM) {
-            val nonExcluded = candidatePool.filter { it.id != excludeDuaId }.ifEmpty { candidatePool }
+            val nonExcluded = candidatePool.filter { it.id != currentActiveDuaId }.ifEmpty { candidatePool }
             val picked = nonExcluded[random.nextInt(nonExcluded.size)]
-            return RecommendationResult(
+            val result = RecommendationResult(
                 dua = picked,
                 source = RecommendationSource.LOCAL,
                 reason = "র‍্যান্ডম মোডে যাচাইকৃত সংগ্রহ থেকে নির্বাচিত",
                 timeSlot = context.timeSlot,
             )
+            return RecommendationDecision(
+                selectedResult = result,
+                shouldChange = picked.id != currentActiveDuaId,
+                currentRelevanceScore = 0.0,
+                selectedRelevanceScore = 1.0,
+            )
         }
 
         val prefMap = preferences.associateBy { it.category }
-        val recentDuaIds = recentHistory.take(5).map { it.duaId }
-        val lastCategory = recentHistory.firstOrNull()?.let { latest ->
-            verifiedOnly.firstOrNull { it.id == latest.duaId }?.category
-        }
+        val recentDuaIds = recentHistory.take(6).map { it.duaId }
         val recentlyDislikedIds = recentFeedback
             .filter { it.actionType == FeedbackActionType.DISLIKE }
-            .take(12)
+            .take(15)
+            .map { it.duaId }
+            .toSet()
+        val recentlyLikedIds = recentFeedback
+            .filter { it.actionType == FeedbackActionType.LIKE }
+            .take(15)
             .map { it.duaId }
             .toSet()
 
-        // Aggregate recent in-app usage engagement signals by category (only from genuine in-app actions)
         val usageCategoryAffinity = recentUsageEvents
             .filter { it.category.isNotBlank() }
             .groupingBy { it.category }
             .eachCount()
+        val recentlyViewedDuaIds = recentUsageEvents
+            .mapNotNull { it.duaId }
+            .toSet()
 
         val userKeywords = extractKeywords("${context.routineNote} ${context.focusKeywords}")
 
-        val scored = candidatePool.map { dua ->
-            var score = 0.0
-            val tags = dua.tagSet()
-            val reasons = mutableListOf<String>()
+        // Score every candidate based on pure relevance (WITHOUT fixed category rotation penalties)
+        val scoredList = candidatePool.map { dua ->
+            val (baseScore, reasons) = scoreRelevance(
+                dua = dua,
+                context = context,
+                userKeywords = userKeywords,
+                prefMap = prefMap,
+                usageCategoryAffinity = usageCategoryAffinity,
+                recentlyViewedDuaIds = recentlyViewedDuaIds,
+                recentlyLikedIds = recentlyLikedIds,
+                recentlyDislikedIds = recentlyDislikedIds,
+                personalizationEnabled = personalizationEnabled,
+            )
 
-            // 1. Time slot alignment (soft signal, never sole assumption)
-            if (tags.contains(context.timeSlot.tag)) {
-                score += 1.6
-                reasons.add(context.timeSlot.labelBn)
-            }
-
-            // 2. Sleep / Wake routine window alignment
-            val isSleepWindow = isHourInSleepWindow(context.hourOfDay, context.preferredSleepHour)
-            if (isSleepWindow && (tags.contains("sleep") || tags.contains("bedtime"))) {
-                score += 1.4
-                reasons.add("রুটিন বিশ্রাম সময়")
-            }
-            if (context.hourOfDay == context.preferredWakeHour && tags.contains("waking")) {
-                score += 1.4
-                reasons.add("সকাল জাগরণ সময়")
-            }
-
-            // 3. Explicit user routine / personal context keyword matching (strongest context signal)
-            val keywordMatches = userKeywords.count { kw ->
-                tags.any { it.contains(kw) || kw.contains(it) } ||
-                    dua.category.lowercase().contains(kw) ||
-                    dua.titleEn.lowercase().contains(kw) ||
-                    dua.titleBn.contains(kw)
-            }
-            if (keywordMatches > 0) {
-                score += 2.6 * keywordMatches
-                reasons.add("ব্যক্তিগত প্রসঙ্গ")
-            }
-
-            // 4. Friday special alignment
-            if (context.isFriday && tags.contains("friday")) {
-                score += 0.9
-                reasons.add("জুমাবার")
-            }
-
-            // 5. Learned preference profile + favorite & in-app usage engagement
-            if (personalizationEnabled) {
-                val catPref = prefMap[dua.category]?.score ?: 0.0
-                score += catPref
-                if (catPref > 0.5) reasons.add("পছন্দ অনুযায়ী")
-
-                val usageCount = usageCategoryAffinity[dua.category] ?: 0
-                if (usageCount > 0) {
-                    score += min(0.9, usageCount * 0.2)
-                    if (usageCount >= 2) reasons.add("সাম্প্রতিক ব্যবহার")
-                }
-
-                if (dua.isFavorite) {
-                    score += 0.35
-                }
-            }
-
-            // 6. Recent dislike suppression
-            if (dua.id in recentlyDislikedIds) {
-                score -= 2.2
-            }
-
-            // 7. Repetition avoidance & category variety
+            // Repetition penalty applies when seeking a fresh candidate (or when evaluating alternatives)
             val recencyIdx = recentDuaIds.indexOf(dua.id)
-            if (recencyIdx == 0) score -= 3.2
-            else if (recencyIdx in 1..4) score -= (2.2 - recencyIdx * 0.35)
-
-            if (dua.id == excludeDuaId) {
-                score -= 4.5
+            val recencyPenalty = when {
+                recencyIdx == 0 -> 1.8
+                recencyIdx in 1..4 -> 1.1 - recencyIdx * 0.2
+                else -> 0.0
             }
+            val switchPenalty = if (userInitiatedRefresh && dua.id == currentActiveDuaId) 6.0 else 0.0
 
-            if (lastCategory != null && dua.category == lastCategory && candidatePool.size > 1) {
-                score -= 0.7
-            }
-
-            // Deterministic tie-breaker + subtle rotation by dayOfMonth
-            val daySalt = ((dua.id.hashCode() + context.dayOfMonth * 31) and 0xFF) / 255.0
-            val tieBreak = daySalt * 0.05
-            Triple(dua, score + tieBreak, reasons)
+            val candidateScore = baseScore - recencyPenalty - switchPenalty
+            ScoredCandidate(
+                dua = dua,
+                pureRelevance = baseScore,
+                candidateScore = candidateScore,
+                reasons = reasons,
+            )
         }
 
-        val best = scored.maxByOrNull { it.second } ?: return null
-        val reasonText = if (best.third.isNotEmpty()) {
-            best.third.distinct().joinToString(" • ")
+        val currentCandidate = currentActiveDuaId?.let { id -> scoredList.firstOrNull { it.dua.id == id } }
+        val bestSwitchCandidate = scoredList
+            .filter { !userInitiatedRefresh || it.dua.id != currentActiveDuaId || candidatePool.size == 1 }
+            .maxByOrNull { it.candidateScore }
+            ?: return null
+
+        // Decide whether to retain current Dua vs switch when evaluation is adaptive (non-forced)
+        if (!userInitiatedRefresh && currentCandidate != null) {
+            val currentDisliked = currentCandidate.dua.id in recentlyDislikedIds
+            val alternativeScore = scoredList
+                .filter { it.dua.id != currentActiveDuaId }
+                .maxByOrNull { it.candidateScore }
+            val alternativeBeatsWithMargin = alternativeScore != null &&
+                alternativeScore.pureRelevance >= (currentCandidate.pureRelevance + SWITCH_HYSTERESIS_MARGIN)
+
+            if (!currentDisliked && !alternativeBeatsWithMargin && currentCandidate.pureRelevance >= 0.0) {
+                val retainedReason = if (currentCandidate.reasons.isNotEmpty()) {
+                    "${currentCandidate.reasons.distinct().joinToString(" • ")} (প্রাসঙ্গিকতায় স্থির)"
+                } else {
+                    "বর্তমান দোয়াটি আপনার প্রসঙ্গের সাথে প্রাসঙ্গিক"
+                }
+                return RecommendationDecision(
+                    selectedResult = RecommendationResult(
+                        dua = currentCandidate.dua,
+                        source = RecommendationSource.LOCAL,
+                        reason = retainedReason,
+                        timeSlot = context.timeSlot,
+                    ),
+                    shouldChange = false,
+                    currentRelevanceScore = currentCandidate.pureRelevance,
+                    selectedRelevanceScore = currentCandidate.pureRelevance,
+                )
+            }
+        }
+
+        val chosen = bestSwitchCandidate
+        val reasonText = if (chosen.reasons.isNotEmpty()) {
+            chosen.reasons.distinct().joinToString(" • ")
         } else {
-            "${context.timeSlot.labelBn}ের জন্য উপযুক্ত"
+            "${context.timeSlot.labelBn} ও আপনার ব্যবহারের প্রসঙ্গ অনুযায়ী"
         }
 
-        return RecommendationResult(
-            dua = best.first,
-            source = RecommendationSource.LOCAL,
-            reason = reasonText,
-            timeSlot = context.timeSlot,
+        return RecommendationDecision(
+            selectedResult = RecommendationResult(
+                dua = chosen.dua,
+                source = RecommendationSource.LOCAL,
+                reason = reasonText,
+                timeSlot = context.timeSlot,
+            ),
+            shouldChange = chosen.dua.id != currentActiveDuaId,
+            currentRelevanceScore = currentCandidate?.pureRelevance ?: 0.0,
+            selectedRelevanceScore = chosen.pureRelevance,
         )
     }
 
-    private fun isHourInSleepWindow(hour: Int, sleepHour: Int): Boolean {
-        val nextHour = (sleepHour + 1) % 24
-        val afterNext = (sleepHour + 2) % 24
-        return hour == sleepHour || hour == nextHour || hour == afterNext
+    private fun scoreRelevance(
+        dua: DuaEntity,
+        context: RecommendationContext,
+        userKeywords: Set<String>,
+        prefMap: Map<String, PreferenceProfileEntity>,
+        usageCategoryAffinity: Map<String, Int>,
+        recentlyViewedDuaIds: Set<String>,
+        recentlyLikedIds: Set<String>,
+        recentlyDislikedIds: Set<String>,
+        personalizationEnabled: Boolean,
+    ): Pair<Double, List<String>> {
+        var score = 0.0
+        val tags = dua.tagSet()
+        val reasons = mutableListOf<String>()
+
+        // 1. Soft local time-of-day alignment (never assumes activity by itself)
+        if (tags.contains(context.timeSlot.tag)) {
+            score += 1.4
+            reasons.add(context.timeSlot.labelBn)
+        }
+
+        // 2. Explicit user routine & personal context keywords (strongest signal when provided)
+        val keywordMatches = userKeywords.count { kw ->
+            tags.any { it.contains(kw) || kw.contains(it) } ||
+                dua.category.lowercase().contains(kw) ||
+                dua.titleEn.lowercase().contains(kw) ||
+                dua.englishTranslation.lowercase().contains(kw) ||
+                dua.titleBn.contains(kw)
+        }
+        if (keywordMatches > 0) {
+            score += 2.6 * keywordMatches
+            reasons.add("ব্যক্তিগত প্রসঙ্গ")
+        }
+
+        // 3. Routine sleep/wake hints only if user explicitly configured sleep/wake routine
+        if (context.routineNote.isNotBlank() || context.focusKeywords.isNotBlank()) {
+            if (isHourNear(context.hourOfDay, context.preferredSleepHour) &&
+                (tags.contains("sleep") || tags.contains("bedtime"))
+            ) {
+                score += 1.3
+                reasons.add("রুটিন বিশ্রাম সময়")
+            }
+            if (context.hourOfDay == context.preferredWakeHour && tags.contains("waking")) {
+                score += 1.3
+                reasons.add("সকাল জাগরণ সময়")
+            }
+        }
+
+        // 4. Local date/day context (Friday / Jumu'ah supplications)
+        if (context.isFriday && tags.contains("friday")) {
+            score += 0.9
+            reasons.add("জুমাবার")
+        }
+
+        // 5. Personalization: category preference profile, feedback, favorites, and in-app usage history
+        if (personalizationEnabled) {
+            val catPref = prefMap[dua.category]?.score ?: 0.0
+            score += catPref
+            if (catPref > 0.5) reasons.add("পছন্দ অনুযায়ী")
+
+            val usageCount = usageCategoryAffinity[dua.category] ?: 0
+            if (usageCount > 0) {
+                score += min(1.0, usageCount * 0.25)
+                if (usageCount >= 2) reasons.add("সাম্প্রতিক ব্যবহার")
+            }
+
+            if (dua.id in recentlyViewedDuaIds) {
+                score += 0.45
+            }
+            if (dua.id in recentlyLikedIds) {
+                score += 0.55
+            }
+            if (dua.isFavorite) {
+                score += 0.45
+            }
+        }
+
+        // 6. Strong dislike suppression
+        if (dua.id in recentlyDislikedIds) {
+            score -= 3.2
+        }
+
+        return score to reasons
+    }
+
+    private fun isHourNear(hour: Int, targetHour: Int): Boolean {
+        val nextHour = (targetHour + 1) % 24
+        val afterNext = (targetHour + 2) % 24
+        return hour == targetHour || hour == nextHour || hour == afterNext
     }
 
     private fun extractKeywords(raw: String): Set<String> {
@@ -203,5 +334,16 @@ class RecommendationEngine {
             tokens.addAll(listOf("istighfar", "forgiveness"))
         }
         return tokens
+    }
+
+    private data class ScoredCandidate(
+        val dua: DuaEntity,
+        val pureRelevance: Double,
+        val candidateScore: Double,
+        val reasons: List<String>,
+    )
+
+    companion object {
+        const val SWITCH_HYSTERESIS_MARGIN = 0.85
     }
 }

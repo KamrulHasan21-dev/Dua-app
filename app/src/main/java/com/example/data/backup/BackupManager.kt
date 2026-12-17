@@ -121,6 +121,7 @@ class BackupManager(
             val preferenceProfiles = feedbackDao.getPreferenceProfiles()
             val usageEvents = usageSyncDao.getAllUsageEvents()
             val syncSources = usageSyncDao.getAllSyncSources()
+            val ummahCategories = usageSyncDao.getAllSyncedCategories()
 
             val themeMode = prefsRepo.getThemeModeSnapshot()
             val widgetConfig = prefsRepo.getWidgetConfigSnapshot()
@@ -177,6 +178,7 @@ class BackupManager(
                 preferenceProfiles = preferenceProfiles,
                 usageEvents = usageEvents,
                 syncSources = syncSources,
+                ummahCategories = ummahCategories,
             )
 
             val payloadBytes = json.encodeToString(BackupPayload.serializer(), payload)
@@ -318,6 +320,7 @@ class BackupManager(
                     backgroundDao.deleteAll()
                     usageSyncDao.clearUsageEvents()
                     usageSyncDao.clearSyncSources()
+                    usageSyncDao.clearCategories()
 
                     if (payload.duas.isNotEmpty()) duaDao.insertAll(payload.duas)
                     if (normalizedBackgrounds.isNotEmpty()) backgroundDao.insertAll(normalizedBackgrounds)
@@ -335,6 +338,9 @@ class BackupManager(
                     }
                     if (payload.syncSources.isNotEmpty()) {
                         usageSyncDao.upsertAllSyncSources(payload.syncSources)
+                    }
+                    if (payload.ummahCategories.isNotEmpty()) {
+                        usageSyncDao.upsertCategories(payload.ummahCategories)
                     }
                 } else {
                     // MERGE: preserve existing user items & add novel items, update matching favorites cleanly
@@ -363,6 +369,9 @@ class BackupManager(
                     }
                     if (payload.syncSources.isNotEmpty()) {
                         usageSyncDao.upsertAllSyncSources(payload.syncSources)
+                    }
+                    if (payload.ummahCategories.isNotEmpty()) {
+                        usageSyncDao.upsertCategories(payload.ummahCategories)
                     }
                 }
             }
