@@ -68,7 +68,7 @@ android {
     unitTests {
       isIncludeAndroidResources = true
       all {
-        it.maxHeapSize = "2048m"
+        it.maxHeapSize = "1536m"
         it.testLogging {
           events("passed", "skipped", "failed")
           exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

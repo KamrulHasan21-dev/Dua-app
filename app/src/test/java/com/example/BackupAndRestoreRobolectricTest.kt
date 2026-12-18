@@ -1,9 +1,7 @@
 package com.example
 
 import android.app.Activity
-import android.appwidget.AppWidgetManager
 import android.content.Context
-import android.os.Bundle
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -330,13 +328,11 @@ class BackupAndRestoreRobolectricTest {
             assertTrue(page2.isNotEmpty())
             assertTrue(page1.map { it.id }.intersect(page2.map { it.id }.toSet()).isEmpty())
 
-            // Widget receiver resize callback safety check
+            // Widget receiver & Glance SizeMode configuration check
             val receiver = AdaptiveDuaWidgetReceiver()
-            receiver.onAppWidgetOptionsChanged(
-                context,
-                AppWidgetManager.getInstance(context),
-                1,
-                Bundle(),
+            assertEquals(
+                androidx.glance.appwidget.SizeMode.Exact,
+                receiver.glanceAppWidget.sizeMode,
             )
         } finally {
             stack.db.close()
