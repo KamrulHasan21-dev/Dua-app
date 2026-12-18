@@ -5,10 +5,13 @@ import com.example.data.local.db.RecommendationSource
 import com.example.data.local.db.UsageEventType
 import com.example.data.local.prefs.BackgroundUpdateMode
 import com.example.data.local.prefs.UserPreferencesRepository
+import com.example.data.local.prefs.WidgetLanguageMode
 import com.example.data.remote.AIProvider
 import com.example.data.remote.AiApiConfig
 import com.example.data.remote.AiConnectionTestResult
 import com.example.data.remote.AiSelectionResponse
+import com.example.data.remote.AiTranslationResponse
+import com.example.data.remote.TranslationTargetLanguage
 import com.example.domain.model.ContextTimeSlot
 import com.example.domain.model.RecommendationContext
 import com.example.domain.model.RecommendationResult
@@ -198,8 +201,9 @@ class RecommendationRepository(
                                     forceChange = true,
                                 )
                             }
+                            val translated = ensurePreferredLanguageTranslation(verifiedDua, widgetConfig.languageMode).first
                             return RecommendationResult(
-                                dua = verifiedDua,
+                                dua = translated,
                                 source = RecommendationSource.AI,
                                 reason = aiResponse.reason,
                                 timeSlot = context.timeSlot,
@@ -240,7 +244,107 @@ class RecommendationRepository(
                 forceChange = forceRefresh || currentActiveId != result.dua.id,
             )
         }
-        return result
+        val translatedDua = if (allowAiCall) {
+            ensurePreferredLanguageTranslation(result.dua, widgetConfig.languageMode).first
+        } else {
+            result.dua
+        }
+        return result.copy(dua = translatedDua)
+    }
+
+    /**
+     * Generates and caches clearly labeled AI translations when the user's preferred language
+     * translation is missing and an AI provider is enabled + configured.
+     */
+    suspend fun ensurePreferredLanguageTranslation(
+        dua: DuaEntity,
+        languageMode: WidgetLanguageMode,
+    ): Pair<DuaEntity, String?> {
+        var working = dua
+        val needsBn = languageMode.includesBengali() && working.effectiveBengaliMeaning().first.isBlank()
+        val needsEn = languageMode.includesEnglish() && working.effectiveEnglishTranslation().first.isBlank()
+        if (!needsBn && !needsEn) return working to null
+
+        val aiSettings = prefsRepo.getAiSettingsSnapshot()
+        if (!aiSettings.aiEnabled || !aiSettings.isConfigured) {
+            return working to null
+        }
+        val decryptedKey = prefsRepo.decryptApiKey(aiSettings)
+        if (decryptedKey.isBlank()) return working to null
+
+        val apiConfig = AiApiConfig(
+            protocol = aiSettings.protocol,
+            baseUrl = aiSettings.baseUrl,
+            apiKey = decryptedKey,
+            modelName = aiSettings.modelName,
+        )
+        var lastNotice: String? = null
+        if (needsBn) {
+            when (val res = aiProvider.translateDua(apiConfig, working, TranslationTargetLanguage.BENGALI)) {
+                is AiTranslationResponse.Success -> {
+                    working = duaRepository.saveAiTranslation(
+                        duaId = working.id,
+                        targetLanguage = TranslationTargetLanguage.BENGALI,
+                        translatedText = res.translatedText,
+                        modelName = res.modelName,
+                    ) ?: working
+                    lastNotice = "বাংলা অনুবাদ AI দ্বারা তৈরি হয়েছে"
+                }
+                is AiTranslationResponse.Failure -> lastNotice = res.userSafeMessage
+            }
+        }
+        if (needsEn) {
+            when (val res = aiProvider.translateDua(apiConfig, working, TranslationTargetLanguage.ENGLISH)) {
+                is AiTranslationResponse.Success -> {
+                    working = duaRepository.saveAiTranslation(
+                        duaId = working.id,
+                        targetLanguage = TranslationTargetLanguage.ENGLISH,
+                        translatedText = res.translatedText,
+                        modelName = res.modelName,
+                    ) ?: working
+                    lastNotice = "ইংরেজি অনুবাদ AI দ্বারা তৈরি হয়েছে"
+                }
+                is AiTranslationResponse.Failure -> lastNotice = res.userSafeMessage
+            }
+        }
+        return working to lastNotice
+    }
+
+    suspend fun translateDuaOnDemand(
+        dua: DuaEntity,
+        targetLanguage: TranslationTargetLanguage,
+    ): Pair<DuaEntity, String> {
+        val aiSettings = prefsRepo.getAiSettingsSnapshot()
+        if (!aiSettings.isConfigured) {
+            return dua to "AI অনুবাদের জন্য সেটিংস থেকে AI API কনফিগার করুন।"
+        }
+        val decryptedKey = prefsRepo.decryptApiKey(aiSettings)
+        if (decryptedKey.isBlank()) {
+            return dua to "সঠিক AI API Key পাওয়া যায়নি।"
+        }
+        return when (
+            val res = aiProvider.translateDua(
+                config = AiApiConfig(
+                    protocol = aiSettings.protocol,
+                    baseUrl = aiSettings.baseUrl,
+                    apiKey = decryptedKey,
+                    modelName = aiSettings.modelName,
+                ),
+                dua = dua,
+                targetLanguage = targetLanguage,
+            )
+        ) {
+            is AiTranslationResponse.Success -> {
+                val saved = duaRepository.saveAiTranslation(
+                    duaId = dua.id,
+                    targetLanguage = targetLanguage,
+                    translatedText = res.translatedText,
+                    modelName = res.modelName,
+                ) ?: dua
+                saved to "AI অনুবাদ সংরক্ষিত হয়েছে (স্পষ্টভাবে AI-উৎপন্ন হিসেবে চিহ্নিত)"
+            }
+            is AiTranslationResponse.Failure -> dua to res.userSafeMessage
+        }
     }
 
     /**

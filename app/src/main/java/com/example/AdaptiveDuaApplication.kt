@@ -1,6 +1,9 @@
 package com.example
 
 import android.app.Application
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import com.example.data.backup.BackupManager
 import com.example.data.local.db.AdaptiveDuaDatabase
 import com.example.data.local.prefs.UserPreferencesRepository
@@ -16,6 +19,7 @@ import com.example.domain.recommendation.BackgroundSelectorEngine
 import com.example.domain.recommendation.BedtimeProtectionEngine
 import com.example.domain.recommendation.RecommendationEngine
 import com.example.domain.session.ForegroundSessionTracker
+import com.example.receiver.DeviceUnlockReceiver
 import com.example.worker.WidgetRefreshScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +29,7 @@ import kotlinx.coroutines.launch
 class AdaptiveDuaApplication : Application() {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val deviceUnlockReceiver = DeviceUnlockReceiver()
 
     val database: AdaptiveDuaDatabase by lazy {
         AdaptiveDuaDatabase.getInstance(this)
@@ -115,6 +120,12 @@ class AdaptiveDuaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         registerActivityLifecycleCallbacks(foregroundSessionTracker)
+        ContextCompat.registerReceiver(
+            this,
+            deviceUnlockReceiver,
+            IntentFilter(Intent.ACTION_USER_PRESENT),
+            ContextCompat.RECEIVER_EXPORTED,
+        )
         WidgetRefreshScheduler.ensurePeriodicScheduled(this, intervalMinutes = 60)
         WidgetRefreshScheduler.ensureUmmahApiSyncScheduled(this)
         val isRobolectric = android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)

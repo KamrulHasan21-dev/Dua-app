@@ -22,6 +22,7 @@ object DuaTranslationStatus {
     const val BENGALI_APPROVED = "BENGALI_APPROVED"
     const val ENGLISH_ONLY = "ENGLISH_ONLY"
     const val UNAVAILABLE = "UNAVAILABLE"
+    const val AI_GENERATED = "AI_GENERATED"
 }
 
 @Serializable
@@ -58,6 +59,9 @@ data class DuaEntity(
     },
     val remoteId: String = "",
     val providerUpdatedAt: Long = 0L,
+    val aiBengaliTranslation: String = "",
+    val aiEnglishTranslation: String = "",
+    val aiTranslationModel: String = "",
 ) {
     fun tagSet(): Set<String> =
         contextTags.split(',')
@@ -71,11 +75,30 @@ data class DuaEntity(
     val hasApprovedBengaliTranslation: Boolean
         get() = translationStatus == DuaTranslationStatus.BENGALI_APPROVED && bengaliMeaning.isNotBlank()
 
-    fun primaryDisplayMeaning(preferEnglishIfNoBengali: Boolean = true): String = when {
-        hasApprovedBengaliTranslation -> bengaliMeaning
-        preferEnglishIfNoBengali && englishTranslation.isNotBlank() -> englishTranslation
-        else -> ""
+    fun effectiveBengaliMeaning(): Pair<String, Boolean> = when {
+        hasApprovedBengaliTranslation -> bengaliMeaning to false
+        aiBengaliTranslation.isNotBlank() -> aiBengaliTranslation to true
+        else -> "" to false
     }
+
+    fun effectiveEnglishTranslation(): Pair<String, Boolean> = when {
+        englishTranslation.isNotBlank() -> englishTranslation to false
+        aiEnglishTranslation.isNotBlank() -> aiEnglishTranslation to true
+        else -> "" to false
+    }
+
+    fun primaryMeaningWithAiFlag(preferEnglishIfNoBengali: Boolean = true): Pair<String, Boolean> {
+        val (bnText, bnIsAi) = effectiveBengaliMeaning()
+        if (bnText.isNotBlank()) return bnText to bnIsAi
+        if (preferEnglishIfNoBengali) {
+            val (enText, enIsAi) = effectiveEnglishTranslation()
+            if (enText.isNotBlank()) return enText to enIsAi
+        }
+        return "" to false
+    }
+
+    fun primaryDisplayMeaning(preferEnglishIfNoBengali: Boolean = true): String =
+        primaryMeaningWithAiFlag(preferEnglishIfNoBengali).first
 
     fun primaryDisplayPronunciation(): String =
         bengaliPronunciation.ifBlank { transliteration }

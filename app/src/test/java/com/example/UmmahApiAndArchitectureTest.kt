@@ -20,13 +20,17 @@ import com.example.data.local.prefs.BackgroundUpdateMode
 import com.example.data.local.prefs.PersonalContextConfig
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.local.prefs.WidgetConfig
+import com.example.data.local.prefs.WidgetFontWeight
+import com.example.data.local.prefs.WidgetLanguageMode
 import com.example.data.remote.AiApiConfig
 import com.example.data.remote.AiSelectionResponse
 import com.example.data.remote.OpenAiCompatibleProvider
 import com.example.data.remote.UmmahApiClient
 import com.example.data.remote.UmmahApiFetchResult
 import com.example.data.remote.UmmahApiParser
+import com.example.data.repository.BackgroundRepository
 import com.example.data.repository.DuaRepository
+import com.example.data.repository.RecommendationRepository
 import com.example.data.repository.UmmahApiRepository
 import com.example.data.repository.UmmahSyncOutcome
 import com.example.data.security.SecretCrypto
@@ -35,6 +39,7 @@ import com.example.domain.model.RecommendationContext
 import com.example.domain.recommendation.BackgroundSelectorEngine
 import com.example.domain.recommendation.BedtimeProtectionEngine
 import com.example.domain.recommendation.RecommendationEngine
+import com.example.receiver.DeviceUnlockReceiver
 import com.example.widget.AdaptiveDuaWidgetReceiver
 import com.example.widget.ResponsiveWidgetTier
 import com.example.widget.WidgetLayoutSpec
@@ -109,7 +114,8 @@ class UmmahApiAndArchitectureTest {
 
         val minimalCell = WidgetLayoutSpec.fromSize(DpSize(110.dp, 100.dp), WidgetConfig())
         assertEquals(ResponsiveWidgetTier.COMPACT, minimalCell.tier)
-        assertFalse("Ultra-compact cell hides bottom action row to avoid clipping", minimalCell.showBottomActions)
+        assertTrue("Compact bar remains visible at 24dp without clipping", minimalCell.showBottomActions)
+        assertTrue("Like/Dislike stay accessible on compact widget", minimalCell.showLikeDislikeControls)
 
         val largeCell = WidgetLayoutSpec.fromSize(DpSize(340.dp, 260.dp), WidgetConfig())
         assertEquals(ResponsiveWidgetTier.EXPANDED, largeCell.tier)
@@ -493,5 +499,130 @@ class UmmahApiAndArchitectureTest {
             mode = BackgroundUpdateMode.AI_RECOMMENDED,
         )
         assertNotNull(bg)
+    }
+
+    @Test
+    fun `ai translation fallback caches distinct ai translation, unlock receiver respects bedtime, and reactions persist`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AdaptiveDuaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val prefs = UserPreferencesRepository(context, ArchitectureTestCrypto()).apply {
+            markSeedInitialized(false)
+            markBackgroundSeedInitialized(false)
+            clearManualPin()
+            setActiveDua("", "", "", manualPin = false)
+            saveWidgetConfig(WidgetConfig())
+            saveAppBehavior(AppBehaviorConfig())
+            savePersonalContext(PersonalContextConfig())
+            deleteAiApiConfig()
+        }
+        val aiHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val json = """
+                    {"choices":[{"message":{"role":"assistant","content":"{\"translation\":\"হে আল্লাহ, আমার জন্য যথেষ্ট\"}"}}]}
+                """.trimIndent()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(json.toResponseBody())
+                    .build()
+            }
+            .build()
+        val duaRepo = DuaRepository(db.duaDao(), db.feedbackDao(), db.usageAndSyncDao(), prefs)
+        val bgRepo = BackgroundRepository(context, db.backgroundDao(), prefs, BackgroundSelectorEngine())
+        val recRepo = RecommendationRepository(
+            duaRepository = duaRepo,
+            backgroundRepository = bgRepo,
+            prefsRepo = prefs,
+            localEngine = RecommendationEngine(),
+            aiProvider = OpenAiCompatibleProvider(client = aiHttp),
+            bedtimeEngine = BedtimeProtectionEngine(),
+        )
+        try {
+            duaRepo.restoreVerifiedSeedDuas()
+            bgRepo.ensureSeededIfFirstLaunch()
+
+            // 1. Typography config persistence
+            val styledCfg = WidgetConfig(
+                fontFamily = "Serif",
+                fontWeight = WidgetFontWeight.BOLD,
+                isItalic = true,
+                lineSpacingMultiplier = 1.55f,
+                languageMode = WidgetLanguageMode.ARABIC_BENGALI,
+            )
+            prefs.saveWidgetConfig(styledCfg)
+            val loadedCfg = prefs.getWidgetConfigSnapshot()
+            assertEquals("Serif", loadedCfg.fontFamily)
+            assertEquals(WidgetFontWeight.BOLD, loadedCfg.fontWeight)
+            assertTrue(loadedCfg.isItalic)
+            assertEquals(1.55f, loadedCfg.lineSpacingMultiplier, 0.01f)
+            assertEquals(WidgetLanguageMode.ARABIC_BENGALI, loadedCfg.languageMode)
+
+            // 2. AI fallback translation on ENGLISH_ONLY dua never pretends to be scholar-approved Bengali
+            val englishOnlyDua = VerifiedSeedDuas.INITIAL_VERIFIED_DUAS.first().copy(
+                id = "ummah_999",
+                bengaliMeaning = "",
+                translationStatus = DuaTranslationStatus.ENGLISH_ONLY,
+                sourceType = DuaSourceType.UMMAH_API,
+            )
+            db.duaDao().insertOne(englishOnlyDua)
+            prefs.saveAiApiConfig("OpenAI-Compatible", "https://api.openai.com/v1", "gpt-4o-mini", "sk-key", aiEnabled = true)
+
+            val (translatedDua, notice) = recRepo.ensurePreferredLanguageTranslation(
+                dua = englishOnlyDua,
+                languageMode = WidgetLanguageMode.ARABIC_BENGALI,
+            )
+            assertNotNull(notice)
+            assertFalse("AI translation must never overwrite scholar-approved status", translatedDua.hasApprovedBengaliTranslation)
+            val (bnMeaning, isAi) = translatedDua.effectiveBengaliMeaning()
+            assertEquals("হে আল্লাহ, আমার জন্য যথেষ্ট", bnMeaning)
+            assertTrue("AI translation must carry explicit AI flag", isAi)
+
+            // 3. Feedback reactions save reliably and report latest reaction per dua
+            duaRepo.recordLike(translatedDua, ContextTimeSlot.MORNING.key)
+            assertEquals(FeedbackActionType.LIKE, duaRepo.getLatestReactionForDua(translatedDua.id))
+            duaRepo.recordDislike(translatedDua, ContextTimeSlot.MORNING.key)
+            assertEquals(FeedbackActionType.DISLIKE, duaRepo.getLatestReactionForDua(translatedDua.id))
+
+            // 4. DeviceUnlockReceiver honors disabled setting and preserves Bedtime Protection when enabled
+            prefs.saveAppBehavior(AppBehaviorConfig(refreshOnDeviceUnlock = false))
+            val skipped = DeviceUnlockReceiver.evaluateOnUnlock(
+                appContext = context,
+                prefsRepo = prefs,
+                recommendationRepo = recRepo,
+                updateWidget = false,
+            )
+            assertFalse(skipped.evaluated)
+            assertEquals("UNLOCK_REFRESH_DISABLED", skipped.skippedReason)
+
+            prefs.saveAppBehavior(
+                AppBehaviorConfig(
+                    refreshOnDeviceUnlock = true,
+                    bedtimeProtectionEnabled = true,
+                    bedtimeStartHour = 22,
+                    bedtimeEndHour = 5,
+                    bedtimeDuaId = "bukhari_6324_sleep",
+                    bedtimeHasCustomSchedule = true,
+                ),
+            )
+            val nightCal = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 23)
+                set(Calendar.MINUTE, 10)
+            }
+            val bedtimeUnlock = DeviceUnlockReceiver.evaluateOnUnlock(
+                appContext = context,
+                prefsRepo = prefs,
+                recommendationRepo = recRepo,
+                calendar = nightCal,
+                updateWidget = false,
+            )
+            assertTrue(bedtimeUnlock.evaluated)
+            assertEquals("bukhari_6324_sleep", bedtimeUnlock.duaId)
+        } finally {
+            db.close()
+        }
     }
 }

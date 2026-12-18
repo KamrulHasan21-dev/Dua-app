@@ -16,9 +16,11 @@ import com.example.data.local.db.UsageAndSyncDao
 import com.example.data.local.db.VerifiedDuaImporter
 import com.example.data.local.db.VerifiedSeedDuas
 import com.example.data.local.prefs.UserPreferencesRepository
+import com.example.data.remote.TranslationTargetLanguage
 import com.example.domain.model.ContextTimeSlot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -74,6 +76,8 @@ class DuaRepository(
     suspend fun getVerifiedDuas(): List<DuaEntity> = duaDao.getVerifiedDuas()
 
     suspend fun getVerifiedDuaById(id: String): DuaEntity? = duaDao.getVerifiedDuaById(id)
+
+    suspend fun getAnyDuaById(id: String): DuaEntity? = duaDao.getAnyDuaById(id)
 
     suspend fun getPagedCatalogDuas(
         query: String,
@@ -229,6 +233,30 @@ class DuaRepository(
         duaDao.deleteAllDuas()
         prefsRepo.clearManualPin()
     }
+
+    suspend fun saveAiTranslation(
+        duaId: String,
+        targetLanguage: TranslationTargetLanguage,
+        translatedText: String,
+        modelName: String,
+    ): DuaEntity? {
+        val current = duaDao.getAnyDuaById(duaId) ?: return null
+        val nextBn = if (targetLanguage == TranslationTargetLanguage.BENGALI) translatedText.trim() else current.aiBengaliTranslation
+        val nextEn = if (targetLanguage == TranslationTargetLanguage.ENGLISH) translatedText.trim() else current.aiEnglishTranslation
+        duaDao.updateAiTranslations(
+            duaId = duaId,
+            aiBengali = nextBn,
+            aiEnglish = nextEn,
+            modelName = modelName.trim(),
+        )
+        return duaDao.getAnyDuaById(duaId)
+    }
+
+    suspend fun getLatestReactionForDua(duaId: String): String? =
+        feedbackDao.getLatestReactionForDua(duaId)?.actionType
+
+    fun observeLatestReactionForDua(duaId: String): Flow<String?> =
+        feedbackDao.observeLatestReactionForDua(duaId).map { it?.actionType }
 
     suspend fun toggleFavorite(dua: DuaEntity): Boolean {
         val next = !dua.isFavorite

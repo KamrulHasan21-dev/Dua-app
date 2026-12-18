@@ -29,9 +29,23 @@ val NotoNaskhArabicFontFamily = FontFamily(
     Font(R.font.noto_naskh_arabic, FontWeight.Bold),
 )
 
+val WIDGET_FONT_FAMILIES: List<Pair<String, String>> = listOf(
+    "Noto Sans Bengali" to "Noto Sans Bengali (ডিফল্ট বাংলা)",
+    "Inter" to "Inter (আধুনিক ইংরেজি)",
+    "Noto Naskh Arabic" to "Noto Naskh Arabic (আরবি শৈলী)",
+    "SansSerif" to "System Sans-Serif",
+    "Serif" to "Classic Serif",
+    "Monospace" to "Monospace",
+    "Cursive" to "Handwritten / Cursive",
+)
+
 fun fontFamilyForKey(key: String): FontFamily = when (key) {
     "Inter" -> InterFontFamily
     "Noto Naskh Arabic" -> NotoNaskhArabicFontFamily
+    "SansSerif" -> FontFamily.SansSerif
+    "Serif" -> FontFamily.Serif
+    "Monospace" -> FontFamily.Monospace
+    "Cursive" -> FontFamily.Cursive
     else -> NotoSansBengaliFontFamily
 }
 

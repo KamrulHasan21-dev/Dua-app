@@ -15,12 +15,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.db.DuaEntity
+import com.example.data.remote.TranslationTargetLanguage
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAdaptiveColors
 import com.example.ui.theme.NotoNaskhArabicFontFamily
@@ -51,12 +54,16 @@ import com.example.ui.theme.NotoNaskhArabicFontFamily
 fun DuaDetailBottomSheet(
     dua: DuaEntity,
     isPinnedToWidget: Boolean,
+    isTranslating: Boolean = false,
     onDismiss: () -> Unit,
     onToggleFavorite: () -> Unit,
     onPinToWidget: () -> Unit,
+    onTranslateWithAi: ((TranslationTargetLanguage) -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val adaptiveColors = LocalAdaptiveColors.current
+    val (bnText, bnIsAi) = dua.effectiveBengaliMeaning()
+    val (enText, enIsAi) = dua.effectiveEnglishTranslation()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -172,47 +179,91 @@ fun DuaDetailBottomSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "বাংলা অর্থ (অনুমোদিত)",
+                text = when {
+                    dua.hasApprovedBengaliTranslation -> "বাংলা অর্থ (অনুমোদিত)"
+                    bnIsAi -> "বাংলা অর্থ (✦ AI অনুবাদ — যাচাইকৃত নয়)"
+                    else -> "বাংলা অর্থ"
+                },
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+                color = if (bnIsAi) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
             )
             Spacer(modifier = Modifier.height(4.dp))
-            if (dua.hasApprovedBengaliTranslation) {
+            if (bnText.isNotBlank()) {
                 Text(
-                    text = dua.bengaliMeaning,
+                    text = bnText,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                if (bnIsAi) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "AI মডেল (${dua.aiTranslationModel.ifBlank { "Configured AI" }}) দ্বারা অনুবাদকৃত — অনুমোদিত স্কলার অনুবাদ নয়।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             } else {
                 Text(
-                    text = "এই দোয়ার অনুমোদিত বাংলা অনুবাদ এখনো যুক্ত হয়নি। নিচে মূল উৎসের ইংরেজি অনুবাদ দেওয়া হলো।",
+                    text = "এই দোয়ার অনুমোদিত বাংলা অনুবাদ এখনো যুক্ত হয়নি।",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (onTranslateWithAi != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { onTranslateWithAi(TranslationTargetLanguage.BENGALI) },
+                        enabled = !isTranslating,
+                        modifier = Modifier.testTag("detail_ai_translate_bn_button"),
+                    ) {
+                        if (isTranslating) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("AI দিয়ে বাংলা অনুবাদ তৈরি করুন")
+                    }
+                }
             }
 
-            if (dua.englishTranslation.isNotBlank()) {
+            if (enText.isNotBlank()) {
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "English Translation",
+                    text = if (enIsAi) "English Translation (✦ AI-generated — unverified)" else "English Translation",
                     style = MaterialTheme.typography.labelMedium,
                     fontFamily = InterFontFamily,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (enIsAi) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = dua.englishTranslation,
+                    text = enText,
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = InterFontFamily,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-            } else if (!dua.hasApprovedBengaliTranslation) {
+            } else {
                 Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "অনুবাদ অনুপলব্ধ (Translation unavailable)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                if (onTranslateWithAi != null) {
+                    OutlinedButton(
+                        onClick = { onTranslateWithAi(TranslationTargetLanguage.ENGLISH) },
+                        enabled = !isTranslating,
+                        modifier = Modifier.testTag("detail_ai_translate_en_button"),
+                    ) {
+                        if (isTranslating) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Generate English Translation (AI)", fontFamily = InterFontFamily)
+                    }
+                } else if (!dua.hasApprovedBengaliTranslation) {
+                    Text(
+                        text = "অনুবাদ অনুপলব্ধ (Translation unavailable)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))

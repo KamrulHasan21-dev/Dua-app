@@ -45,6 +45,8 @@ class UserPreferencesRepository(
         val TEXT_SIZE_SP = floatPreferencesKey("w_text_size_sp")
         val ARABIC_TEXT_SIZE_SP = floatPreferencesKey("w_arabic_text_size_sp")
         val FONT_WEIGHT = stringPreferencesKey("w_font_weight")
+        val IS_ITALIC = booleanPreferencesKey("w_is_italic")
+        val LINE_SPACING_MULTIPLIER = floatPreferencesKey("w_line_spacing")
         val TEXT_ALIGN = stringPreferencesKey("w_text_align")
         val TEXT_COLOR_HEX = longPreferencesKey("w_text_color_hex")
         val BG_TYPE = stringPreferencesKey("w_bg_type")
@@ -54,7 +56,6 @@ class UserPreferencesRepository(
         val CUSTOM_IMAGE_PATH = stringPreferencesKey("w_custom_image_path")
         val BG_ALPHA = floatPreferencesKey("w_bg_alpha")
         val CORNER_RADIUS_DP = floatPreferencesKey("w_corner_radius_dp")
-        val SIZE_PRESET = stringPreferencesKey("w_size_preset")
         val BG_MODE = stringPreferencesKey("w_bg_mode")
         val MANUAL_CATEGORY = stringPreferencesKey("w_manual_category")
         val REFRESH_INTERVAL_MIN = intPreferencesKey("w_refresh_interval_min")
@@ -69,8 +70,9 @@ class UserPreferencesRepository(
         val FOCUS_KEYWORDS = stringPreferencesKey("ctx_focus_keywords")
         val HAS_USER_SLEEP_SCHEDULE = booleanPreferencesKey("ctx_has_user_sleep_schedule")
 
-        // App behavior (App-open randomization & Bedtime Protection)
+        // App behavior (App-open/unlock refresh & Bedtime Protection)
         val CHANGE_DUA_ON_APP_OPEN = booleanPreferencesKey("b_change_dua_on_app_open")
+        val REFRESH_ON_DEVICE_UNLOCK = booleanPreferencesKey("b_refresh_on_device_unlock")
         val BEDTIME_PROTECTION_ENABLED = booleanPreferencesKey("b_bedtime_enabled")
         val BEDTIME_START_HOUR = intPreferencesKey("b_bedtime_start_hour")
         val BEDTIME_START_MINUTE = intPreferencesKey("b_bedtime_start_min")
@@ -186,6 +188,8 @@ class UserPreferencesRepository(
             prefs[Keys.TEXT_SIZE_SP] = config.textSizeSp
             prefs[Keys.ARABIC_TEXT_SIZE_SP] = config.arabicTextSizeSp
             prefs[Keys.FONT_WEIGHT] = config.fontWeight.key
+            prefs[Keys.IS_ITALIC] = config.isItalic
+            prefs[Keys.LINE_SPACING_MULTIPLIER] = config.lineSpacingMultiplier
             prefs[Keys.TEXT_ALIGN] = config.textAlign.key
             prefs[Keys.TEXT_COLOR_HEX] = config.textColorHex
             prefs[Keys.BG_TYPE] = config.backgroundType.key
@@ -199,7 +203,6 @@ class UserPreferencesRepository(
             }
             prefs[Keys.BG_ALPHA] = config.backgroundAlpha
             prefs[Keys.CORNER_RADIUS_DP] = config.cornerRadiusDp
-            prefs[Keys.SIZE_PRESET] = config.sizePreset.key
             prefs[Keys.BG_MODE] = config.backgroundMode.key
             prefs[Keys.MANUAL_CATEGORY] = config.manualCategory
             prefs[Keys.REFRESH_INTERVAL_MIN] = config.refreshIntervalMinutes
@@ -258,6 +261,7 @@ class UserPreferencesRepository(
     suspend fun saveAppBehavior(behavior: AppBehaviorConfig) {
         context.adaptiveDuaDataStore.edit { prefs ->
             prefs[Keys.CHANGE_DUA_ON_APP_OPEN] = behavior.changeDuaOnAppOpen
+            prefs[Keys.REFRESH_ON_DEVICE_UNLOCK] = behavior.refreshOnDeviceUnlock
             prefs[Keys.BEDTIME_PROTECTION_ENABLED] = behavior.bedtimeProtectionEnabled
             prefs[Keys.BEDTIME_START_HOUR] = behavior.bedtimeStartHour.coerceIn(0, 23)
             prefs[Keys.BEDTIME_START_MINUTE] = behavior.bedtimeStartMinute.coerceIn(0, 59)
@@ -336,6 +340,8 @@ class UserPreferencesRepository(
         textSizeSp = prefs[Keys.TEXT_SIZE_SP] ?: 14f,
         arabicTextSizeSp = prefs[Keys.ARABIC_TEXT_SIZE_SP] ?: 22f,
         fontWeight = WidgetFontWeight.fromKey(prefs[Keys.FONT_WEIGHT]),
+        isItalic = prefs[Keys.IS_ITALIC] ?: false,
+        lineSpacingMultiplier = prefs[Keys.LINE_SPACING_MULTIPLIER] ?: 1.32f,
         textAlign = WidgetTextAlign.fromKey(prefs[Keys.TEXT_ALIGN]),
         textColorHex = prefs[Keys.TEXT_COLOR_HEX] ?: 0xFFFFFFFFL,
         backgroundType = WidgetBackgroundType.fromKey(prefs[Keys.BG_TYPE]),
@@ -345,7 +351,6 @@ class UserPreferencesRepository(
         customImagePath = prefs[Keys.CUSTOM_IMAGE_PATH],
         backgroundAlpha = prefs[Keys.BG_ALPHA] ?: 0.94f,
         cornerRadiusDp = prefs[Keys.CORNER_RADIUS_DP] ?: 22f,
-        sizePreset = WidgetSizePreset.fromKey(prefs[Keys.SIZE_PRESET]),
         backgroundMode = BackgroundUpdateMode.fromKey(prefs[Keys.BG_MODE]),
         manualCategory = prefs[Keys.MANUAL_CATEGORY] ?: "Morning",
         refreshIntervalMinutes = prefs[Keys.REFRESH_INTERVAL_MIN] ?: 60,
@@ -364,6 +369,7 @@ class UserPreferencesRepository(
 
     private fun mapAppBehavior(prefs: Preferences): AppBehaviorConfig = AppBehaviorConfig(
         changeDuaOnAppOpen = prefs[Keys.CHANGE_DUA_ON_APP_OPEN] ?: false,
+        refreshOnDeviceUnlock = prefs[Keys.REFRESH_ON_DEVICE_UNLOCK] ?: true,
         bedtimeProtectionEnabled = prefs[Keys.BEDTIME_PROTECTION_ENABLED] ?: true,
         bedtimeStartHour = prefs[Keys.BEDTIME_START_HOUR] ?: 22,
         bedtimeStartMinute = prefs[Keys.BEDTIME_START_MINUTE] ?: 0,

@@ -16,11 +16,11 @@ import com.example.data.local.prefs.WidgetBackgroundType
 import com.example.data.local.prefs.WidgetConfig
 import com.example.data.local.prefs.WidgetFontWeight
 import com.example.data.local.prefs.WidgetLanguageMode
-import com.example.data.local.prefs.WidgetSizePreset
 import com.example.data.local.prefs.WidgetTextAlign
 import com.example.data.repository.BackgroundRepository
 import com.example.data.repository.DuaRepository
 import com.example.data.repository.OnlineBackgroundImportResult
+import com.example.data.repository.RecommendationRepository
 import com.example.domain.model.ContextTimeSlot
 import com.example.widget.WidgetUpdater
 import com.example.worker.WidgetRefreshScheduler
@@ -47,11 +47,8 @@ data class WidgetCustomizeUiState(
     val categories: List<String> = emptyList(),
     val backgrounds: List<BackgroundItemEntity> = emptyList(),
     val activeTab: CustomizeTab = CustomizeTab.CONTENT,
-    val aiEnabled: Boolean = false,
-    val personalizationEnabled: Boolean = true,
-    val previewWidthDp: Float = 290f,
-    val previewHeightDp: Float = 165f,
     val isImportingOnlineBg: Boolean = false,
+    val isTranslating: Boolean = false,
     val statusMessage: String? = null,
     val isSaving: Boolean = false,
 )
@@ -60,6 +57,7 @@ class WidgetCustomizeViewModel(
     private val appContext: Context,
     private val duaRepository: DuaRepository,
     private val backgroundRepository: BackgroundRepository,
+    private val recommendationRepository: RecommendationRepository,
     private val prefsRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
@@ -71,17 +69,7 @@ class WidgetCustomizeViewModel(
             duaRepository.ensureSeededIfFirstLaunch()
             backgroundRepository.ensureSeededIfFirstLaunch()
             val initialConfig = prefsRepository.widgetConfig.first()
-            val aiSettings = prefsRepository.aiSettings.first()
-            val (w, h) = defaultDimensionsForPreset(initialConfig.sizePreset)
-            _uiState.update {
-                it.copy(
-                    draftConfig = initialConfig,
-                    aiEnabled = aiSettings.aiEnabled,
-                    personalizationEnabled = aiSettings.personalizationEnabled,
-                    previewWidthDp = w,
-                    previewHeightDp = h,
-                )
-            }
+            _uiState.update { it.copy(draftConfig = initialConfig) }
         }
         viewModelScope.launch {
             duaRepository.verifiedDuas.collect { duas ->
@@ -110,22 +98,35 @@ class WidgetCustomizeViewModel(
         _uiState.update { it.copy(draftConfig = transform(it.draftConfig)) }
     }
 
-    fun setPreviewDimensions(widthDp: Float, heightDp: Float) {
-        _uiState.update {
-            it.copy(
-                previewWidthDp = widthDp.coerceIn(110f, 340f),
-                previewHeightDp = heightDp.coerceIn(100f, 280f),
-            )
-        }
-    }
-
     fun setLanguageMode(mode: WidgetLanguageMode) {
         updateDraft { cfg ->
             cfg.copy(
                 languageMode = mode,
-                showEnglishTranslation = mode == WidgetLanguageMode.ARABIC_BENGALI_ENGLISH ||
-                    mode == WidgetLanguageMode.BENGALI_ENGLISH,
+                showArabic = mode.includesArabic(),
+                showBengaliMeaning = mode.includesBengali(),
+                showEnglishTranslation = mode.includesEnglish(),
             )
+        }
+        val currentDua = _uiState.value.previewDua ?: return
+        val needsBn = mode.includesBengali() && currentDua.effectiveBengaliMeaning().first.isBlank()
+        val needsEn = mode.includesEnglish() && currentDua.effectiveEnglishTranslation().first.isBlank()
+        if (needsBn || needsEn) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isTranslating = true) }
+                val (updatedDua, notice) = recommendationRepository.ensurePreferredLanguageTranslation(currentDua, mode)
+                _uiState.update {
+                    it.copy(
+                        previewDua = updatedDua,
+                        isTranslating = false,
+                        statusMessage = notice ?: if (updatedDua.id == currentDua.id &&
+                            ((needsBn && updatedDua.effectiveBengaliMeaning().first.isBlank()) ||
+                                (needsEn && updatedDua.effectiveEnglishTranslation().first.isBlank()))
+                        ) {
+                            "নির্বাচিত ভাষায় অনুবাদ অনুপলব্ধ — সেটিংসে AI সক্রিয় করলে স্বয়ংক্রিয়ভাবে অনুবাদ তৈরি হবে"
+                        } else null,
+                    )
+                }
+            }
         }
     }
 
@@ -133,6 +134,9 @@ class WidgetCustomizeViewModel(
     fun setTextSize(sizeSp: Float) = updateDraft { it.copy(textSizeSp = sizeSp.coerceIn(11f, 22f)) }
     fun setArabicTextSize(sizeSp: Float) = updateDraft { it.copy(arabicTextSizeSp = sizeSp.coerceIn(16f, 34f)) }
     fun setFontWeight(weight: WidgetFontWeight) = updateDraft { it.copy(fontWeight = weight) }
+    fun setIsItalic(isItalic: Boolean) = updateDraft { it.copy(isItalic = isItalic) }
+    fun setLineSpacingMultiplier(multiplier: Float) =
+        updateDraft { it.copy(lineSpacingMultiplier = multiplier.coerceIn(1.05f, 1.8f)) }
     fun setTextAlign(align: WidgetTextAlign) = updateDraft { it.copy(textAlign = align) }
     fun setTextColor(hex: Long) = updateDraft { it.copy(textColorHex = hex) }
     fun setBackgroundType(type: WidgetBackgroundType) = updateDraft { it.copy(backgroundType = type) }
@@ -144,16 +148,6 @@ class WidgetCustomizeViewModel(
     }
     fun setBackgroundAlpha(alpha: Float) = updateDraft { it.copy(backgroundAlpha = alpha.coerceIn(0.35f, 1f)) }
     fun setCornerRadius(dp: Float) = updateDraft { it.copy(cornerRadiusDp = dp.coerceIn(8f, 32f)) }
-    fun setSizePreset(preset: WidgetSizePreset) {
-        val (w, h) = defaultDimensionsForPreset(preset)
-        _uiState.update {
-            it.copy(
-                draftConfig = it.draftConfig.copy(sizePreset = preset),
-                previewWidthDp = w,
-                previewHeightDp = h,
-            )
-        }
-    }
 
     fun setBackgroundMode(mode: BackgroundUpdateMode) = updateDraft { it.copy(backgroundMode = mode) }
     fun setDynamicBackgroundMode(mode: BackgroundUpdateMode) = updateDraft { it.copy(dynamicBackgroundMode = mode) }
@@ -242,20 +236,6 @@ class WidgetCustomizeViewModel(
         }
     }
 
-    fun toggleAiEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            prefsRepository.setAiEnabled(enabled)
-            _uiState.update { it.copy(aiEnabled = enabled) }
-        }
-    }
-
-    fun togglePersonalization(enabled: Boolean) {
-        viewModelScope.launch {
-            prefsRepository.setPersonalizationEnabled(enabled)
-            _uiState.update { it.copy(personalizationEnabled = enabled) }
-        }
-    }
-
     fun importCustomBackgroundImage(uri: Uri) {
         viewModelScope.launch {
             val savedPath = withContext(Dispatchers.IO) {
@@ -282,6 +262,10 @@ class WidgetCustomizeViewModel(
             _uiState.update { it.copy(isSaving = true) }
             val cfg = _uiState.value.draftConfig
             prefsRepository.saveWidgetConfig(cfg)
+            val preview = _uiState.value.previewDua
+            if (preview != null) {
+                recommendationRepository.ensurePreferredLanguageTranslation(preview, cfg.languageMode)
+            }
             WidgetRefreshScheduler.updatePeriodicInterval(appContext, cfg.refreshIntervalMinutes)
             WidgetUpdater.updateAllWidgets(appContext)
             _uiState.update {
@@ -324,12 +308,6 @@ class WidgetCustomizeViewModel(
         }
     }
 
-    private fun defaultDimensionsForPreset(preset: WidgetSizePreset): Pair<Float, Float> = when (preset) {
-        WidgetSizePreset.SMALL -> 165f to 115f
-        WidgetSizePreset.MEDIUM -> 290f to 165f
-        WidgetSizePreset.LARGE -> 320f to 236f
-    }
-
     companion object {
         fun factory(app: AdaptiveDuaApplication): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
@@ -339,6 +317,7 @@ class WidgetCustomizeViewModel(
                         appContext = app.applicationContext,
                         duaRepository = app.duaRepository,
                         backgroundRepository = app.backgroundRepository,
+                        recommendationRepository = app.recommendationRepository,
                         prefsRepository = app.prefsRepository,
                     ) as T
                 }

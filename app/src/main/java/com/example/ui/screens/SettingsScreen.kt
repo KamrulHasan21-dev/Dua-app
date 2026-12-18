@@ -64,7 +64,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.data.backup.RestoreConflictStrategy
-import com.example.data.local.prefs.BackgroundUpdateMode
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAdaptiveColors
@@ -82,8 +81,8 @@ fun SettingsScreen(
     onDeleteApi: () -> Unit,
     onToggleAiEnabled: (Boolean) -> Unit,
     onTogglePersonalization: (Boolean) -> Unit,
-    onSetBackgroundMode: (BackgroundUpdateMode) -> Unit,
     onToggleChangeDuaOnAppOpen: (Boolean) -> Unit,
+    onToggleRefreshOnUnlock: (Boolean) -> Unit,
     onToggleBedtimeProtection: (Boolean) -> Unit,
     onToggleBedtimeOverride: (Boolean) -> Unit,
     onUpdateBedtimeWindow: (Int, Int) -> Unit,
@@ -94,7 +93,6 @@ fun SettingsScreen(
     onSavePersonalContext: () -> Unit,
     onClearPersonalContext: () -> Unit,
     onResetLearnedPreferences: () -> Unit,
-    onClearAllLibraryData: () -> Unit,
     onExportBackupToUri: (android.net.Uri, String, Boolean) -> Unit,
     onInspectBackupFromUri: (android.net.Uri, String) -> Unit,
     onConfirmRestoreBackup: (RestoreConflictStrategy) -> Unit,
@@ -325,13 +323,13 @@ fun SettingsScreen(
                     }
                 }
 
-                // 2. Adaptive AI Controls
+                // 2. Adaptive AI & Personalization Controls (unified, zero duplicate mode chips)
                 SettingsSectionCard(
                     icon = Icons.Outlined.AutoAwesome,
-                    title = "অ্যাডাপ্টিভ এআই নিয়ন্ত্রণ",
+                    title = "অ্যাডাপ্টিভ এআই ও ব্যক্তিগতকরণ",
                 ) {
                     SettingsSwitchRow(
-                        label = "AI সুপারিশ সক্রিয় করুন",
+                        label = "AI সুপারিশ ও অনুবাদ সহায়তা সক্রিয় করুন",
                         checked = state.aiEnabled,
                         onCheckedChange = onToggleAiEnabled,
                     )
@@ -341,52 +339,7 @@ fun SettingsScreen(
                         checked = state.personalizationEnabled,
                         onCheckedChange = onTogglePersonalization,
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("সুপারিশ মোড", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        BackgroundUpdateMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = state.backgroundMode == mode,
-                                onClick = { onSetBackgroundMode(mode) },
-                                label = { Text(mode.labelBn) },
-                            )
-                        }
-                    }
-                }
-
-                // 3. App-Open Randomization & Bedtime Protection
-                AppBehaviorAndBedtimeSection(
-                    behavior = state.appBehavior,
-                    isBedtimeActiveNow = state.isCurrentlyInBedtimeProtection,
-                    hasLearnedOrConfiguredSchedule = state.hasLearnedOrConfiguredBedtimeSchedule,
-                    recommendedHours = state.recommendedBedtimeHours,
-                    availableSleepingDuas = state.availableSleepingDuas,
-                    onToggleChangeOnAppOpen = onToggleChangeDuaOnAppOpen,
-                    onToggleBedtimeProtection = onToggleBedtimeProtection,
-                    onToggleBedtimeOverride = onToggleBedtimeOverride,
-                    onUpdateBedtimeWindow = onUpdateBedtimeWindow,
-                    onApplyRecommendedHours = onApplyRecommendedBedtimeHours,
-                    onClearCustomSchedule = onClearCustomBedtimeSchedule,
-                    onSelectBedtimeDua = onSelectBedtimeDua,
-                )
-
-                // 4. Backup & Restore
-                BackupAndRestoreSection(
-                    isBusy = state.isBackupBusy,
-                    hasStoredApiKey = state.hasStoredApiKey,
-                    onOpenExportDialog = { showExportDialog = true },
-                    onOpenRestoreDialog = { showRestoreDialog = true },
-                )
-
-                // 5. Personal Context
-                SettingsSectionCard(
-                    icon = Icons.Outlined.PersonOutline,
-                    title = "ব্যক্তিগত প্রসঙ্গ ও রুটিন",
-                ) {
+                    Spacer(modifier = Modifier.height(10.dp))
                     OutlinedTextField(
                         value = state.routineNote,
                         onValueChange = {
@@ -424,7 +377,24 @@ fun SettingsScreen(
                     }
                 }
 
-                // 6. Theme Settings
+                // 3. Auto-Refresh (App Open & Phone Unlock) + Bedtime Protection
+                AppBehaviorAndBedtimeSection(
+                    behavior = state.appBehavior,
+                    isBedtimeActiveNow = state.isCurrentlyInBedtimeProtection,
+                    hasLearnedOrConfiguredSchedule = state.hasLearnedOrConfiguredBedtimeSchedule,
+                    recommendedHours = state.recommendedBedtimeHours,
+                    availableSleepingDuas = state.availableSleepingDuas,
+                    onToggleChangeOnAppOpen = onToggleChangeDuaOnAppOpen,
+                    onToggleRefreshOnUnlock = onToggleRefreshOnUnlock,
+                    onToggleBedtimeProtection = onToggleBedtimeProtection,
+                    onToggleBedtimeOverride = onToggleBedtimeOverride,
+                    onUpdateBedtimeWindow = onUpdateBedtimeWindow,
+                    onApplyRecommendedHours = onApplyRecommendedBedtimeHours,
+                    onClearCustomSchedule = onClearCustomBedtimeSchedule,
+                    onSelectBedtimeDua = onSelectBedtimeDua,
+                )
+
+                // 4. Theme Settings
                 SettingsSectionCard(
                     icon = Icons.Outlined.Palette,
                     title = "থিম সেটিংস",
@@ -444,10 +414,18 @@ fun SettingsScreen(
                     }
                 }
 
-                // 7. Learning & Data Management
+                // 5. Encrypted Backup & Restore
+                BackupAndRestoreSection(
+                    isBusy = state.isBackupBusy,
+                    hasStoredApiKey = state.hasStoredApiKey,
+                    onOpenExportDialog = { showExportDialog = true },
+                    onOpenRestoreDialog = { showRestoreDialog = true },
+                )
+
+                // 6. Learned Preferences Summary & Reset
                 SettingsSectionCard(
                     icon = Icons.Outlined.Psychology,
-                    title = "লার্নিং ও ডেটা ব্যবস্থাপনা",
+                    title = "শেখা পছন্দ ও লার্নিং রিসেট",
                 ) {
                     if (state.learnedProfiles.isEmpty()) {
                         Text(
@@ -474,19 +452,11 @@ fun SettingsScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(
-                            onClick = onResetLearnedPreferences,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_reset_learning_button"),
-                        ) {
-                            Text("লার্নিং রিসেট")
-                        }
-                        TextButton(
-                            onClick = onClearAllLibraryData,
-                            modifier = Modifier.height(48.dp),
-                        ) {
-                            Text("লাইব্রেরি খালি করুন", color = MaterialTheme.colorScheme.error)
-                        }
+                    OutlinedButton(
+                        onClick = onResetLearnedPreferences,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_reset_learning_button"),
+                    ) {
+                        Text("লার্নিং প্রোফাইল ও ইতিহাস রিসেট করুন")
                     }
                 }
 

@@ -33,3 +33,8 @@ data class AiSelectionPayload(
     @Json(name = "selectedDuaId") val selectedDuaId: String? = null,
     @Json(name = "reason") val reason: String? = null,
 )
+
+@JsonClass(generateAdapter = true)
+data class AiTranslationPayload(
+    @Json(name = "translation") val translation: String? = null,
+)

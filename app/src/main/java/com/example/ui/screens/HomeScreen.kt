@@ -33,6 +33,8 @@ import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,6 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.db.DuaEntity
+import com.example.data.local.db.FeedbackActionType
+import com.example.data.remote.TranslationTargetLanguage
 import com.example.ui.components.DuaDetailBottomSheet
 import com.example.ui.components.HomeRecommendedDuaCard
 import com.example.ui.theme.InterFontFamily
@@ -87,6 +91,7 @@ fun HomeScreen(
     onDislike: () -> Unit,
     onToggleFavorite: () -> Unit,
     onRefresh: () -> Unit,
+    onTranslateWithAi: (TranslationTargetLanguage) -> Unit = {},
     onAddWidgetClick: () -> Unit,
     onDismissPinDialog: () -> Unit,
     onClearBanner: () -> Unit,
@@ -140,7 +145,6 @@ fun HomeScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    // Soft fade into screen background color at bottom (matches reference image)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -155,7 +159,6 @@ fun HomeScreen(
                             ),
                     )
 
-                    // Top App Bar overlay
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -243,7 +246,7 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // 3 Pagination Dots (matching reference image)
+                // 3 Pagination Dots
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -268,6 +271,8 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Minimalist Like / Dislike / Favorite / Refresh Control Row
+                val isLiked = state.latestReaction == FeedbackActionType.LIKE
+                val isDisliked = state.latestReaction == FeedbackActionType.DISLIKE
                 Surface(
                     modifier = Modifier.padding(horizontal = 22.dp),
                     shape = RoundedCornerShape(24.dp),
@@ -285,9 +290,9 @@ fun HomeScreen(
                             modifier = Modifier.testTag("home_like_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.ThumbUp,
+                                imageVector = if (isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
                                 contentDescription = "পছন্দ",
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -297,9 +302,9 @@ fun HomeScreen(
                             modifier = Modifier.testTag("home_dislike_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.ThumbDown,
+                                imageVector = if (isDisliked) Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown,
                                 contentDescription = "অপছন্দ",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (isDisliked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -377,7 +382,7 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Bottom 3 Quick-Action Square Cards (matching reference image)
+                // Bottom 3 Quick-Action Square Cards
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -417,12 +422,14 @@ fun HomeScreen(
         DuaDetailBottomSheet(
             dua = currentLive,
             isPinnedToWidget = false,
+            isTranslating = state.isTranslating,
             onDismiss = { detailDua = null },
             onToggleFavorite = onToggleFavorite,
             onPinToWidget = {
                 detailDua = null
                 onNavigateCustomize()
             },
+            onTranslateWithAi = onTranslateWithAi,
         )
     }
 

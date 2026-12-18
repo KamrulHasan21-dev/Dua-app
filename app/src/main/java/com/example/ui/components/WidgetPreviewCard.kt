@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,7 +57,6 @@ import com.example.data.local.db.DuaEntity
 import com.example.data.local.prefs.WidgetBackgroundType
 import com.example.data.local.prefs.WidgetConfig
 import com.example.data.local.prefs.WidgetFontWeight
-import com.example.data.local.prefs.WidgetSizePreset
 import com.example.data.local.prefs.WidgetTextAlign
 import com.example.ui.theme.NotoNaskhArabicFontFamily
 import com.example.ui.theme.WidgetBlue
@@ -80,6 +80,13 @@ fun HomeRecommendedDuaCard(
 ) {
     val shape = RoundedCornerShape(config.cornerRadiusDp.dp)
     val textColor = Color(config.textColorHex.toInt())
+    val selectedFont = fontFamilyForKey(config.fontFamily)
+    val bodyStyle = if (config.isItalic) FontStyle.Italic else FontStyle.Normal
+    val bodyWeight = when (config.fontWeight) {
+        WidgetFontWeight.NORMAL -> FontWeight.Normal
+        WidgetFontWeight.MEDIUM -> FontWeight.Medium
+        WidgetFontWeight.BOLD -> FontWeight.Bold
+    }
 
     Surface(
         modifier = modifier
@@ -120,7 +127,7 @@ fun HomeRecommendedDuaCard(
                             color = textColor.copy(alpha = 0.9f),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
-                            fontFamily = fontFamilyForKey(config.fontFamily),
+                            fontFamily = selectedFont,
                         )
                     }
 
@@ -164,8 +171,8 @@ fun HomeRecommendedDuaCard(
                                     text = dua.arabicText,
                                     color = textColor,
                                     fontFamily = NotoNaskhArabicFontFamily,
-                                    fontSize = 24.sp,
-                                    lineHeight = 38.sp,
+                                    fontSize = config.arabicTextSizeSp.coerceIn(18f, 28f).sp,
+                                    lineHeight = (config.arabicTextSizeSp.coerceIn(18f, 28f) * config.lineSpacingMultiplier * 1.12f).sp,
                                     fontWeight = FontWeight.SemiBold,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth(),
@@ -175,9 +182,10 @@ fun HomeRecommendedDuaCard(
                             Text(
                                 text = dua.titleBn,
                                 color = textColor.copy(alpha = 0.88f),
-                                fontFamily = fontFamilyForKey(config.fontFamily),
+                                fontFamily = selectedFont,
+                                fontStyle = bodyStyle,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = bodyWeight,
                                 textAlign = TextAlign.Center,
                             )
                         }
@@ -187,24 +195,36 @@ fun HomeRecommendedDuaCard(
                                 Text(
                                     text = displayPron,
                                     color = textColor.copy(alpha = 0.85f),
-                                    fontFamily = fontFamilyForKey(config.fontFamily),
+                                    fontFamily = selectedFont,
+                                    fontStyle = bodyStyle,
                                     fontSize = 13.sp,
-                                    lineHeight = 20.sp,
+                                    lineHeight = (13f * config.lineSpacingMultiplier).sp,
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                             }
-                            val displayMeaning = dua.primaryDisplayMeaning(preferEnglishIfNoBengali = true)
+                            val (bnText, bnIsAi) = dua.effectiveBengaliMeaning()
+                            val (enText, enIsAi) = dua.effectiveEnglishTranslation()
+                            val (displayMeaning, isAi) = if (bnText.isNotBlank()) bnText to bnIsAi else enText to enIsAi
                             Text(
                                 text = displayMeaning.ifBlank { "অনুবাদ উপলব্ধ নেই" },
                                 color = textColor,
-                                fontFamily = fontFamilyForKey(if (dua.hasApprovedBengaliTranslation) config.fontFamily else "Inter"),
-                                fontSize = 15.sp,
-                                lineHeight = 23.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontFamily = if (bnText.isNotBlank()) selectedFont else fontFamilyForKey("Inter"),
+                                fontStyle = bodyStyle,
+                                fontSize = config.textSizeSp.coerceIn(12f, 18f).sp,
+                                lineHeight = (config.textSizeSp.coerceIn(12f, 18f) * config.lineSpacingMultiplier).sp,
+                                fontWeight = bodyWeight,
                                 textAlign = TextAlign.Center,
                             )
-                            if (!dua.hasApprovedBengaliTranslation && dua.englishTranslation.isNotBlank()) {
+                            if (isAi) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "✦ AI অনুবাদ (যাচাইকৃত নয়)",
+                                    color = textColor.copy(alpha = 0.78f),
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center,
+                                )
+                            } else if (!dua.hasApprovedBengaliTranslation && enText.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "বাংলা অনুবাদ অনুপলব্ধ (ইংরেজি অনুবাদ)",
@@ -215,15 +235,27 @@ fun HomeRecommendedDuaCard(
                             }
                         }
                         else -> {
-                            if (dua.englishTranslation.isNotBlank()) {
+                            val (enText, enIsAi) = dua.effectiveEnglishTranslation()
+                            if (enText.isNotBlank()) {
                                 Text(
-                                    text = dua.englishTranslation,
+                                    text = enText,
                                     color = textColor,
                                     fontFamily = fontFamilyForKey("Inter"),
+                                    fontStyle = bodyStyle,
                                     fontSize = 14.sp,
-                                    lineHeight = 21.sp,
+                                    lineHeight = (14f * config.lineSpacingMultiplier).sp,
                                     textAlign = TextAlign.Center,
                                 )
+                                if (enIsAi) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "✦ AI-generated translation",
+                                        color = textColor.copy(alpha = 0.78f),
+                                        fontFamily = fontFamilyForKey("Inter"),
+                                        fontSize = 11.sp,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(8.dp))
                             }
                             Text(
@@ -246,16 +278,8 @@ fun HomeRecommendedDuaCard(
 fun LiveWidgetPreviewCard(
     dua: DuaEntity?,
     config: WidgetConfig,
-    simulatedSize: DpSize? = null,
     modifier: Modifier = Modifier,
 ) {
-    val effectiveSize = simulatedSize ?: when (config.sizePreset) {
-        WidgetSizePreset.SMALL -> DpSize(165.dp, 115.dp)
-        WidgetSizePreset.MEDIUM -> DpSize(290.dp, 165.dp)
-        WidgetSizePreset.LARGE -> DpSize(320.dp, 236.dp)
-    }
-    val spec = WidgetLayoutSpec.fromSize(effectiveSize, config)
-
     val shape = RoundedCornerShape(config.cornerRadiusDp.dp)
     val textColor = Color(config.textColorHex.toInt())
     val selectedFont = fontFamilyForKey(config.fontFamily)
@@ -265,6 +289,7 @@ fun LiveWidgetPreviewCard(
         WidgetFontWeight.MEDIUM -> FontWeight.Medium
         WidgetFontWeight.BOLD -> FontWeight.Bold
     }
+    val fontStyle = if (config.isItalic) FontStyle.Italic else FontStyle.Normal
     val align = when (config.textAlign) {
         WidgetTextAlign.START -> TextAlign.Start
         WidgetTextAlign.CENTER -> TextAlign.Center
@@ -276,15 +301,17 @@ fun LiveWidgetPreviewCard(
         WidgetTextAlign.END -> Alignment.End
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
+        val previewWidth = maxWidth.coerceIn(220.dp, 360.dp)
+        val spec = WidgetLayoutSpec.fromSize(DpSize(previewWidth, 210.dp), config, dua)
+
         Surface(
             modifier = Modifier
-                .widthIn(min = 120.dp, max = effectiveSize.width)
                 .fillMaxWidth()
-                .heightIn(min = effectiveSize.height)
+                .heightIn(min = 185.dp)
                 .testTag("live_widget_preview_card"),
             shape = shape,
             shadowElevation = 6.dp,
@@ -313,6 +340,7 @@ fun LiveWidgetPreviewCard(
                                 text = dua.titleBn,
                                 color = textColor.copy(alpha = 0.85f),
                                 fontFamily = selectedFont,
+                                fontStyle = fontStyle,
                                 fontSize = spec.titleFontSizeSp.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -341,7 +369,7 @@ fun LiveWidgetPreviewCard(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(spec.sectionSpacingDp.dp))
 
                     if (dua != null) {
                         if (config.effectiveShowArabic()) {
@@ -351,6 +379,7 @@ fun LiveWidgetPreviewCard(
                                     color = textColor,
                                     fontFamily = NotoNaskhArabicFontFamily,
                                     fontSize = spec.arabicFontSizeSp.sp,
+                                    lineHeight = (spec.arabicFontSizeSp * config.lineSpacingMultiplier * 1.1f).sp,
                                     fontWeight = FontWeight.SemiBold,
                                     textAlign = align,
                                     maxLines = spec.arabicMaxLines,
@@ -362,54 +391,77 @@ fun LiveWidgetPreviewCard(
 
                         val displayPron = dua.primaryDisplayPronunciation()
                         if (spec.showPronunciation && displayPron.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(5.dp))
+                            Spacer(modifier = Modifier.height(spec.sectionSpacingDp.dp))
                             Text(
                                 text = displayPron,
                                 color = textColor.copy(alpha = 0.82f),
                                 fontFamily = selectedFont,
-                                fontSize = (spec.bodyFontSizeSp - 1f).coerceAtLeast(10.5f).sp,
+                                fontStyle = fontStyle,
+                                fontSize = (spec.bodyFontSizeSp - 1f).coerceAtLeast(9.5f).sp,
+                                lineHeight = ((spec.bodyFontSizeSp - 1f).coerceAtLeast(9.5f) * config.lineSpacingMultiplier).sp,
                                 textAlign = align,
-                                maxLines = 2,
+                                maxLines = spec.pronunciationMaxLines,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
 
-                        val primaryMeaning = dua.primaryDisplayMeaning(preferEnglishIfNoBengali = true)
-                        if (config.effectiveShowBengali() && config.showBengaliMeaning && primaryMeaning.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
+                        val (bnText, bnIsAi) = dua.effectiveBengaliMeaning()
+                        val (enText, enIsAi) = dua.effectiveEnglishTranslation()
+                        var shownAiNotice = false
+
+                        if (config.effectiveShowBengali() && config.showBengaliMeaning) {
+                            val meaningText = if (bnText.isNotBlank()) bnText else ""
+                            if (meaningText.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(spec.sectionSpacingDp.dp))
+                                Text(
+                                    text = meaningText,
+                                    color = textColor.copy(alpha = 0.92f),
+                                    fontFamily = selectedFont,
+                                    fontStyle = fontStyle,
+                                    fontSize = spec.bodyFontSizeSp.sp,
+                                    lineHeight = (spec.bodyFontSizeSp * config.lineSpacingMultiplier).sp,
+                                    fontWeight = weight,
+                                    textAlign = align,
+                                    maxLines = spec.bengaliMaxLines,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                if (bnIsAi) shownAiNotice = true
+                            }
+                        }
+
+                        if (spec.showEnglish && enText.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(spec.sectionSpacingDp.dp))
                             Text(
-                                text = primaryMeaning,
-                                color = textColor.copy(alpha = 0.92f),
-                                fontFamily = if (dua.hasApprovedBengaliTranslation) selectedFont else fontFamilyForKey("Inter"),
-                                fontSize = spec.bodyFontSizeSp.sp,
+                                text = enText,
+                                color = textColor.copy(alpha = 0.84f),
+                                fontFamily = if (config.fontFamily in listOf("Serif", "Monospace", "Cursive")) selectedFont else fontFamilyForKey("Inter"),
+                                fontStyle = fontStyle,
+                                fontSize = (spec.bodyFontSizeSp - 0.5f).coerceAtLeast(9.5f).sp,
+                                lineHeight = ((spec.bodyFontSizeSp - 0.5f).coerceAtLeast(9.5f) * config.lineSpacingMultiplier).sp,
                                 fontWeight = weight,
                                 textAlign = align,
-                                maxLines = spec.bengaliMaxLines,
+                                maxLines = spec.englishMaxLines,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            if (enIsAi) shownAiNotice = true
                         }
 
-                        if (spec.showEnglish &&
-                            dua.englishTranslation.isNotBlank() &&
-                            primaryMeaning != dua.englishTranslation
-                        ) {
-                            Spacer(modifier = Modifier.height(5.dp))
+                        if (shownAiNotice) {
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = dua.englishTranslation,
-                                color = textColor.copy(alpha = 0.82f),
-                                fontFamily = fontFamilyForKey("Inter"),
-                                fontSize = (spec.bodyFontSizeSp - 1f).coerceAtLeast(10.5f).sp,
+                                text = "✦ AI অনুবাদ",
+                                color = textColor.copy(alpha = 0.78f),
+                                fontSize = 10.sp,
                                 textAlign = align,
-                                maxLines = if (spec.tier == ResponsiveWidgetTier.EXPANDED) 3 else 2,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
 
                         if (spec.showSourceReference) {
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = dua.sourceReference,
                                 color = textColor.copy(alpha = 0.72f),
@@ -424,23 +476,25 @@ fun LiveWidgetPreviewCard(
                     }
 
                     if (spec.showBottomActions) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(24.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (spec.showLikeDislikeControls) {
-                                Icon(Icons.Outlined.ThumbUp, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
-                                Icon(Icons.Outlined.ThumbDown, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.ThumbUp, contentDescription = null, tint = textColor.copy(alpha = 0.82f), modifier = Modifier.size(14.dp))
+                                Icon(Icons.Outlined.ThumbDown, contentDescription = null, tint = textColor.copy(alpha = 0.82f), modifier = Modifier.size(14.dp))
                             }
                             Icon(
                                 if (dua?.isFavorite == true) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
                                 contentDescription = null,
-                                tint = textColor.copy(alpha = 0.8f),
-                                modifier = Modifier.size(16.dp),
+                                tint = textColor.copy(alpha = 0.82f),
+                                modifier = Modifier.size(14.dp),
                             )
-                            Icon(Icons.Outlined.MoreHoriz, contentDescription = null, tint = textColor.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.MoreHoriz, contentDescription = null, tint = textColor.copy(alpha = 0.82f), modifier = Modifier.size(14.dp))
                         }
                     }
                 }

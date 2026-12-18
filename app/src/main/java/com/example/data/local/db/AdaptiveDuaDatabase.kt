@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DuaSyncSourceEntity::class,
         DuaCategoryEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AdaptiveDuaDatabase : RoomDatabase() {
@@ -110,6 +110,14 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE duas ADD COLUMN aiBengaliTranslation TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE duas ADD COLUMN aiEnglishTranslation TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE duas ADD COLUMN aiTranslationModel TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AdaptiveDuaDatabase? = null
 
@@ -120,7 +128,7 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
                     AdaptiveDuaDatabase::class.java,
                     "adaptive_dua.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

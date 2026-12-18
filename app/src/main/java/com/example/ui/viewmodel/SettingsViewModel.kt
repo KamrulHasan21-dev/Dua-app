@@ -15,7 +15,6 @@ import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.PreferenceProfileEntity
 import com.example.data.local.prefs.AiApiSettings
 import com.example.data.local.prefs.AppBehaviorConfig
-import com.example.data.local.prefs.BackgroundUpdateMode
 import com.example.data.local.prefs.PersonalContextConfig
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.remote.AiConnectionTestResult
@@ -50,7 +49,6 @@ data class SettingsUiState(
     val focusKeywords: String = "",
     val preferredSleepHour: Int = 22,
     val preferredWakeHour: Int = 5,
-    val backgroundMode: BackgroundUpdateMode = BackgroundUpdateMode.AI_RECOMMENDED,
     val appBehavior: AppBehaviorConfig = AppBehaviorConfig(),
     val isCurrentlyInBedtimeProtection: Boolean = false,
     val hasLearnedOrConfiguredBedtimeSchedule: Boolean = false,
@@ -83,10 +81,9 @@ class SettingsViewModel(
                 prefsRepository.themeMode,
                 prefsRepository.aiSettings,
                 prefsRepository.personalContext,
-                prefsRepository.widgetConfig,
                 prefsRepository.appBehaviorConfig,
-            ) { theme, ai, ctx, widgetCfg, behavior ->
-                PrefsTuple(theme, ai, ctx, widgetCfg.backgroundMode, behavior)
+            ) { theme, ai, ctx, behavior ->
+                PrefsTuple(theme, ai, ctx, behavior)
             }.combine(duaRepository.preferenceProfiles) { prefsTuple, profiles ->
                 prefsTuple to profiles
             }.combine(duaRepository.verifiedDuas) { (prefsTuple, profiles), verifiedDuas ->
@@ -105,7 +102,6 @@ class SettingsViewModel(
                     themeMode = prefsTuple.themeMode,
                     ai = prefsTuple.ai,
                     ctx = prefsTuple.ctx,
-                    bgMode = prefsTuple.bgMode,
                     behavior = prefsTuple.behavior,
                     profiles = profiles,
                     isBedtimeActive = bedtimeStatus.isProtectionActive,
@@ -129,7 +125,6 @@ class SettingsViewModel(
                         focusKeywords = if (state.focusKeywords.isEmpty() && snap.ctx.focusKeywords.isNotEmpty()) snap.ctx.focusKeywords else state.focusKeywords,
                         preferredSleepHour = snap.ctx.preferredSleepHour,
                         preferredWakeHour = snap.ctx.preferredWakeHour,
-                        backgroundMode = snap.bgMode,
                         appBehavior = snap.behavior,
                         isCurrentlyInBedtimeProtection = snap.isBedtimeActive,
                         hasLearnedOrConfiguredBedtimeSchedule = snap.hasBedtimeSchedule,
@@ -259,7 +254,7 @@ class SettingsViewModel(
         }
     }
 
-    // App-Open Randomization & Bedtime Protection Controls
+    // App-Open / Unlock Refresh & Bedtime Protection Controls
     fun toggleChangeDuaOnAppOpen(enabled: Boolean) {
         viewModelScope.launch {
             val next = _uiState.value.appBehavior.copy(changeDuaOnAppOpen = enabled)
@@ -268,6 +263,19 @@ class SettingsViewModel(
                 it.copy(
                     appBehavior = next,
                     statusMessage = if (enabled) "অ্যাপ খুললে নতুন দোয়া সক্রিয় হয়েছে" else "অ্যাপ খুললে পরিবর্তন বন্ধ করা হয়েছে",
+                )
+            }
+        }
+    }
+
+    fun toggleRefreshOnDeviceUnlock(enabled: Boolean) {
+        viewModelScope.launch {
+            val next = _uiState.value.appBehavior.copy(refreshOnDeviceUnlock = enabled)
+            prefsRepository.saveAppBehavior(next)
+            _uiState.update {
+                it.copy(
+                    appBehavior = next,
+                    statusMessage = if (enabled) "ফোন আনলক করলে উইজেট যাচাই ও আপডেট হবে" else "আনলক রিফ্রেশ বন্ধ করা হয়েছে",
                 )
             }
         }
@@ -399,15 +407,6 @@ class SettingsViewModel(
         }
     }
 
-    fun setBackgroundMode(mode: BackgroundUpdateMode) {
-        viewModelScope.launch {
-            val current = prefsRepository.getWidgetConfigSnapshot()
-            prefsRepository.saveWidgetConfig(current.copy(backgroundMode = mode))
-            WidgetUpdater.updateAllWidgets(appContext)
-            _uiState.update { it.copy(backgroundMode = mode) }
-        }
-    }
-
     fun resetLearnedPreferences() {
         viewModelScope.launch {
             duaRepository.resetLearningData()
@@ -515,7 +514,6 @@ class SettingsViewModel(
         val themeMode: AppThemeMode,
         val ai: AiApiSettings,
         val ctx: PersonalContextConfig,
-        val bgMode: BackgroundUpdateMode,
         val behavior: AppBehaviorConfig,
     )
 
@@ -523,7 +521,6 @@ class SettingsViewModel(
         val themeMode: AppThemeMode,
         val ai: AiApiSettings,
         val ctx: PersonalContextConfig,
-        val bgMode: BackgroundUpdateMode,
         val behavior: AppBehaviorConfig,
         val profiles: List<PreferenceProfileEntity>,
         val isBedtimeActive: Boolean,

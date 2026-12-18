@@ -5,9 +5,27 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class WidgetLanguageMode(val key: String, val labelBn: String) {
     ARABIC_BENGALI("ar_bn", "আরবি + বাংলা"),
+    ARABIC_ENGLISH("ar_en", "আরবি + ইংরেজি"),
     ARABIC_BENGALI_ENGLISH("ar_bn_en", "আরবি + বাংলা + ইংরেজি"),
-    ARABIC_ONLY("ar", "শুধু আরবি"),
-    BENGALI_ENGLISH("bn_en", "বাংলা + ইংরেজি");
+    BENGALI_ONLY("bn", "শুধু বাংলা"),
+    ENGLISH_ONLY("en", "শুধু ইংরেজি"),
+    BENGALI_ENGLISH("bn_en", "বাংলা + ইংরেজি"),
+    ARABIC_ONLY("ar", "শুধু আরবি");
+
+    fun includesArabic(): Boolean = when (this) {
+        ARABIC_BENGALI, ARABIC_ENGLISH, ARABIC_BENGALI_ENGLISH, ARABIC_ONLY -> true
+        BENGALI_ONLY, ENGLISH_ONLY, BENGALI_ENGLISH -> false
+    }
+
+    fun includesBengali(): Boolean = when (this) {
+        ARABIC_BENGALI, ARABIC_BENGALI_ENGLISH, BENGALI_ONLY, BENGALI_ENGLISH -> true
+        ARABIC_ENGLISH, ENGLISH_ONLY, ARABIC_ONLY -> false
+    }
+
+    fun includesEnglish(): Boolean = when (this) {
+        ARABIC_ENGLISH, ARABIC_BENGALI_ENGLISH, ENGLISH_ONLY, BENGALI_ENGLISH -> true
+        ARABIC_BENGALI, BENGALI_ONLY, ARABIC_ONLY -> false
+    }
 
     companion object {
         fun fromKey(key: String?): WidgetLanguageMode =
@@ -36,18 +54,6 @@ enum class WidgetTextAlign(val key: String, val labelBn: String) {
     companion object {
         fun fromKey(key: String?): WidgetTextAlign =
             entries.firstOrNull { it.key == key } ?: CENTER
-    }
-}
-
-@Serializable
-enum class WidgetSizePreset(val key: String, val labelBn: String) {
-    SMALL("small", "কম্প্যাক্ট"),
-    MEDIUM("medium", "মিডিয়াম"),
-    LARGE("large", "এক্সপ্যান্ডেড");
-
-    companion object {
-        fun fromKey(key: String?): WidgetSizePreset =
-            entries.firstOrNull { it.key == key } ?: MEDIUM
     }
 }
 
@@ -90,6 +96,8 @@ data class WidgetConfig(
     val textSizeSp: Float = 14f,
     val arabicTextSizeSp: Float = 22f,
     val fontWeight: WidgetFontWeight = WidgetFontWeight.MEDIUM,
+    val isItalic: Boolean = false,
+    val lineSpacingMultiplier: Float = 1.32f,
     val textAlign: WidgetTextAlign = WidgetTextAlign.CENTER,
     val textColorHex: Long = 0xFFFFFFFFL,
     val backgroundType: WidgetBackgroundType = WidgetBackgroundType.SCENIC_TWILIGHT,
@@ -99,7 +107,6 @@ data class WidgetConfig(
     val customImagePath: String? = null,
     val backgroundAlpha: Float = 0.94f,
     val cornerRadiusDp: Float = 22f,
-    val sizePreset: WidgetSizePreset = WidgetSizePreset.MEDIUM,
     val backgroundMode: BackgroundUpdateMode = BackgroundUpdateMode.AI_RECOMMENDED,
     val manualCategory: String = "Morning",
     val refreshIntervalMinutes: Int = 60,
@@ -108,15 +115,17 @@ data class WidgetConfig(
     val autoChangeBackgroundWithDua: Boolean = true,
 ) {
     fun effectiveShowArabic(): Boolean =
-        showArabic && languageMode != WidgetLanguageMode.BENGALI_ENGLISH
+        showArabic && languageMode.includesArabic()
 
     fun effectiveShowBengali(): Boolean =
-        (showBengaliMeaning || showBengaliPronunciation) && languageMode != WidgetLanguageMode.ARABIC_ONLY
+        languageMode.includesBengali()
 
     fun effectiveShowEnglish(): Boolean =
-        showEnglishTranslation &&
-            (languageMode == WidgetLanguageMode.ARABIC_BENGALI_ENGLISH ||
-                languageMode == WidgetLanguageMode.BENGALI_ENGLISH)
+        languageMode.includesEnglish() &&
+            (showEnglishTranslation || languageMode == WidgetLanguageMode.ENGLISH_ONLY ||
+                languageMode == WidgetLanguageMode.ARABIC_ENGLISH ||
+                languageMode == WidgetLanguageMode.BENGALI_ENGLISH ||
+                languageMode == WidgetLanguageMode.ARABIC_BENGALI_ENGLISH)
 }
 
 @Serializable
@@ -131,6 +140,7 @@ data class PersonalContextConfig(
 @Serializable
 data class AppBehaviorConfig(
     val changeDuaOnAppOpen: Boolean = false,
+    val refreshOnDeviceUnlock: Boolean = true,
     val bedtimeProtectionEnabled: Boolean = true,
     val bedtimeStartHour: Int = 22,
     val bedtimeStartMinute: Int = 0,

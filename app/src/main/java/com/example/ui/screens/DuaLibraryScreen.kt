@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.db.DuaEntity
+import com.example.data.remote.TranslationTargetLanguage
 import com.example.ui.components.DuaDetailBottomSheet
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAdaptiveColors
@@ -90,6 +91,7 @@ fun DuaLibraryScreen(
     onCloseDetail: () -> Unit,
     onToggleFavorite: (DuaEntity) -> Unit,
     onPinToWidget: (DuaEntity) -> Unit,
+    onTranslateWithAi: (DuaEntity, TranslationTargetLanguage) -> Unit = { _, _ -> },
     onAddUserDua: (String, String, String, String, String, String, String) -> Unit,
     onSyncOnlineSource: (String, String) -> Unit,
     onSyncUmmahApi: () -> Unit = {},
@@ -411,12 +413,14 @@ fun DuaLibraryScreen(
         DuaDetailBottomSheet(
             dua = detailDua,
             isPinnedToWidget = state.manualPinnedDuaId == detailDua.id,
+            isTranslating = state.isTranslating,
             onDismiss = onCloseDetail,
             onToggleFavorite = { onToggleFavorite(detailDua) },
             onPinToWidget = {
                 onPinToWidget(detailDua)
                 onCloseDetail()
             },
+            onTranslateWithAi = { lang -> onTranslateWithAi(detailDua, lang) },
         )
     }
 }
@@ -496,11 +500,11 @@ private fun DuaLibraryCard(
             }
 
             Spacer(modifier = Modifier.height(6.dp))
-            val meaningText = dua.primaryDisplayMeaning(preferEnglishIfNoBengali = true)
+            val (meaningText, meaningIsAi) = dua.primaryMeaningWithAiFlag(preferEnglishIfNoBengali = true)
             Text(
                 text = meaningText.ifBlank { "অনুবাদ উপলব্ধ নেই" },
                 style = MaterialTheme.typography.bodyMedium,
-                fontFamily = if (dua.hasApprovedBengaliTranslation) MaterialTheme.typography.bodyMedium.fontFamily else InterFontFamily,
+                fontFamily = if (dua.effectiveBengaliMeaning().first.isNotBlank()) MaterialTheme.typography.bodyMedium.fontFamily else InterFontFamily,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -509,6 +513,7 @@ private fun DuaLibraryCard(
             val translationLabel = when {
                 !verified -> "অযাচাইকৃত"
                 dua.hasApprovedBengaliTranslation -> "অনুমোদিত বাংলা"
+                meaningIsAi -> "✦ AI অনুবাদ (যাচাইকৃত নয়)"
                 dua.englishTranslation.isNotBlank() -> "শুধু ইংরেজি"
                 else -> "অনুবাদ নেই"
             }

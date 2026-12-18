@@ -121,6 +121,82 @@ class OpenAiCompatibleProvider(
         }
     }
 
+    override suspend fun translateDua(
+        config: AiApiConfig,
+        dua: DuaEntity,
+        targetLanguage: TranslationTargetLanguage,
+    ): AiTranslationResponse = withContext(Dispatchers.IO) {
+        val endpoint = validateAndBuildChatEndpoint(config.baseUrl)
+            ?: return@withContext AiTranslationResponse.Failure("সঠিক HTTPS Base URL দিন।")
+        if (config.apiKey.isBlank() || config.modelName.isBlank()) {
+            return@withContext AiTranslationResponse.Failure("AI অনুবাদের জন্য API Key ও Model Name সেট করুন।")
+        }
+        val sourceMeaningHint = when (targetLanguage) {
+            TranslationTargetLanguage.BENGALI -> dua.englishTranslation
+            TranslationTargetLanguage.ENGLISH -> dua.bengaliMeaning
+        }
+        if (dua.arabicText.isBlank() && sourceMeaningHint.isBlank()) {
+            return@withContext AiTranslationResponse.Failure("অনুবাদের জন্য পর্যাপ্ত উৎস টেক্সট নেই।")
+        }
+
+        val userPrompt = buildString {
+            append("Target language: ${targetLanguage.displayNameEn}\n")
+            if (dua.arabicText.isNotBlank()) append("Arabic: ${dua.arabicText}\n")
+            if (sourceMeaningHint.isNotBlank()) append("Reference translation: $sourceMeaningHint\n")
+            if (dua.sourceReference.isNotBlank()) append("Source reference: ${dua.sourceReference}")
+        }
+
+        val payload = ChatCompletionRequest(
+            model = config.modelName.trim(),
+            messages = listOf(
+                ChatMessageDto(
+                    role = "system",
+                    content = "Translate the Islamic supplication faithfully into natural ${targetLanguage.displayNameEn}. Keep it concise, accurate, and free of commentary. Reply ONLY JSON: {\"translation\":\"...\"}",
+                ),
+                ChatMessageDto(
+                    role = "user",
+                    content = userPrompt,
+                ),
+            ),
+            maxTokens = 320,
+            temperature = 0.2,
+        )
+
+        val requestAdapter = moshi.adapter(ChatCompletionRequest::class.java)
+        val responseAdapter = moshi.adapter(ChatCompletionResponse::class.java)
+        val translationAdapter = moshi.adapter(AiTranslationPayload::class.java)
+
+        val request = Request.Builder()
+            .url(endpoint)
+            .addHeader("Authorization", "Bearer ${config.apiKey.trim()}")
+            .addHeader("Content-Type", "application/json")
+            .post(requestAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext AiTranslationResponse.Failure("AI অনুবাদ ব্যর্থ হয়েছে (HTTP ${response.code})।")
+                }
+                val rawBody = response.body?.string().orEmpty()
+                val parsed = responseAdapter.fromJson(rawBody)
+                val content = parsed?.choices?.firstOrNull()?.message?.content.orEmpty()
+                val cleanJson = extractJsonObject(content)
+                    ?: return@withContext AiTranslationResponse.Failure("AI অনুবাদ থেকে সঠিক JSON পাওয়া যায়নি।")
+                val translated = translationAdapter.fromJson(cleanJson)?.translation?.trim().orEmpty()
+                if (translated.isBlank()) {
+                    return@withContext AiTranslationResponse.Failure("AI অনুবাদ খালি ছিল।")
+                }
+                AiTranslationResponse.Success(
+                    translatedText = translated,
+                    modelName = config.modelName.trim(),
+                )
+            }
+        } catch (_: Exception) {
+            AiTranslationResponse.Failure("নেটওয়ার্ক ত্রুটির কারণে AI অনুবাদ সম্পন্ন হয়নি।")
+        }
+    }
+
     override suspend fun testConnection(config: AiApiConfig): AiConnectionTestResult =
         withContext(Dispatchers.IO) {
             val endpoint = validateAndBuildChatEndpoint(config.baseUrl)

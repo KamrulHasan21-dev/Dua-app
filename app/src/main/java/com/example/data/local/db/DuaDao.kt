@@ -80,6 +80,22 @@ interface DuaDao {
     @Query("UPDATE duas SET isFavorite = :isFavorite WHERE id = :duaId")
     suspend fun updateFavorite(duaId: String, isFavorite: Boolean)
 
+    @Query(
+        """
+        UPDATE duas
+        SET aiBengaliTranslation = :aiBengali,
+            aiEnglishTranslation = :aiEnglish,
+            aiTranslationModel = :modelName
+        WHERE id = :duaId
+        """,
+    )
+    suspend fun updateAiTranslations(
+        duaId: String,
+        aiBengali: String,
+        aiEnglish: String,
+        modelName: String,
+    )
+
     @Query("DELETE FROM duas")
     suspend fun deleteAllDuas()
 }

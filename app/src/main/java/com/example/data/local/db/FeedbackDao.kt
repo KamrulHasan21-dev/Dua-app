@@ -23,6 +23,12 @@ interface FeedbackDao {
     @Query("SELECT * FROM feedback_events ORDER BY timestamp DESC LIMIT :limit")
     fun observeRecentFeedback(limit: Int = 30): Flow<List<FeedbackEntity>>
 
+    @Query("SELECT * FROM feedback_events WHERE duaId = :duaId AND actionType IN ('LIKE', 'DISLIKE') ORDER BY timestamp DESC LIMIT 1")
+    suspend fun getLatestReactionForDua(duaId: String): FeedbackEntity?
+
+    @Query("SELECT * FROM feedback_events WHERE duaId = :duaId AND actionType IN ('LIKE', 'DISLIKE') ORDER BY timestamp DESC LIMIT 1")
+    fun observeLatestReactionForDua(duaId: String): Flow<FeedbackEntity?>
+
     @Insert
     suspend fun insertHistory(history: RecommendationHistoryEntity)
 

@@ -420,8 +420,9 @@ class BackupAndRestoreRobolectricTest {
             val rawDb = helper.writableDatabase
             AdaptiveDuaDatabase.MIGRATION_1_2.migrate(rawDb)
             AdaptiveDuaDatabase.MIGRATION_2_3.migrate(rawDb)
+            AdaptiveDuaDatabase.MIGRATION_3_4.migrate(rawDb)
 
-            rawDb.query("SELECT id, verificationStatus, sourceType, isFavorite, translationStatus, transliteration FROM duas WHERE id = 'legacy_dua_1'").use { cursor ->
+            rawDb.query("SELECT id, verificationStatus, sourceType, isFavorite, translationStatus, transliteration, aiBengaliTranslation, aiEnglishTranslation, aiTranslationModel FROM duas WHERE id = 'legacy_dua_1'").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("legacy_dua_1", cursor.getString(0))
                 assertEquals("VERIFIED", cursor.getString(1))
@@ -429,6 +430,9 @@ class BackupAndRestoreRobolectricTest {
                 assertEquals(1, cursor.getInt(3))
                 assertEquals("BENGALI_APPROVED", cursor.getString(4))
                 assertEquals("", cursor.getString(5))
+                assertEquals("", cursor.getString(6))
+                assertEquals("", cursor.getString(7))
+                assertEquals("", cursor.getString(8))
             }
             rawDb.query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('backgrounds','usage_events','dua_sync_sources','ummah_categories')").use { cursor ->
                 assertEquals(4, cursor.count)

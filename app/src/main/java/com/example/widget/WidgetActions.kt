@@ -33,7 +33,7 @@ class LikeDuaWidgetAction : ActionCallback {
     ) {
         val duaId = parameters[WidgetActionParams.KEY_DUA_ID] ?: return
         val app = context.applicationContext as? AdaptiveDuaApplication ?: return
-        val dua = app.duaRepository.getVerifiedDuaById(duaId) ?: return
+        val dua = app.duaRepository.getAnyDuaById(duaId) ?: return
         app.duaRepository.recordLike(dua, ContextTimeSlot.current().key)
         app.prefsRepository.bumpWidgetRevision()
         WidgetUpdater.updateAllWidgets(app)
@@ -48,10 +48,11 @@ class DislikeDuaWidgetAction : ActionCallback {
     ) {
         val duaId = parameters[WidgetActionParams.KEY_DUA_ID] ?: return
         val app = context.applicationContext as? AdaptiveDuaApplication ?: return
-        val dua = app.duaRepository.getVerifiedDuaById(duaId) ?: return
+        val dua = app.duaRepository.getAnyDuaById(duaId) ?: return
         app.duaRepository.recordDislike(dua, ContextTimeSlot.current().key)
         // Immediately rotate away from a disliked dua locally (zero AI tokens)
         app.recommendationRepository.getOrComputeCurrentDua(forceRefresh = true, allowAiCall = false)
+        app.prefsRepository.bumpWidgetRevision()
         WidgetUpdater.updateAllWidgets(app)
     }
 }
@@ -64,7 +65,7 @@ class FavoriteDuaWidgetAction : ActionCallback {
     ) {
         val duaId = parameters[WidgetActionParams.KEY_DUA_ID] ?: return
         val app = context.applicationContext as? AdaptiveDuaApplication ?: return
-        val dua = app.duaRepository.getVerifiedDuaById(duaId) ?: return
+        val dua = app.duaRepository.getAnyDuaById(duaId) ?: return
         app.duaRepository.toggleFavorite(dua)
         app.prefsRepository.bumpWidgetRevision()
         WidgetUpdater.updateAllWidgets(app)

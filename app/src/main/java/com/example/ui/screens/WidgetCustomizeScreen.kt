@@ -32,6 +32,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.FormatItalic
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Layers
@@ -47,6 +49,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -73,25 +76,26 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.local.db.BackgroundItemEntity
 import com.example.data.local.prefs.BackgroundUpdateMode
 import com.example.data.local.prefs.WidgetBackgroundType
 import com.example.data.local.prefs.WidgetFontWeight
 import com.example.data.local.prefs.WidgetLanguageMode
-import com.example.data.local.prefs.WidgetSizePreset
 import com.example.data.local.prefs.WidgetTextAlign
-import androidx.compose.ui.unit.DpSize
-import com.example.data.local.db.BackgroundItemEntity
 import com.example.ui.components.LiveWidgetPreviewCard
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAdaptiveColors
+import com.example.ui.theme.WIDGET_FONT_FAMILIES
 import com.example.ui.theme.WidgetBlue
 import com.example.ui.theme.WidgetNavy
 import com.example.ui.theme.WidgetPurple
+import com.example.ui.theme.fontFamilyForKey
 import com.example.ui.viewmodel.CustomizeTab
 import com.example.ui.viewmodel.WidgetCustomizeUiState
 
@@ -106,6 +110,8 @@ fun WidgetCustomizeScreen(
     onSetTextSize: (Float) -> Unit,
     onSetArabicTextSize: (Float) -> Unit,
     onSetFontWeight: (WidgetFontWeight) -> Unit,
+    onSetIsItalic: (Boolean) -> Unit,
+    onSetLineSpacing: (Float) -> Unit,
     onSetTextAlign: (WidgetTextAlign) -> Unit,
     onSetTextColor: (Long) -> Unit,
     onSetBackgroundType: (WidgetBackgroundType) -> Unit,
@@ -113,20 +119,13 @@ fun WidgetCustomizeScreen(
     onSetSolidColor: (Long) -> Unit,
     onSetBackgroundAlpha: (Float) -> Unit,
     onSetCornerRadius: (Float) -> Unit,
-    onSetSizePreset: (WidgetSizePreset) -> Unit,
-    onSetPreviewDimensions: (Float, Float) -> Unit,
-    onToggleShowArabic: (Boolean) -> Unit,
     onToggleShowPronunciation: (Boolean) -> Unit,
-    onToggleShowMeaning: (Boolean) -> Unit,
-    onToggleShowEnglish: (Boolean) -> Unit,
     onToggleShowTitle: (Boolean) -> Unit,
     onSetBackgroundMode: (BackgroundUpdateMode) -> Unit,
     onSetDynamicBackgroundMode: (BackgroundUpdateMode) -> Unit,
     onSetAutoChangeBackgroundWithDua: (Boolean) -> Unit,
     onSetManualCategory: (String) -> Unit,
     onSetRefreshInterval: (Int) -> Unit,
-    onToggleAiEnabled: (Boolean) -> Unit,
-    onTogglePersonalization: (Boolean) -> Unit,
     onSelectCatalogBackground: (BackgroundItemEntity, Boolean) -> Unit,
     onToggleBackgroundFavorite: (BackgroundItemEntity) -> Unit,
     onPickRandomBackground: () -> Unit,
@@ -251,36 +250,24 @@ fun WidgetCustomizeScreen(
             ) {
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Live Preview Widget Card (supports responsive width/height preview)
                 LiveWidgetPreviewCard(
                     dua = state.previewDua,
                     config = state.draftConfig,
-                    simulatedSize = DpSize(state.previewWidthDp.dp, state.previewHeightDp.dp),
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // 3 Size Preview Dots
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    WidgetSizePreset.entries.forEach { preset ->
-                        val active = state.draftConfig.sizePreset == preset
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { onSetSizePreset(preset) }
-                                .padding(4.dp)
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (active) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
-                                ),
-                        )
-                    }
+                if (state.isTranslating) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(0.75f))
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "হোম স্ক্রিনে উইজেটটি দীর্ঘক্ষণ চেপে ধরে হ্যান্ডেল টেনে যেকোনো আকারে রিসাইজ করতে পারবেন",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
@@ -334,12 +321,7 @@ fun WidgetCustomizeScreen(
                             onOpenFontPicker = { showFontDialog = true },
                             onSetTextSize = onSetTextSize,
                             onOpenDesignTab = { onSelectTab(CustomizeTab.DESIGN) },
-                            onSetSizePreset = onSetSizePreset,
-                            onSetPreviewDimensions = onSetPreviewDimensions,
-                            onToggleShowArabic = onToggleShowArabic,
                             onToggleShowPronunciation = onToggleShowPronunciation,
-                            onToggleShowMeaning = onToggleShowMeaning,
-                            onToggleShowEnglish = onToggleShowEnglish,
                             onToggleShowTitle = onToggleShowTitle,
                         )
                     }
@@ -349,6 +331,8 @@ fun WidgetCustomizeScreen(
                             state = state,
                             onSetArabicTextSize = onSetArabicTextSize,
                             onSetFontWeight = onSetFontWeight,
+                            onSetIsItalic = onSetIsItalic,
+                            onSetLineSpacing = onSetLineSpacing,
                             onSetTextAlign = onSetTextAlign,
                             onSetTextColor = onSetTextColor,
                             onSetBackgroundType = onSetBackgroundType,
@@ -376,8 +360,6 @@ fun WidgetCustomizeScreen(
                             onSetAutoChangeBackgroundWithDua = onSetAutoChangeBackgroundWithDua,
                             onSetManualCategory = onSetManualCategory,
                             onSetRefreshInterval = onSetRefreshInterval,
-                            onToggleAiEnabled = onToggleAiEnabled,
-                            onTogglePersonalization = onTogglePersonalization,
                         )
                     }
                 }
@@ -399,7 +381,13 @@ fun WidgetCustomizeScreen(
             onDismissRequest = { showLanguageDialog = false },
             title = { Text("ভাষা প্রদর্শন নির্বাচন") },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = "অনুবাদ অনুপলব্ধ থাকলে আপনার কনফিগার করা AI প্রোভাইডার স্বয়ংক্রিয়ভাবে অনুবাদ তৈরি করে ‘AI অনুবাদ’ হিসেবে দেখাবে।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     WidgetLanguageMode.entries.forEach { mode ->
                         Row(
                             modifier = Modifier
@@ -408,7 +396,8 @@ fun WidgetCustomizeScreen(
                                 .clickable {
                                     onSelectLanguage(mode)
                                     showLanguageDialog = false
-                                },
+                                }
+                                .testTag("lang_option_${mode.key}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(
@@ -433,32 +422,37 @@ fun WidgetCustomizeScreen(
     }
 
     if (showFontDialog) {
-        val fonts = listOf("Noto Sans Bengali", "Inter", "Noto Naskh Arabic")
         AlertDialog(
             onDismissRequest = { showFontDialog = false },
             title = { Text("ফন্ট নির্বাচন করুন") },
             text = {
-                Column {
-                    fonts.forEach { font ->
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    WIDGET_FONT_FAMILIES.forEach { (key, displayLabel) ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
                                 .clickable {
-                                    onSelectFontFamily(font)
+                                    onSelectFontFamily(key)
                                     showFontDialog = false
-                                },
+                                }
+                                .testTag("font_option_$key"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(
-                                selected = state.draftConfig.fontFamily == font,
+                                selected = state.draftConfig.fontFamily == key,
                                 onClick = {
-                                    onSelectFontFamily(font)
+                                    onSelectFontFamily(key)
                                     showFontDialog = false
                                 },
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(font, fontFamily = InterFontFamily)
+                            Text(
+                                text = displayLabel,
+                                fontFamily = fontFamilyForKey(key),
+                                fontStyle = if (state.draftConfig.isItalic) FontStyle.Italic else FontStyle.Normal,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
                         }
                     }
                 }
@@ -519,19 +513,13 @@ private fun ContentSettingsSection(
     onOpenFontPicker: () -> Unit,
     onSetTextSize: (Float) -> Unit,
     onOpenDesignTab: () -> Unit,
-    onSetSizePreset: (WidgetSizePreset) -> Unit,
-    onSetPreviewDimensions: (Float, Float) -> Unit,
-    onToggleShowArabic: (Boolean) -> Unit,
     onToggleShowPronunciation: (Boolean) -> Unit,
-    onToggleShowMeaning: (Boolean) -> Unit,
-    onToggleShowEnglish: (Boolean) -> Unit,
     onToggleShowTitle: (Boolean) -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val cfg = state.draftConfig
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Language Row
         SettingNavCardRow(
             icon = Icons.Outlined.Translate,
             title = "ভাষা প্রদর্শন",
@@ -540,11 +528,10 @@ private fun ContentSettingsSection(
             testTag = "row_language_select",
         )
 
-        // Font Row
         SettingNavCardRow(
             icon = Icons.Outlined.FormatSize,
             title = "ফন্ট",
-            subtitle = cfg.fontFamily,
+            subtitle = "${cfg.fontFamily}${if (cfg.isItalic) " • Italic" else ""}${if (cfg.fontWeight == WidgetFontWeight.BOLD) " • Bold" else ""}",
             onClick = onOpenFontPicker,
             testTag = "row_font_select",
         )
@@ -639,75 +626,7 @@ private fun ContentSettingsSection(
             }
         }
 
-        // Widget Size & Responsive Resize Simulation Card
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, adaptiveColors.border),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "উইজেট সাইজ ও রিসাইজ প্রিভিউ",
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WidgetSizePreset.entries.forEach { preset ->
-                            val selected = cfg.sizePreset == preset
-                            Surface(
-                                modifier = Modifier
-                                    .size(width = 48.dp, height = 42.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { onSetSizePreset(preset) }
-                                    .testTag("widget_size_${preset.key}"),
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) adaptiveColors.primaryLight else MaterialTheme.colorScheme.background,
-                                border = BorderStroke(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else adaptiveColors.border,
-                                ),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = preset.labelBn,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "প্রিভিউ মাত্রা: ${state.previewWidthDp.toInt()} × ${state.previewHeightDp.toInt()} dp (লঞ্চারে যেকোনো সাইজে রিসাইজযোগ্য)",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = InterFontFamily,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = state.previewWidthDp,
-                    onValueChange = { onSetPreviewDimensions(it, state.previewHeightDp) },
-                    valueRange = 110f..340f,
-                    modifier = Modifier.testTag("slider_preview_width"),
-                )
-                Slider(
-                    value = state.previewHeightDp,
-                    onValueChange = { onSetPreviewDimensions(state.previewWidthDp, it) },
-                    valueRange = 100f..280f,
-                    modifier = Modifier.testTag("slider_preview_height"),
-                )
-            }
-        }
-
-        // Content Visibility Toggles Card
+        // Additional visibility toggles that do not conflict with Language selection
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -721,13 +640,7 @@ private fun ContentSettingsSection(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = 6.dp),
                 )
-                ToggleRow("আরবি মূল দোয়া", cfg.showArabic, onToggleShowArabic)
-                HorizontalDivider(color = adaptiveColors.border)
-                ToggleRow("বাংলা উচ্চারণ", cfg.showBengaliPronunciation, onToggleShowPronunciation)
-                HorizontalDivider(color = adaptiveColors.border)
-                ToggleRow("বাংলা অর্থ", cfg.showBengaliMeaning, onToggleShowMeaning)
-                HorizontalDivider(color = adaptiveColors.border)
-                ToggleRow("ইংরেজি অনুবাদ", cfg.showEnglishTranslation, onToggleShowEnglish)
+                ToggleRow("উচ্চারণ (Pronunciation)", cfg.showBengaliPronunciation, onToggleShowPronunciation)
                 HorizontalDivider(color = adaptiveColors.border)
                 ToggleRow("দোয়ার শিরোনাম", cfg.showTitle, onToggleShowTitle)
             }
@@ -740,6 +653,8 @@ private fun DesignSettingsSection(
     state: WidgetCustomizeUiState,
     onSetArabicTextSize: (Float) -> Unit,
     onSetFontWeight: (WidgetFontWeight) -> Unit,
+    onSetIsItalic: (Boolean) -> Unit,
+    onSetLineSpacing: (Float) -> Unit,
     onSetTextAlign: (WidgetTextAlign) -> Unit,
     onSetTextColor: (Long) -> Unit,
     onSetBackgroundType: (WidgetBackgroundType) -> Unit,
@@ -766,7 +681,8 @@ private fun DesignSettingsSection(
             onPickRandom = onPickRandomBackground,
             onOpenOnlineImport = onOpenOnlineBgDialog,
         )
-        // Arabic Typography Size & Weight & Alignment
+
+        // Full Typography Styling Card
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -785,13 +701,35 @@ private fun DesignSettingsSection(
                     value = cfg.arabicTextSizeSp,
                     onValueChange = onSetArabicTextSize,
                     valueRange = 16f..32f,
+                    modifier = Modifier.testTag("slider_arabic_text_size"),
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
-                Text("ফন্টের ওজন", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("ফন্ট স্টাইল ও ওজন", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WidgetFontWeight.entries.forEach { w ->
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = cfg.fontWeight == WidgetFontWeight.BOLD,
+                        onClick = {
+                            onSetFontWeight(
+                                if (cfg.fontWeight == WidgetFontWeight.BOLD) WidgetFontWeight.MEDIUM else WidgetFontWeight.BOLD,
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Outlined.FormatBold, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("বোল্ড (Bold)") },
+                        modifier = Modifier.testTag("chip_font_bold"),
+                    )
+                    FilterChip(
+                        selected = cfg.isItalic,
+                        onClick = { onSetIsItalic(!cfg.isItalic) },
+                        leadingIcon = { Icon(Icons.Outlined.FormatItalic, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("ইটালিক (Italic)") },
+                        modifier = Modifier.testTag("chip_font_italic"),
+                    )
+                    WidgetFontWeight.entries.filter { it != WidgetFontWeight.BOLD }.forEach { w ->
                         FilterChip(
                             selected = cfg.fontWeight == w,
                             onClick = { onSetFontWeight(w) },
@@ -809,6 +747,25 @@ private fun DesignSettingsSection(
                             selected = cfg.textAlign == align,
                             onClick = { onSetTextAlign(align) },
                             label = { Text(align.labelBn) },
+                            modifier = Modifier.testTag("chip_align_${align.key}"),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("লাইন স্পেসিং", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(modifier = Modifier.height(6.dp))
+                val spacingPresets = listOf(1.15f to "ঘন (1.15x)", 1.32f to "স্বাভাবিক (1.32x)", 1.55f to "প্রশস্ত (1.55x)")
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    spacingPresets.forEach { (value, label) ->
+                        FilterChip(
+                            selected = kotlin.math.abs(cfg.lineSpacingMultiplier - value) < 0.05f,
+                            onClick = { onSetLineSpacing(value) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("chip_line_spacing_${value.toString().replace('.', '_')}"),
                         )
                     }
                 }
@@ -901,7 +858,6 @@ private fun DesignSettingsSection(
                                 ),
                         )
                     }
-                    // Solid accent
                     val solids = listOf(WidgetNavy, WidgetBlue, WidgetPurple)
                     solids.forEach { color ->
                         val hex = (color.value shr 32).toLong() and 0xFFFFFFFFL
@@ -972,8 +928,6 @@ private fun AiAndScheduleSettingsSection(
     onSetAutoChangeBackgroundWithDua: (Boolean) -> Unit,
     onSetManualCategory: (String) -> Unit,
     onSetRefreshInterval: (Int) -> Unit,
-    onToggleAiEnabled: (Boolean) -> Unit,
-    onTogglePersonalization: (Boolean) -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val cfg = state.draftConfig
@@ -1091,19 +1045,6 @@ private fun AiAndScheduleSettingsSection(
                         )
                     }
                 }
-            }
-        }
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, adaptiveColors.border),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                ToggleRow("AI প্রসঙ্গ বিশ্লেষণ সক্রিয়", state.aiEnabled, onToggleAiEnabled)
-                HorizontalDivider(color = adaptiveColors.border)
-                ToggleRow("লোকাল পছন্দ লার্নিং (Personalization)", state.personalizationEnabled, onTogglePersonalization)
             }
         }
     }

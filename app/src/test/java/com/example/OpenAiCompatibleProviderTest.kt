@@ -4,7 +4,9 @@ import com.example.data.local.db.VerifiedSeedDuas
 import com.example.data.remote.AiApiConfig
 import com.example.data.remote.AiConnectionTestResult
 import com.example.data.remote.AiSelectionResponse
+import com.example.data.remote.AiTranslationResponse
 import com.example.data.remote.OpenAiCompatibleProvider
+import com.example.data.remote.TranslationTargetLanguage
 import com.example.domain.model.ContextTimeSlot
 import com.example.domain.model.RecommendationContext
 import kotlinx.coroutines.test.runTest
@@ -90,5 +92,55 @@ class OpenAiCompatibleProviderTest {
         val testRes = provider.testConnection(cfg)
         assertTrue(testRes is AiConnectionTestResult.Success)
         assertTrue(!(testRes as AiConnectionTestResult.Success).message.contains("sk-secret-key-1234"))
+    }
+
+    @Test
+    fun `translateDua parses structured translation response and rejects empty or malformed payloads`() = runTest {
+        val okClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val json = """
+                    {"choices":[{"message":{"role":"assistant","content":"{\"translation\":\"হে আল্লাহ, আমাকে সঠিক পথ দেখান এবং অবিচল রাখুন\"}"}}]}
+                """.trimIndent()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(json.toResponseBody())
+                    .build()
+            }
+            .build()
+        val cfg = AiApiConfig("OpenAI-Compatible", "https://api.openai.com/v1", "sk-key", "gpt-4o-mini")
+        val dua = VerifiedSeedDuas.INITIAL_VERIFIED_DUAS.first()
+
+        val successRes = OpenAiCompatibleProvider(client = okClient).translateDua(
+            config = cfg,
+            dua = dua,
+            targetLanguage = TranslationTargetLanguage.BENGALI,
+        )
+        assertTrue(successRes is AiTranslationResponse.Success)
+        assertEquals(
+            "হে আল্লাহ, আমাকে সঠিক পথ দেখান এবং অবিচল রাখুন",
+            (successRes as AiTranslationResponse.Success).translatedText,
+        )
+
+        val badClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val json = """{"choices":[{"message":{"role":"assistant","content":"{\"translation\":\"   \"}"}}]}"""
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(json.toResponseBody())
+                    .build()
+            }
+            .build()
+        val failRes = OpenAiCompatibleProvider(client = badClient).translateDua(
+            config = cfg,
+            dua = dua,
+            targetLanguage = TranslationTargetLanguage.ENGLISH,
+        )
+        assertTrue(failRes is AiTranslationResponse.Failure)
     }
 }

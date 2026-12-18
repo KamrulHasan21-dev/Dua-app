@@ -11,6 +11,7 @@ import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.DuaSyncSourceEntity
 import com.example.data.local.db.UsageEventType
 import com.example.data.local.prefs.UserPreferencesRepository
+import com.example.data.remote.TranslationTargetLanguage
 import com.example.data.repository.DuaRepository
 import com.example.data.repository.OnlineSyncResult
 import com.example.data.repository.RecommendationRepository
@@ -40,6 +41,7 @@ data class LibraryUiState(
     val verifiedOnlyFilter: Boolean = false,
     val hasMorePages: Boolean = false,
     val isSyncingOnline: Boolean = false,
+    val isTranslating: Boolean = false,
     val selectedDuaForDetail: DuaEntity? = null,
     val manualPinnedDuaId: String? = null,
     val statusMessage: String? = null,
@@ -331,11 +333,18 @@ class LibraryViewModel(
         }
     }
 
-    fun clearAllLibraryData() {
+    fun translateSelectedDuaWithAi(dua: DuaEntity, targetLanguage: TranslationTargetLanguage) {
         viewModelScope.launch {
-            duaRepository.clearAllDuas()
+            _uiState.update { it.copy(isTranslating = true) }
+            val (updated, notice) = recommendationRepository.translateDuaOnDemand(dua, targetLanguage)
             WidgetUpdater.updateAllWidgets(appContext)
-            _uiState.update { it.copy(statusMessage = "দোয়া লাইব্রেরি খালি করা হয়েছে") }
+            _uiState.update {
+                it.copy(
+                    isTranslating = false,
+                    selectedDuaForDetail = if (it.selectedDuaForDetail?.id == updated.id) updated else it.selectedDuaForDetail,
+                    statusMessage = notice,
+                )
+            }
         }
     }
 

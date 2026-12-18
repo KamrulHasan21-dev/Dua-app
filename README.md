@@ -49,7 +49,7 @@ Core principles:
 - **Target / Compile SDK**: 36
 - **Language**: Kotlin
 - **UI**: Jetpack Compose + Material 3 + Jetpack Glance
-- **Local Storage**: Room (SQLite via KSP, DB v3 with `MIGRATION_1_2` and `MIGRATION_2_3`) + Preferences DataStore
+- **Local Storage**: Room (SQLite via KSP, DB v4 with `MIGRATION_1_2`, `MIGRATION_2_3`, and `MIGRATION_3_4`) + Preferences DataStore
 - **Background Work**: WorkManager (`WidgetUpdateWorker` & `UmmahApiSyncWorker`)
 - **Networking**: Retrofit + OkHttp + Moshi + Kotlinx Serialization
 - **Typography**: Inter (English), Noto Sans Bengali (Bengali), Noto Naskh Arabic (Arabic with RTL support)
@@ -72,13 +72,14 @@ The project follows **Clean MVVM (Model–View–ViewModel)** with unidirectiona
   - `OpenAiCompatibleProvider`: Modular interface supporting OpenAI-compatible Chat Completions endpoints (`"action": "keep" | "switch"`) with strict `VERIFIED` ID validation against Room.
 - **Data Layer (`data/`)**:
   - `remote/`: `UmmahApiClient` (`https://ummahapi.com`, Retrofit + OkHttp sliding-window rate pacing + 429/5xx bounded retries), `UmmahApiDtos` + `UmmahApiParser`, and `OpenAiCompatibleProvider`.
-  - `local/db/`: Room v3 entities (`DuaEntity`, `DuaCategoryEntity`, `BackgroundItemEntity`, `FeedbackEntity`, `RecommendationHistoryEntity`, `PreferenceProfileEntity`, `AppUsageEventEntity`, `DuaSyncSourceEntity`), DAOs, `MIGRATION_1_2`, `MIGRATION_2_3`, `VerifiedSeedDuas`, and `VerifiedDuaImporter`.
+  - `local/db/`: Room v4 entities (`DuaEntity`, `DuaCategoryEntity`, `BackgroundItemEntity`, `FeedbackEntity`, `RecommendationHistoryEntity`, `PreferenceProfileEntity`, `AppUsageEventEntity`, `DuaSyncSourceEntity`), DAOs, `MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`, `VerifiedSeedDuas`, and `VerifiedDuaImporter`.
   - `local/prefs/`: `UserPreferencesRepository` and `WidgetConfig` / `AppBehaviorConfig` / `PersonalContextConfig` DataStore persistence.
   - `backup/`: `BackupManager` and `BackupModels` for PBKDF2 + AES-256-GCM + SHA-256 encrypted `.adbak` full-app archive creation, validation, and transactional restore (`MERGE` / `REPLACE_ALL`).
   - `security/`: `AndroidKeyStoreCryptoManager` for encrypting/decrypting optional user-supplied AI API keys.
   - `repository/`: `UmmahApiRepository`, `DuaRepository`, `BackgroundRepository`, and `RecommendationRepository`.
-- **Widget & Worker Layer (`widget/`, `worker/`)**:
-  - `AdaptiveDuaGlanceWidget` & `AdaptiveDuaWidgetReceiver`: Real Jetpack Glance AppWidget with `resizeMode="horizontal|vertical"`, proper `minWidth`/`minResizeWidth`/`maxResizeWidth`/`targetCellWidth` provider metadata, 6 responsive breakpoints (`SizeMode.Responsive`), clean `super.onAppWidgetOptionsChanged(...)` handling, `WidgetLayoutSpec.fromSize(...)`, `RGB_565` bitmap downsampling, readability scrims, and direct `ActionCallback` actions.
+- **Widget, Receiver & Worker Layer (`widget/`, `receiver/`, `worker/`)**:
+  - `AdaptiveDuaGlanceWidget` & `AdaptiveDuaWidgetReceiver`: Real Jetpack Glance AppWidget with `resizeMode="horizontal|vertical"`, proper `minWidth`/`minResizeWidth`/`maxResizeWidth`/`targetCellWidth` provider metadata, 7 responsive breakpoints (`SizeMode.Responsive`), clean `super.onAppWidgetOptionsChanged(...)` handling, dynamic long-dua fitting via `WidgetLayoutSpec.fromSize(...)`, `RGB_565` bitmap downsampling, compact `24dp` Like/Dislike/Favorite/More controls with persisted active state, and direct `ActionCallback` actions.
+  - `DeviceUnlockReceiver`: Handles `Intent.ACTION_USER_PRESENT` (with debounce guard) to evaluate adaptive Dua updates and refresh widgets on phone unlock while strictly honoring Bedtime Protection and manual pins.
   - `WidgetUpdateWorker`, `UmmahApiSyncWorker`, & `WidgetRefreshScheduler`: Adaptive evaluation and 24-hour periodic UmmahAPI sync tasks.
 
 ---
@@ -181,24 +182,23 @@ app/src/main/java/com/example/
    - Full-width primary CTA (`+ হোম স্ক্রিনে উইজেট যোগ করুন`) invoking Android's widget pinning API or showing launcher manual placement instructions.
    - Three quick-action cards: Customize (`কাস্টমাইজ`), Dua Library (`দোয়া লাইব্রেরি`), and Favorites (`পছন্দের দোয়া`).
 2. **Widget Customization (`WidgetCustomizeScreen`, `WidgetCustomizeDialogs`)**:
-   - Live responsive preview (`LiveWidgetPreviewCard`) driven by the same `WidgetLayoutSpec.fromSize(...)` breakpoints as the Glance widget, with size simulation tabs (Small / Medium / Large).
+   - Live responsive preview (`LiveWidgetPreviewCard`) driven by the same `WidgetLayoutSpec.fromSize(...)` layout engine as the Glance widget. In-app resize sliders/dots were intentionally removed so resizing works strictly through native Android Home Screen drag handles.
    - Segmented pill tabs: Content (`কনটেন্ট`), Design (`ডিজাইন`), and AI (`এআই`).
-   - Content controls: Language mode, Font family (`Noto Sans Bengali`, `Inter`, `Noto Naskh Arabic`), Arabic/Bengali text sizes, content visibility toggles, and widget preview size.
-   - Design controls: Unlimited Background Picker & Discovery dialog (browse unlimited built-in, gradient, Photo Picker imports, and HTTPS online background manifests/images; favorite, manually lock/unlock, or delete), plus auto-change-background-with-dua toggle, contrast-safe text swatches, transparency, and corner radius sliders.
+   - Content controls: Expanded preferred language picker (`ARABIC_BENGALI`, `ARABIC_ENGLISH`, `ARABIC_BENGALI_ENGLISH`, `BENGALI_ONLY`, `ENGLISH_ONLY`, `BENGALI_ENGLISH`, `ARABIC_ONLY`) with automatic AI fallback translation when unavailable, Font family picker (`Noto Sans Bengali`, `Inter`, `Noto Naskh Arabic`, `SansSerif`, `Serif`, `Monospace`, `Cursive`), body text size, and Pronunciation/Title toggles.
+   - Design controls: Unlimited Background Picker & Discovery dialog, Arabic font size slider, **Bold / Italic / Weight**, **Text Alignment**, **Line Spacing** presets (`1.15x`, `1.32x`, `1.55x`), text color swatches, transparency, and corner radius sliders.
    - AI controls: Dua update mode (AI Recommended, Random, Category-based, Manual), dynamic background mode, adaptive interval controls, and manual override clear button.
    - Save button (`সংরক্ষণ করুন`) persisting to DataStore and immediately updating all active Glance widgets.
 3. **Dua Library (`DuaLibraryScreen`, `DuaLibraryDialogs`, `DuaDetailSheet`)**:
    - SQL-paginated catalog (`LIMIT 30 OFFSET ...` with automatic load-more) supporting search across Arabic, Bengali, English, and references, category chips, Favorites filter, and Verified-Only filter.
-   - Distinct verification badges (`যাচাইকৃত` green verified vs `অযাচাইকৃত` amber unverified) so personal/unverified notes are never confused with source-verified content.
+   - Distinct verification badges (`যাচাইকৃত` green verified vs `অযাচাইকৃত` amber unverified) and explicit `✦ AI অনুবাদ (যাচাইকৃত নয়)` labeling whenever a cached AI translation is shown instead of an absent human-approved translation.
    - Top bar & quick tools: **Add Personal Dua** dialog (`USER_ADDED`, strictly `UNVERIFIED`), **Online HTTPS JSON Sync** dialog (`DuaSyncSourceEntity` tracking with duplicate detection), and local **JSON Verified Pack Import**.
-   - Selecting any dua opens `DuaDetailSheet` with full RTL Arabic text, Bengali pronunciation, Bengali meaning, English translation, source reference, verification badge, and a **"Pin to Widget Now"** manual override button.
+   - Selecting any dua opens `DuaDetailSheet` with full RTL Arabic text, Bengali pronunciation, Bengali meaning, English translation, optional **Translate with AI** action when missing, source reference, verification badge, and a **"Pin to Widget Now"** manual override button.
 4. **Settings (`SettingsScreen`, `SettingsDialogs`)**:
-   - **App-Open Randomization & Bedtime Protection**: Toggle `"Change Dua When App Opens"`, toggle Bedtime Protection, edit bedtime start/end times (`HourStepperChip`), select bedtime verified sleeping dua, and toggle temporary bedtime override.
-   - **AI API Configuration**: Protocol selector, Base URL, Model Name, encrypted API Key entry, Save, Edit, Delete, Test Connection button, and client-side key security notice.
-   - **Adaptive AI & Personal Context**: Enable/Disable AI, Enable/Disable Personalization, edit routine note, focus keywords, preferred sleep/wake hours.
+   - Reorganized around essential controls (duplicate widget/library controls removed):
    - **Theme Settings**: Light, Dark, or System default theme selector.
-   - **Backup & Restore (`.adbak`)**: Export encrypted full-app backup (with optional API key opt-in toggle, OFF by default) via `CreateDocument`, and validate + restore `.adbak` files via `OpenDocument` with manifest preview and `MERGE` vs `REPLACE_ALL` conflict strategy selection.
-   - **Learning & Data Management**: View learned category scores, reset learned preference profile & usage events, clear personal context, import verified JSON packs.
+   - **AI API Configuration & Adaptive AI**: Protocol, Base URL, Model Name, encrypted API Key entry, Save, Edit, Delete, Test Connection, Enable/Disable AI & Personalization, and Personal Context (routine note, focus keywords, preferred sleep/wake hours).
+   - **App Behavior & Bedtime Protection**: Toggle `"Change Dua When App Opens"`, toggle `"Unlock Refresh"` (`refreshOnDeviceUnlock`), toggle Bedtime Protection, edit bedtime start/end times (`HourStepperChip`), select bedtime verified sleeping dua, and toggle temporary bedtime override.
+   - **Backup & Restore (`.adbak`)** & **Learning Reset**: Export/restore encrypted backups and reset learned preference profile/usage events.
 
 ---
 
@@ -260,9 +260,10 @@ Implemented via `AdaptiveDuaGlanceWidget : GlanceAppWidget`, `AdaptiveDuaWidgetR
   - `android:maxResizeWidth="640dp"`, `android:maxResizeHeight="640dp"` (allows expanding on phones & tablets)
   - `android:targetCellWidth="4"`, `android:targetCellHeight="2"` (Android 12+ launcher grid metadata)
 - **Glance Lifecycle & Anti-Clipping Responsiveness**:
-  - Uses `SizeMode.Responsive` across **6 launcher size buckets** (`110x100`, `160x100`, `240x115`, `240x175`, `310x190`, `310x260` dp) mapped to **COMPACT**, **MEDIUM**, and **EXPANDED** layout tiers via `WidgetLayoutSpec.fromSize(DpSize, WidgetConfig)`.
+  - Uses `SizeMode.Responsive` across **7 launcher size buckets** (`110x100` to `360x360` dp) mapped to **COMPACT**, **MEDIUM**, and **EXPANDED** layout tiers via `WidgetLayoutSpec.fromSize(DpSize, WidgetConfig, DuaEntity?)`.
   - `AdaptiveDuaWidgetReceiver.onAppWidgetOptionsChanged(...)` delegates cleanly to `super.onAppWidgetOptionsChanged(...)` (preventing duplicate `goAsync()` conflicts inside `GlanceAppWidgetReceiver`) so `LocalSize` triggers immediate re-composition when resized on Android launchers.
-  - Ultra-compact cells (`< 145dp x 115dp`) automatically hide the bottom action row (`showBottomActions = false`) and tighten Arabic/translation line budgets so text never clips or overlaps.
+  - Dynamically evaluates Dua character lengths against available width and height, progressively suppressing optional metadata (decorative moon, source reference, pronunciation) and scaling font sizes/spacing/line budgets down so long Duas remain completely readable without premature clipping.
+  - Compact `24dp` bottom action bar keeps Like (`ic_widget_thumb_up` / `ic_widget_thumb_up_filled`), Dislike (`ic_widget_thumb_down` / `ic_widget_thumb_down_filled`), Favorite, and More actions visible and stateful without occupying reading space.
   - Renders cached/scenic backgrounds downsampled (`RGB_565`) within `RemoteViews` memory limits (`<= 6 * W * H` bytes) with protective contrast scrims.
   - Supports in-app widget pinning on Android 8.0+ (`AppWidgetManager.requestPinAppWidget`) with fallback manual instructions.
 
@@ -332,9 +333,9 @@ Implemented via `BackupManager` and `BackupModels` (`.adbak` JSON envelope):
 
 ## Database Schema
 
-Room Database (`adaptive_dua.db`, **version 3**, migrated cleanly via `MIGRATION_1_2` -> `MIGRATION_2_3`):
+Room Database (`adaptive_dua.db`, **version 4**, migrated cleanly via `MIGRATION_1_2` -> `MIGRATION_2_3` -> `MIGRATION_3_4`):
 1. **`duas`**:
-   - `id: String` (PK), `titleBn`, `titleEn`, `arabicText`, `bengaliPronunciation`, `bengaliMeaning`, `englishTranslation`, `sourceReference`, `category` (indexed), `contextTags`, `isVerified`, `verificationNote`, `isFavorite`, `createdAt`, v2 (`verificationStatus`, `sourceType`, `sourceAttribution`, `contentHash` indexed), plus **v3 fields**: `transliteration`, `translationStatus` (`BENGALI_APPROVED` | `ENGLISH_ONLY` | `UNAVAILABLE`), `remoteId`, `providerUpdatedAt`.
+   - `id: String` (PK), `titleBn`, `titleEn`, `arabicText`, `bengaliPronunciation`, `bengaliMeaning`, `englishTranslation`, `sourceReference`, `category` (indexed), `contextTags`, `isVerified`, `verificationNote`, `isFavorite`, `createdAt`, v2 (`verificationStatus`, `sourceType`, `sourceAttribution`, `contentHash` indexed), v3 (`transliteration`, `translationStatus` (`BENGALI_APPROVED` | `ENGLISH_ONLY` | `UNAVAILABLE` | `AI_GENERATED`), `remoteId`, `providerUpdatedAt`), plus **v4 AI translation fields**: `aiBengaliTranslation`, `aiEnglishTranslation`, `aiTranslationModel`.
 2. **`feedback_events`**:
    - `id: Long` (PK auto), `duaId` (indexed), `actionType`, `timeSlot`, `timestamp`.
 3. **`recommendation_history`**:
@@ -460,14 +461,22 @@ Workflow defined in `.github/workflows/android-build.yml`:
 
 ## Changelog
 
+### v1.3.0 (Settings Cleanup, Typography, AI Translation Fallback, Unlock Refresh & Anti-Clipping Fix)
+- **Settings & Resizer Cleanup**: Removed redundant Settings options (duplicate recommendation-mode chips and destructive library-wipe button) and merged AI toggles with Personal Context. Completely removed in-app widget size preset buttons and preview dimension sliders so resizing relies natively on Android Home Screen drag handles.
+- **Full Typography Controls**: Added Bold, Italic, alignment, line spacing presets (`1.15x`, `1.32x`, `1.55x`), and expanded font family options applied across previews and Glance widgets (`SansSerif`/`Serif`/`Monospace`/`Cursive` in `RemoteViews`).
+- **Preferred Language & AI Translation Fallback**: Added 7 `WidgetLanguageMode` combinations with automatic/on-demand AI translation (`OpenAiCompatibleProvider.translateDua`) stored separately in Room v4 (`MIGRATION_3_4`) and explicitly labeled `✦ AI অনুবাদ` (never overwriting scholar-approved status).
+- **Compact Widget Like/Dislike & Feedback Persistence**: Added filled/outlined state icons (`ic_widget_thumb_up_filled`, `ic_widget_thumb_down_filled`), kept the `24dp` bottom bar visible across widget sizes, and resolved Duas reliably via `getAnyDuaById`.
+- **Phone Unlock Refresh**: Added `DeviceUnlockReceiver` (`ACTION_USER_PRESENT`) with debounce guard and user toggle (`refreshOnDeviceUnlock`), respecting Bedtime Protection and manual pins.
+- **Long Dua Anti-Clipping**: Updated `WidgetLayoutSpec.fromSize(...)` to inspect Dua character lengths and scale font size, spacing, optional metadata, and `maxLines` dynamically to prevent clipping.
+
 ### v1.2.0 (UmmahAPI, Native Widget Resize & Adaptive AI Update)
-- **Native Widget Resizing Fixed**: Updated `res/xml/adaptive_dua_widget_info.xml` (`minWidth=250dp`, `minHeight=110dp`, `minResizeWidth=110dp`, `minResizeHeight=100dp`, `maxResizeWidth=640dp`, `maxResizeHeight=640dp`, `targetCellWidth=4`, `targetCellHeight=2`, `resizeMode="horizontal|vertical"`), fixed `GlanceAppWidgetReceiver.onAppWidgetOptionsChanged` duplicate `goAsync()` bug, and hid compact bottom actions on ultra-small cells to eliminate clipping.
+- **Native Widget Resizing Fixed**: Updated `res/xml/adaptive_dua_widget_info.xml` (`minWidth=250dp`, `minHeight=110dp`, `minResizeWidth=110dp`, `minResizeHeight=100dp`, `maxResizeWidth=640dp`, `maxResizeHeight=640dp`, `targetCellWidth=4`, `targetCellHeight=2`, `resizeMode="horizontal|vertical"`), fixed `GlanceAppWidgetReceiver.onAppWidgetOptionsChanged` duplicate `goAsync()` bug, and tightened compact sizing to eliminate clipping.
 - **UmmahAPI Primary Provider**: Implemented `UmmahApiClient`, `UmmahApiDtos`/`UmmahApiParser`, `UmmahApiRepository`, and `UmmahApiSyncWorker` for all 6 documented endpoints (`https://ummahapi.com/duas-api`) with rate pacing, 429 retry, SHA-256 catalog checksum tracking, offline Room cache, and honest `ENGLISH_ONLY` vs `BENGALI_APPROVED` display (zero fabricated Bengali).
 - **Room v3 (`MIGRATION_2_3`)**: Added `ummah_categories` table and `transliteration`, `translationStatus`, `remoteId`, `providerUpdatedAt`, `catalogChecksum`, `providerTotalCount` columns.
 - **AI Keep-vs-Switch & Learned Bedtime**: Removed fixed rotation rules; added hysteresis decision evaluation (`evaluateAdaptiveDecision`), AI `"action": "keep" | "switch"` support, and feedback-driven bedtime learning without forcing a universal fixed schedule.
 
 ### v1.1.0 (Adaptive Core Expansion)
-- Added 6-tier `SizeMode.Responsive` Glance widget, in-app usage events, unlimited `backgrounds` catalog, `ForegroundSessionTracker`, `BedtimeProtectionEngine`, and AES-256-GCM `.adbak` backup & restore.
+- Added `SizeMode.Responsive` Glance widget, in-app usage events, unlimited `backgrounds` catalog, `ForegroundSessionTracker`, `BedtimeProtectionEngine`, and AES-256-GCM `.adbak` backup & restore.
 
 ### v1.0.1 (CI Fix & Error Log System)
 - Configured `.github/workflows/android-build.yml` for JDK 21, SDK 36, keystore restore, and diagnostic JUnit/Gradle log artifacts.

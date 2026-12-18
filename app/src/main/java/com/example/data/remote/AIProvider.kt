@@ -25,10 +25,21 @@ sealed class AiConnectionTestResult {
     data class Failure(val userSafeMessage: String) : AiConnectionTestResult()
 }
 
+enum class TranslationTargetLanguage(val code: String, val displayNameEn: String) {
+    BENGALI("bn", "Bengali"),
+    ENGLISH("en", "English"),
+}
+
+sealed class AiTranslationResponse {
+    data class Success(val translatedText: String, val modelName: String) : AiTranslationResponse()
+    data class Failure(val userSafeMessage: String) : AiTranslationResponse()
+}
+
 /**
  * Modular AI provider contract. Providers may ONLY select existing verified Dua IDs
- * (or decide to keep the current relevant verified Dua) and must never generate
- * or alter religious texts, translations, or references.
+ * (or decide to keep the current relevant verified Dua) and generate clearly-marked
+ * fallback translations when a user-selected language is missing—never altering
+ * source Arabic text, references, or approved human translations.
  */
 interface AIProvider {
     val protocolName: String
@@ -40,6 +51,12 @@ interface AIProvider {
         topPreferredCategory: String?,
         currentDuaId: String? = null,
     ): AiSelectionResponse
+
+    suspend fun translateDua(
+        config: AiApiConfig,
+        dua: DuaEntity,
+        targetLanguage: TranslationTargetLanguage,
+    ): AiTranslationResponse
 
     suspend fun testConnection(config: AiApiConfig): AiConnectionTestResult
 }

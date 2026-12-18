@@ -63,6 +63,7 @@ fun AppBehaviorAndBedtimeSection(
     recommendedHours: Pair<Int, Int> = 22 to 5,
     availableSleepingDuas: List<DuaEntity>,
     onToggleChangeOnAppOpen: (Boolean) -> Unit,
+    onToggleRefreshOnUnlock: (Boolean) -> Unit = {},
     onToggleBedtimeProtection: (Boolean) -> Unit,
     onToggleBedtimeOverride: (Boolean) -> Unit,
     onUpdateBedtimeWindow: (Int, Int) -> Unit,
@@ -109,6 +110,30 @@ fun AppBehaviorAndBedtimeSection(
                     checked = behavior.changeDuaOnAppOpen,
                     onCheckedChange = onToggleChangeOnAppOpen,
                     modifier = Modifier.testTag("switch_change_dua_on_open"),
+                )
+            }
+
+            HorizontalDivider(color = adaptiveColors.border, modifier = Modifier.padding(vertical = 6.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("আনলকে উইজেট আপডেট (Unlock Refresh)", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "ফোন আনলক করলে অ্যাপ না খুলেই প্রাসঙ্গিক হলে উইজেট হালনাগাদ হয়",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = behavior.refreshOnDeviceUnlock,
+                    onCheckedChange = onToggleRefreshOnUnlock,
+                    modifier = Modifier.testTag("switch_refresh_on_unlock"),
                 )
             }
 

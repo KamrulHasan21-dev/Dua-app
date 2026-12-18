@@ -6,10 +6,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AdaptiveDuaApplication
 import com.example.data.local.db.DuaEntity
+import com.example.data.local.db.FeedbackActionType
 import com.example.data.local.db.RecommendationSource
 import com.example.data.local.db.UsageEventType
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.local.prefs.WidgetConfig
+import com.example.data.remote.TranslationTargetLanguage
 import com.example.data.repository.DuaRepository
 import com.example.data.repository.RecommendationRepository
 import com.example.domain.model.ContextTimeSlot
@@ -17,17 +19,24 @@ import com.example.domain.recommendation.BedtimeProtectionEngine
 import com.example.widget.WidgetPinHelper
 import com.example.widget.WidgetPinOutcome
 import com.example.widget.WidgetUpdater
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class HomeUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isTranslating: Boolean = false,
     val currentDua: DuaEntity? = null,
+    val latestReaction: String? = null,
     val reason: String = "",
     val source: String = "LOCAL",
     val timeSlot: ContextTimeSlot = ContextTimeSlot.current(),
@@ -38,6 +47,7 @@ data class HomeUiState(
     val activeCardPage: Int = 0,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
     private val appContext: Context,
     private val duaRepository: DuaRepository,
@@ -82,6 +92,19 @@ class HomeViewModel(
                     )
                 }
             }
+        }
+
+        viewModelScope.launch {
+            _uiState
+                .map { it.currentDua?.id }
+                .distinctUntilChanged()
+                .flatMapLatest { duaId ->
+                    if (duaId.isNullOrBlank()) flowOf(null)
+                    else duaRepository.observeLatestReactionForDua(duaId)
+                }
+                .collect { reaction ->
+                    _uiState.update { it.copy(latestReaction = reaction) }
+                }
         }
     }
 
@@ -128,6 +151,22 @@ class HomeViewModel(
         }
     }
 
+    fun translateCurrentDuaWithAi(targetLanguage: TranslationTargetLanguage) {
+        val dua = _uiState.value.currentDua ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTranslating = true) }
+            val (updated, notice) = recommendationRepository.translateDuaOnDemand(dua, targetLanguage)
+            WidgetUpdater.updateAllWidgets(appContext)
+            _uiState.update {
+                it.copy(
+                    isTranslating = false,
+                    currentDua = updated,
+                    feedbackBanner = notice,
+                )
+            }
+        }
+    }
+
     fun onDuaDetailOpened(dua: DuaEntity) {
         viewModelScope.launch {
             duaRepository.logUsageEvent(
@@ -146,7 +185,14 @@ class HomeViewModel(
         val dua = _uiState.value.currentDua ?: return
         viewModelScope.launch {
             duaRepository.recordLike(dua, ContextTimeSlot.current().key)
-            _uiState.update { it.copy(feedbackBanner = "পছন্দ সংরক্ষিত হয়েছে — ভবিষ্যৎ সুপারিশে অগ্রাধিকার পাবে") }
+            prefsRepository.bumpWidgetRevision()
+            WidgetUpdater.updateAllWidgets(appContext)
+            _uiState.update {
+                it.copy(
+                    latestReaction = FeedbackActionType.LIKE,
+                    feedbackBanner = "পছন্দ সংরক্ষিত হয়েছে — ভবিষ্যৎ সুপারিশে অগ্রাধিকার পাবে",
+                )
+            }
         }
     }
 
