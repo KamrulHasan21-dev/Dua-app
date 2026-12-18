@@ -40,9 +40,11 @@ import com.example.domain.recommendation.BackgroundSelectorEngine
 import com.example.domain.recommendation.BedtimeProtectionEngine
 import com.example.domain.recommendation.RecommendationEngine
 import com.example.receiver.DeviceUnlockReceiver
+import com.example.widget.AdaptiveDuaGlanceWidget
 import com.example.widget.AdaptiveDuaWidgetReceiver
 import com.example.widget.ResponsiveWidgetTier
 import com.example.widget.WidgetLayoutSpec
+import com.example.widget.WidgetTextFitter
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -58,6 +60,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.IOException
 import java.util.Calendar
 import java.util.concurrent.atomic.AtomicInteger
@@ -75,6 +78,7 @@ private class ArchitectureTestCrypto : SecretCrypto {
 class UmmahApiAndArchitectureTest {
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `native appwidget provider info exposes horizontal and vertical resize handles and bounds`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val receiverComponent = ComponentName(context, AdaptiveDuaWidgetReceiver::class.java)
@@ -112,15 +116,112 @@ class UmmahApiAndArchitectureTest {
         assertEquals("4", attrs["targetCellWidth"])
         assertEquals("2", attrs["targetCellHeight"])
 
-        val minimalCell = WidgetLayoutSpec.fromSize(DpSize(110.dp, 100.dp), WidgetConfig())
+        val minimalCell = WidgetLayoutSpec.fromSize(context, DpSize(110.dp, 100.dp), WidgetConfig())
         assertEquals(ResponsiveWidgetTier.COMPACT, minimalCell.tier)
         assertTrue("Compact bar remains visible at 24dp without clipping", minimalCell.showBottomActions)
         assertTrue("Like/Dislike stay accessible on compact widget", minimalCell.showLikeDislikeControls)
 
-        val largeCell = WidgetLayoutSpec.fromSize(DpSize(340.dp, 260.dp), WidgetConfig())
+        val largeCell = WidgetLayoutSpec.fromSize(context, DpSize(340.dp, 260.dp), WidgetConfig())
         assertEquals(ResponsiveWidgetTier.EXPANDED, largeCell.tier)
         assertTrue(largeCell.showBottomActions)
         assertTrue(largeCell.showSourceReference)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `widget text fitter measures baqarah_201_rabbana with StaticLayout across real widget sizes and bounds bitmaps`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dua = VerifiedSeedDuas.INITIAL_VERIFIED_DUAS.first { it.id == "baqarah_201_rabbana" }
+        val config = WidgetConfig(
+            showArabic = true,
+            showBengaliPronunciation = true,
+            showBengaliMeaning = true,
+            showEnglishTranslation = false,
+            arabicTextSizeSp = 22f,
+            textSizeSp = 14f,
+            lineSpacingMultiplier = 1.32f,
+        )
+
+        val sizes = listOf(
+            DpSize(338.dp, 165.dp),
+            DpSize(250.dp, 110.dp),
+            DpSize(110.dp, 100.dp),
+        )
+        for (widgetSize in sizes) {
+            val fitResult = WidgetTextFitter.fit(context, widgetSize, config, dua)
+            val spec = fitResult.spec
+            assertTrue(
+                "At $widgetSize fitted height (${spec.fittedContentHeightPx}px) must <= available (${spec.availableContentHeightPx}px) or overflow flag set",
+                spec.fittedContentHeightPx <= spec.availableContentHeightPx || spec.isContentOverflowing,
+            )
+            assertTrue(spec.arabicMaxLines >= 1)
+            assertTrue(spec.pronunciationMaxLines >= 1)
+            assertTrue(spec.bengaliMaxLines >= 1)
+            assertTrue(spec.showBottomActions && spec.showLikeDislikeControls)
+
+            val textBmp = AdaptiveDuaGlanceWidget.renderTextSectionsBitmap(fitResult)
+            assertNotNull("Text bitmap should render for $widgetSize", textBmp)
+            assertTrue(
+                "Text bitmap memory (${textBmp!!.allocationByteCount}) must stay under RemoteViews limit",
+                textBmp.allocationByteCount <= 700_000,
+            )
+        }
+
+        // Verify lineSpacingMultiplier genuinely changes StaticLayout measured height when multi-line & unshrunk
+        val spacingTestCfg = config.copy(arabicTextSizeSp = 16f, textSizeSp = 12f)
+        val tightFit = WidgetTextFitter.fit(
+            context,
+            DpSize(220.dp, 360.dp),
+            spacingTestCfg.copy(lineSpacingMultiplier = 1.15f),
+            dua,
+        )
+        val wideFit = WidgetTextFitter.fit(
+            context,
+            DpSize(220.dp, 360.dp),
+            spacingTestCfg.copy(lineSpacingMultiplier = 1.55f),
+            dua,
+        )
+        assertEquals(1.15f, tightFit.spec.lineSpacingMultiplier, 0.01f)
+        assertEquals(1.55f, wideFit.spec.lineSpacingMultiplier, 0.01f)
+        assertTrue(
+            "Wider lineSpacingMultiplier must increase measured content height",
+            wideFit.spec.fittedContentHeightPx > tightFit.spec.fittedContentHeightPx,
+        )
+
+        // Verify system fontScale is respected by TypedValue.applyDimension(COMPLEX_UNIT_SP)
+        val resConfig = android.content.res.Configuration(context.resources.configuration).apply {
+            fontScale = 1.35f
+        }
+        val scaledContext = context.createConfigurationContext(resConfig)
+        val scaledFit = WidgetTextFitter.fit(scaledContext, DpSize(338.dp, 165.dp), config, dua)
+        val normalFit = WidgetTextFitter.fit(context, DpSize(338.dp, 165.dp), config, dua)
+        assertTrue(
+            "Larger system fontScale should shrink fitted font size or mark overflow while respecting bounds",
+            scaledFit.spec.fittedContentHeightPx <= scaledFit.spec.availableContentHeightPx || scaledFit.spec.isContentOverflowing,
+        )
+        assertTrue(
+            scaledFit.spec.arabicFontSizeSp <= normalFit.spec.arabicFontSizeSp || scaledFit.spec.isContentOverflowing,
+        )
+
+        // Verify background bitmap sizing, API >= 31 RGB_565 (no baked corners), and API < 31 baked corners
+        val bgApi31 = AdaptiveDuaGlanceWidget.renderBackgroundBitmapForSize(
+            context = context,
+            config = config.copy(backgroundAlpha = 1.0f),
+            widgetSize = DpSize(338.dp, 165.dp),
+            sdkInt = 31,
+        )
+        assertEquals(android.graphics.Bitmap.Config.RGB_565, bgApi31.config)
+        assertTrue(bgApi31.allocationByteCount <= 720_000)
+
+        val bgApi29 = AdaptiveDuaGlanceWidget.renderBackgroundBitmapForSize(
+            context = context,
+            config = config.copy(backgroundAlpha = 1.0f, cornerRadiusDp = 22f),
+            widgetSize = DpSize(338.dp, 165.dp),
+            sdkInt = 29,
+        )
+        assertEquals(android.graphics.Bitmap.Config.ARGB_8888, bgApi29.config)
+        assertEquals(0, android.graphics.Color.alpha(bgApi29.getPixel(0, 0)))
+        assertTrue(bgApi29.allocationByteCount <= 720_000)
     }
 
     @Test

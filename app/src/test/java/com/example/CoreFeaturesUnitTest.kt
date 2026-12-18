@@ -1,7 +1,9 @@
 package com.example
 
+import android.content.Context
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.db.AppUsageEventEntity
 import com.example.data.local.db.BackgroundItemEntity
 import com.example.data.local.db.DuaEntity
@@ -14,7 +16,6 @@ import com.example.data.local.prefs.AppBehaviorConfig
 import com.example.data.local.prefs.BackgroundUpdateMode
 import com.example.data.local.prefs.PersonalContextConfig
 import com.example.data.local.prefs.WidgetConfig
-import com.example.data.local.prefs.WidgetLanguageMode
 import com.example.data.repository.BuiltInBackgroundCatalog
 import com.example.domain.model.ContextTimeSlot
 import com.example.domain.model.RecommendationContext
@@ -29,13 +30,21 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.util.Calendar
 import kotlin.random.Random
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CoreFeaturesUnitTest {
 
     @Test
     fun `widget layout spec preserves all independent languages, keeps actions visible, and scales long duas`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
         val cfg = WidgetConfig(
             showArabic = true,
             showBengaliMeaning = true,
@@ -45,7 +54,7 @@ class CoreFeaturesUnitTest {
             textSizeSp = 15f,
         )
 
-        val compact = WidgetLayoutSpec.fromSize(DpSize(120.dp, 100.dp), cfg)
+        val compact = WidgetLayoutSpec.fromSize(context, DpSize(120.dp, 100.dp), cfg)
         assertEquals(ResponsiveWidgetTier.COMPACT, compact.tier)
         assertTrue(compact.arabicFontSizeSp <= 17f)
         assertTrue("Selected Arabic never hidden in compact", compact.showArabic)
@@ -55,7 +64,7 @@ class CoreFeaturesUnitTest {
         assertTrue("Bottom action bar visible in compact", compact.showBottomActions)
         assertTrue("Like/Dislike remain visible in compact", compact.showLikeDislikeControls)
 
-        val veryShort = WidgetLayoutSpec.fromSize(DpSize(95.dp, 75.dp), cfg)
+        val veryShort = WidgetLayoutSpec.fromSize(context, DpSize(95.dp, 75.dp), cfg)
         assertTrue("Like/Dislike remain visible even in minimal height", veryShort.showBottomActions)
         assertTrue("Like/Dislike not hidden by height thresholds", veryShort.showLikeDislikeControls)
 
@@ -65,30 +74,31 @@ class CoreFeaturesUnitTest {
             showBengaliPronunciation = false,
             showEnglishTranslation = true,
         )
-        val subsetSpec = WidgetLayoutSpec.fromSize(DpSize(120.dp, 100.dp), customSubset)
+        val subsetSpec = WidgetLayoutSpec.fromSize(context, DpSize(120.dp, 100.dp), customSubset)
         assertFalse(subsetSpec.showArabic)
         assertTrue(subsetSpec.showBengaliMeaning)
         assertFalse(subsetSpec.showPronunciation)
         assertTrue(subsetSpec.showEnglish)
 
-        val medium = WidgetLayoutSpec.fromSize(DpSize(240.dp, 130.dp), cfg)
+        val medium = WidgetLayoutSpec.fromSize(context, DpSize(240.dp, 130.dp), cfg)
         assertEquals(ResponsiveWidgetTier.MEDIUM, medium.tier)
         assertTrue(medium.showLikeDislikeControls)
         assertFalse(medium.showSourceReference)
 
-        val expanded = WidgetLayoutSpec.fromSize(DpSize(310.dp, 260.dp), cfg)
+        val expanded = WidgetLayoutSpec.fromSize(context, DpSize(310.dp, 260.dp), cfg)
         assertEquals(ResponsiveWidgetTier.EXPANDED, expanded.tier)
         assertEquals(24f, expanded.arabicFontSizeSp, 0.01f)
         assertTrue(expanded.showPronunciation)
         assertTrue(expanded.showEnglish)
         assertTrue(expanded.showSourceReference)
+        assertTrue("Expanded fits without overflowing", expanded.fittedContentHeightPx <= expanded.availableContentHeightPx)
 
         val longDua = VerifiedSeedDuas.INITIAL_VERIFIED_DUAS.first().copy(
             arabicText = "اَللّٰهُمَّ أَنْتَ رَبِّيْ لَا إِلٰهَ إِلَّا أَنْتَ خَلَقْتَنِيْ وَأَنَا عَبْدُكَ وَأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ أَعُوْذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ أَبُوْءُ لَكَ بِنِعْمَتِكَ عَلَيَّ وَأَبُوْءُ بِذَنْبِيْ فَاغْفِرْ لِيْ فَإِنَّهُ لَا يَغْفِرُ الذُّنُوْبَ إِلَّا أَنْتَ",
             bengaliMeaning = "হে আল্লাহ! আপনি আমার প্রতিপালক, আপনি ছাড়া কোনো সত্য উপাস্য নেই। আপনি আমাকে সৃষ্টি করেছেন এবং আমি আপনার বান্দা। আমি আমার সাধ্যমতো আপনার অঙ্গীকার ও প্রতিশ্রুতির ওপর রয়েছি। আমি আমার কৃতকর্মের অনিষ্ট থেকে আপনার কাছে আশ্রয় প্রার্থনা করছি।",
             englishTranslation = "O Allah, You are my Lord, none has the right to be worshipped except You. You created me and I am Your servant, and I abide to Your covenant and promise as best I can.",
         )
-        val longMedium = WidgetLayoutSpec.fromSize(DpSize(240.dp, 130.dp), cfg, longDua)
+        val longMedium = WidgetLayoutSpec.fromSize(context, DpSize(240.dp, 130.dp), cfg, longDua)
         assertTrue("Long dua reduces Arabic font size to fit cleanly", longMedium.arabicFontSizeSp < medium.arabicFontSizeSp)
         assertTrue("Long dua marks overflow when full text exceeds widget bounds", longMedium.isContentOverflowing)
         assertTrue(longMedium.arabicMaxLines >= 1)

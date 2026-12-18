@@ -37,12 +37,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle as ComposeTextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,6 +55,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.remember
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.db.DuaEntity
@@ -64,7 +69,7 @@ import com.example.ui.theme.WidgetNavy
 import com.example.ui.theme.WidgetPurple
 import com.example.ui.theme.fontFamilyForKey
 import com.example.widget.ResponsiveWidgetTier
-import com.example.widget.WidgetLayoutSpec
+import com.example.widget.WidgetTextFitter
 import java.io.File
 
 @Composable
@@ -301,29 +306,38 @@ fun LiveWidgetPreviewCard(
         WidgetTextAlign.END -> Alignment.End
     }
 
+    val context = LocalContext.current
+
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         val previewWidth = maxWidth.coerceIn(220.dp, 360.dp)
-        val spec = WidgetLayoutSpec.fromSize(DpSize(previewWidth, 210.dp), config, dua)
+        val previewHeight = 210.dp
+        val fitResult = remember(context, previewWidth, previewHeight, config, dua) {
+            WidgetTextFitter.fit(context, DpSize(previewWidth, previewHeight), config, dua)
+        }
+        val spec = fitResult.spec
+
+        @Suppress("DEPRECATION")
+        val includePadPlatformStyle = PlatformTextStyle(includeFontPadding = true)
 
         Surface(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 185.dp)
+                .width(previewWidth)
+                .height(previewHeight)
                 .testTag("live_widget_preview_card"),
             shape = shape,
             shadowElevation = 6.dp,
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
             color = WidgetNavy,
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 WidgetCardBackgroundLayer(config = config, modifier = Modifier.matchParentSize())
 
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .fillMaxSize()
                         .padding(
                             horizontal = spec.horizontalPaddingDp.dp,
                             vertical = spec.verticalPaddingDp.dp,
@@ -331,7 +345,9 @@ fun LiveWidgetPreviewCard(
                     horizontalAlignment = horizontalAlign,
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = spec.headerHeightDp.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -356,141 +372,168 @@ fun LiveWidgetPreviewCard(
                                     painter = painterResource(id = R.drawable.ic_widget_moon),
                                     contentDescription = null,
                                     tint = textColor.copy(alpha = 0.9f),
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(14.dp),
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                             }
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
                                 contentDescription = null,
                                 tint = textColor.copy(alpha = 0.85f),
-                                modifier = Modifier.size(if (spec.tier == ResponsiveWidgetTier.COMPACT) 14.dp else 16.dp),
+                                modifier = Modifier.size(if (spec.tier == ResponsiveWidgetTier.COMPACT) 13.dp else 16.dp),
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(spec.sectionSpacingDp.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
 
-                    if (dua != null) {
-                        if (spec.showArabic) {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    // Content area: top-aligned & strictly bounded, matching Glance widget
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clipToBounds(),
+                        verticalArrangement = Arrangement.Top,
+                        horizontalAlignment = horizontalAlign,
+                    ) {
+                        if (dua != null) {
+                            if (spec.showArabic && dua.arabicText.isNotBlank()) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                    Text(
+                                        text = dua.arabicText,
+                                        color = textColor,
+                                        style = ComposeTextStyle(
+                                            fontFamily = NotoNaskhArabicFontFamily,
+                                            fontSize = spec.arabicFontSizeSp.sp,
+                                            lineHeight = (spec.arabicFontSizeSp * spec.lineSpacingMultiplier).sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = align,
+                                            platformStyle = includePadPlatformStyle,
+                                        ),
+                                        maxLines = spec.arabicMaxLines,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+
+                            val displayPron = dua.primaryDisplayPronunciation()
+                            if (spec.showPronunciation && displayPron.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(spec.sectionSpacingDp.dp))
                                 Text(
-                                    text = dua.arabicText,
-                                    color = textColor,
-                                    fontFamily = NotoNaskhArabicFontFamily,
-                                    fontSize = spec.arabicFontSizeSp.sp,
-                                    lineHeight = (spec.arabicFontSizeSp * config.lineSpacingMultiplier * 1.1f).sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    text = displayPron,
+                                    color = textColor.copy(alpha = 0.84f),
+                                    style = ComposeTextStyle(
+                                        fontFamily = selectedFont,
+                                        fontStyle = fontStyle,
+                                        fontSize = spec.pronunciationFontSizeSp.sp,
+                                        lineHeight = (spec.pronunciationFontSizeSp * spec.lineSpacingMultiplier).sp,
+                                        textAlign = align,
+                                        platformStyle = includePadPlatformStyle,
+                                    ),
+                                    maxLines = spec.pronunciationMaxLines,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            val (bnText, _) = dua.effectiveBengaliMeaning()
+                            val (enText, _) = dua.effectiveEnglishTranslation()
+
+                            if (spec.showBengaliMeaning) {
+                                val meaningText = bnText.ifBlank { "বাংলা অনুবাদ অনুপলব্ধ" }
+                                Spacer(modifier = Modifier.height(spec.sectionSpacingDp.dp))
+                                Text(
+                                    text = meaningText,
+                                    color = textColor.copy(alpha = if (bnText.isNotBlank()) 0.90f else 0.72f),
+                                    style = ComposeTextStyle(
+                                        fontFamily = selectedFont,
+                                        fontStyle = fontStyle,
+                                        fontSize = spec.bodyFontSizeSp.sp,
+                                        lineHeight = (spec.bodyFontSizeSp * spec.lineSpacingMultiplier).sp,
+                                        fontWeight = weight,
+                                        textAlign = align,
+                                        platformStyle = includePadPlatformStyle,
+                                    ),
+                                    maxLines = spec.bengaliMaxLines,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            if (spec.showEnglish) {
+                                val engDisplay = enText.ifBlank { "English translation unavailable" }
+                                Spacer(modifier = Modifier.height(spec.sectionSpacingDp.dp))
+                                Text(
+                                    text = engDisplay,
+                                    color = textColor.copy(alpha = if (enText.isNotBlank()) 0.86f else 0.72f),
+                                    style = ComposeTextStyle(
+                                        fontFamily = if (config.fontFamily in listOf("Serif", "Monospace", "Cursive")) selectedFont else fontFamilyForKey("Inter"),
+                                        fontStyle = fontStyle,
+                                        fontSize = spec.englishFontSizeSp.sp,
+                                        lineHeight = (spec.englishFontSizeSp * spec.lineSpacingMultiplier).sp,
+                                        fontWeight = weight,
+                                        textAlign = align,
+                                        platformStyle = includePadPlatformStyle,
+                                    ),
+                                    maxLines = spec.englishMaxLines,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            if (spec.showAiNotice) {
+                                Spacer(modifier = Modifier.height(1.dp))
+                                Text(
+                                    text = "✦ AI অনুবাদ",
+                                    color = textColor.copy(alpha = 0.78f),
+                                    fontSize = 8.5.sp,
                                     textAlign = align,
-                                    maxLines = spec.arabicMaxLines,
+                                    maxLines = 1,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            if (spec.showSourceReference) {
+                                Spacer(modifier = Modifier.height(1.dp))
+                                Text(
+                                    text = dua.sourceReference,
+                                    color = textColor.copy(alpha = 0.72f),
+                                    fontFamily = fontFamilyForKey("Inter"),
+                                    fontSize = 9.sp,
+                                    textAlign = align,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
-
-                        val displayPron = dua.primaryDisplayPronunciation()
-                        if (spec.showPronunciation && displayPron.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(spec.sectionSpacingDp.dp))
-                            Text(
-                                text = displayPron,
-                                color = textColor.copy(alpha = 0.82f),
-                                fontFamily = selectedFont,
-                                fontStyle = fontStyle,
-                                fontSize = (spec.bodyFontSizeSp - 1f).coerceAtLeast(9f).sp,
-                                lineHeight = ((spec.bodyFontSizeSp - 1f).coerceAtLeast(9f) * config.lineSpacingMultiplier).sp,
-                                textAlign = align,
-                                maxLines = spec.pronunciationMaxLines,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-
-                        val (bnText, bnIsAi) = dua.effectiveBengaliMeaning()
-                        val (enText, enIsAi) = dua.effectiveEnglishTranslation()
-                        var shownAiNotice = false
-
-                        if (spec.showBengaliMeaning) {
-                            val meaningText = bnText.ifBlank { "বাংলা অনুবাদ অনুপলব্ধ" }
-                            Spacer(modifier = Modifier.height(spec.sectionSpacingDp.dp))
-                            Text(
-                                text = meaningText,
-                                color = textColor.copy(alpha = if (bnText.isNotBlank()) 0.92f else 0.72f),
-                                fontFamily = selectedFont,
-                                fontStyle = fontStyle,
-                                fontSize = spec.bodyFontSizeSp.sp,
-                                lineHeight = (spec.bodyFontSizeSp * config.lineSpacingMultiplier).sp,
-                                fontWeight = weight,
-                                textAlign = align,
-                                maxLines = spec.bengaliMaxLines,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            if (bnIsAi) shownAiNotice = true
-                        }
-
-                        if (spec.showEnglish) {
-                            val engDisplay = enText.ifBlank { "English translation unavailable" }
-                            Spacer(modifier = Modifier.height(spec.sectionSpacingDp.dp))
-                            Text(
-                                text = engDisplay,
-                                color = textColor.copy(alpha = if (enText.isNotBlank()) 0.84f else 0.7f),
-                                fontFamily = if (config.fontFamily in listOf("Serif", "Monospace", "Cursive")) selectedFont else fontFamilyForKey("Inter"),
-                                fontStyle = fontStyle,
-                                fontSize = (spec.bodyFontSizeSp - 0.5f).coerceAtLeast(9f).sp,
-                                lineHeight = ((spec.bodyFontSizeSp - 0.5f).coerceAtLeast(9f) * config.lineSpacingMultiplier).sp,
-                                fontWeight = weight,
-                                textAlign = align,
-                                maxLines = spec.englishMaxLines,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            if (enIsAi) shownAiNotice = true
-                        }
-
-                        if (shownAiNotice) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "✦ AI অনুবাদ",
-                                color = textColor.copy(alpha = 0.78f),
-                                fontSize = 10.sp,
-                                textAlign = align,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-
-                        if (spec.isContentOverflowing) {
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = "সম্পূর্ণ দোয়া দেখুন ↗",
-                                color = textColor.copy(alpha = 0.92f),
-                                fontFamily = selectedFont,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 10.sp,
-                                textAlign = align,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else if (spec.showSourceReference) {
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = dua.sourceReference,
-                                color = textColor.copy(alpha = 0.72f),
-                                fontFamily = fontFamilyForKey("Inter"),
-                                fontSize = 10.sp,
-                                textAlign = align,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
                     }
 
+                    // Fixed overflow prompt OUTSIDE clipped content column
+                    if (spec.isContentOverflowing && dua != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "সম্পূর্ণ দোয়া দেখুন ↗",
+                            color = textColor,
+                            fontFamily = selectedFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.5.sp,
+                            textAlign = align,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height((spec.overflowRowHeightDp - 2f).coerceAtLeast(13f).dp),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
                     if (spec.showBottomActions) {
-                        Spacer(modifier = Modifier.height(6.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(24.dp),
+                                .height(spec.bottomBarHeightDp.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

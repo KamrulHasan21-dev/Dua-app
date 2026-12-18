@@ -6,19 +6,34 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.text.LineBreaker
 import android.net.Uri
 import android.os.Build
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristic
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.DisplayMetrics
+import android.util.TypedValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.res.ResourcesCompat
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
@@ -59,9 +74,10 @@ import com.example.data.local.prefs.WidgetTextAlign
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 enum class ResponsiveWidgetTier {
     COMPACT,
@@ -69,12 +85,25 @@ enum class ResponsiveWidgetTier {
     EXPANDED,
 }
 
+data class MeasuredWidgetSection(
+    val key: String,
+    val text: String,
+    val fontSizeSp: Float,
+    val maxLines: Int,
+    val neededLines: Int,
+    val layout: StaticLayout,
+    val colorArgb: Int,
+    val topSpacerPx: Int,
+)
+
 data class WidgetLayoutSpec(
     val tier: ResponsiveWidgetTier,
     val horizontalPaddingDp: Int,
     val verticalPaddingDp: Int,
     val arabicFontSizeSp: Float,
     val bodyFontSizeSp: Float,
+    val pronunciationFontSizeSp: Float,
+    val englishFontSizeSp: Float,
     val titleFontSizeSp: Float,
     val arabicMaxLines: Int,
     val bengaliMaxLines: Int,
@@ -90,207 +119,604 @@ data class WidgetLayoutSpec(
     val showLikeDislikeControls: Boolean,
     val isContentOverflowing: Boolean = false,
     val sectionSpacingDp: Int = 3,
+    val lineSpacingMultiplier: Float = 1.32f,
+    val availableWidthDp: Float = 0f,
+    val availableContentHeightDp: Float = 0f,
+    val fittedContentHeightDp: Float = 0f,
+    val availableWidthPx: Int = 0,
+    val availableContentHeightPx: Int = 0,
+    val fittedContentHeightPx: Int = 0,
+    val overflowRowHeightDp: Float = 16f,
+    val headerHeightDp: Float = 24f,
+    val bottomBarHeightDp: Float = 24f,
+    val showAiNotice: Boolean = false,
 ) {
     companion object {
-        private fun estimateLines(charCount: Int, availWidthDp: Float, fontSizeSp: Float): Int {
-            if (charCount <= 0) return 0
-            val charsPerLine = max(7f, availWidthDp / (fontSizeSp * 0.54f))
-            return ceil(charCount / charsPerLine).toInt().coerceAtLeast(1)
-        }
-
         fun fromSize(
+            context: Context,
             size: DpSize,
             config: WidgetConfig,
             dua: DuaEntity? = null,
-        ): WidgetLayoutSpec {
-            val w = size.width.value
-            val h = size.height.value
-            val tier = when {
-                w < 190f || h < 120f -> ResponsiveWidgetTier.COMPACT
-                h >= 200f && w >= 220f -> ResponsiveWidgetTier.EXPANDED
-                else -> ResponsiveWidgetTier.MEDIUM
-            }
+        ): WidgetLayoutSpec = WidgetTextFitter.fit(context, size, config, dua).spec
+    }
+}
 
-            var horizPad = when (tier) {
-                ResponsiveWidgetTier.COMPACT -> if (w < 145f) 8 else 10
-                ResponsiveWidgetTier.MEDIUM -> 12
-                ResponsiveWidgetTier.EXPANDED -> 14
-            }
-            var vertPad = when (tier) {
-                ResponsiveWidgetTier.COMPACT -> if (h < 115f) 5 else 7
-                ResponsiveWidgetTier.MEDIUM -> 9
-                ResponsiveWidgetTier.EXPANDED -> 11
-            }
-            var spacing = when (tier) {
-                ResponsiveWidgetTier.COMPACT -> 2
-                ResponsiveWidgetTier.MEDIUM -> 3
-                ResponsiveWidgetTier.EXPANDED -> 4
-            }
+data class WidgetFitResult(
+    val spec: WidgetLayoutSpec,
+    val sections: List<MeasuredWidgetSection>,
+    val accessibleText: String,
+)
 
-            // Like & Dislike and compact bottom controls must stay visible in EVERY supported widget size
-            val showBottomActions = true
-            val showLikeDislike = true
+object WidgetTextFitter {
 
-            var arabicSp = when (tier) {
-                ResponsiveWidgetTier.COMPACT -> min(config.arabicTextSizeSp, if (w < 145f) 14f else 16.5f)
-                ResponsiveWidgetTier.MEDIUM -> min(config.arabicTextSizeSp, if (w >= 280f) 21.5f else 19f)
-                ResponsiveWidgetTier.EXPANDED -> if (h >= 250f) config.arabicTextSizeSp else min(config.arabicTextSizeSp, 23f)
-            }
-            var bodySp = when (tier) {
-                ResponsiveWidgetTier.COMPACT -> min(config.textSizeSp, 11f)
-                ResponsiveWidgetTier.MEDIUM -> config.textSizeSp.coerceIn(11f, 14.5f)
-                ResponsiveWidgetTier.EXPANDED -> config.textSizeSp
-            }
-            var titleSp = when (tier) {
-                ResponsiveWidgetTier.COMPACT -> 10f
-                ResponsiveWidgetTier.MEDIUM -> 11.5f
-                ResponsiveWidgetTier.EXPANDED -> 12.5f
-            }
+    private const val MIN_ARABIC_SP = 9f
+    private const val MIN_BODY_SP = 9f
+    private const val OVERFLOW_CTA_TEXT = "সম্পূর্ণ দোয়া দেখুন ↗"
+    private const val AI_NOTICE_TEXT = "✦ AI অনুবাদ"
 
-            // Strictly preserve all four independent user-selected language toggles across all widget sizes
-            val showArabic = config.effectiveShowArabic()
-            val showBengaliMeaning = config.effectiveShowBengaliMeaning()
-            val showPron = config.effectiveShowBengaliPronunciation()
-            val showEnglish = config.effectiveShowEnglish()
+    private const val SAMPLE_ARABIC = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
+    private const val SAMPLE_PRON = "বিসমিল্লাহির রাহমানির রাহীম"
+    private const val SAMPLE_BN = "পরম করুণাময় অসীম দয়ালু আল্লাহর নামে।"
+    private const val SAMPLE_EN = "In the name of Allah, the Entirely Merciful."
+    private const val SAMPLE_SOURCE = "Quran 1:1"
 
-            var showSource = tier == ResponsiveWidgetTier.EXPANDED
-            var showMoon = tier != ResponsiveWidgetTier.COMPACT
+    private data class CandidateSection(
+        val key: String,
+        val text: String,
+        val fontSizeSp: Float,
+        val paint: TextPaint,
+        val alignment: Layout.Alignment,
+        val textDir: TextDirectionHeuristic,
+        val colorArgb: Int,
+        val isLanguageSection: Boolean,
+        val fullLayout: StaticLayout,
+    )
 
-            val arabicLen = if (showArabic) (dua?.arabicText?.length ?: 35) else 0
-            val pronLen = if (showPron) (dua?.primaryDisplayPronunciation()?.length ?: 0) else 0
-            val bnText = dua?.effectiveBengaliMeaning()?.first.orEmpty()
-            val enText = dua?.effectiveEnglishTranslation()?.first.orEmpty()
-            val bnLen = if (showBengaliMeaning) (if (dua == null) 40 else bnText.length) else 0
-            val enLen = if (showEnglish) (if (dua == null) 38 else enText.length) else 0
-            val hasAiNotice = (showBengaliMeaning && dua?.effectiveBengaliMeaning()?.second == true) ||
-                (showEnglish && dua?.effectiveEnglishTranslation()?.second == true)
+    fun fit(
+        context: Context,
+        size: DpSize,
+        config: WidgetConfig,
+        dua: DuaEntity? = null,
+    ): WidgetFitResult {
+        val dm = context.resources.displayMetrics
+        val w = if (size.width.value.isFinite() && size.width.value > 0f) size.width.value else 250f
+        val h = if (size.height.value.isFinite() && size.height.value > 0f) size.height.value else 130f
 
-            var effectiveLineSpacing = config.lineSpacingMultiplier.coerceIn(1.1f, 1.7f)
-
-            fun estimateContentHeight(): Float {
-                val availW = (w - horizPad * 2f).coerceAtLeast(64f)
-                var total = 0f
-                if (arabicLen > 0) {
-                    total += estimateLines(arabicLen, availW, arabicSp) * (arabicSp * effectiveLineSpacing * 1.05f)
-                }
-                if (pronLen > 0) {
-                    val pronSp = max(8.5f, bodySp - 1f)
-                    total += spacing + estimateLines(pronLen, availW, pronSp) * (pronSp * effectiveLineSpacing)
-                }
-                if (bnLen > 0) {
-                    total += spacing + estimateLines(bnLen, availW, bodySp) * (bodySp * effectiveLineSpacing)
-                }
-                if (enLen > 0) {
-                    val enSp = max(8.5f, bodySp - 0.5f)
-                    total += spacing + estimateLines(enLen, availW, enSp) * (enSp * effectiveLineSpacing)
-                }
-                if (hasAiNotice) {
-                    total += 12f
-                }
-                if (showSource) {
-                    total += spacing + 13f
-                }
-                return total
-            }
-
-            fun availableContentHeight(): Float {
-                val headerH = if (config.showTitle) 21f else 18f
-                val bottomH = if (tier == ResponsiveWidgetTier.COMPACT) 22f else 24f
-                return (h - (vertPad * 2f) - headerH - bottomH - 4f).coerceAtLeast(32f)
-            }
-
-            // Iteratively adapt decorative chrome, padding, spacing, and typography—NEVER hide selected languages
-            if (estimateContentHeight() > availableContentHeight()) {
-                showMoon = false
-                if (estimateContentHeight() > availableContentHeight()) {
-                    showSource = false
-                }
-                spacing = max(1, spacing - 2)
-                vertPad = max(4, vertPad - 3)
-                horizPad = max(6, horizPad - 2)
-                effectiveLineSpacing = min(effectiveLineSpacing, 1.18f)
-                titleSp = max(9f, titleSp - 1f)
-
-                var steps = 0
-                while (estimateContentHeight() > availableContentHeight() && steps < 18) {
-                    if (arabicSp > 9.5f) arabicSp = max(9.5f, arabicSp - 1.1f)
-                    if (bodySp > 8.5f) bodySp = max(8.5f, bodySp - 0.65f)
-                    steps++
-                }
-            }
-
-            val finalAvailW = (w - horizPad * 2f).coerceAtLeast(64f)
-            val neededArabic = estimateLines(arabicLen, finalAvailW, arabicSp)
-            val neededPron = estimateLines(pronLen, finalAvailW, max(8.5f, bodySp - 1f))
-            val neededBn = estimateLines(bnLen, finalAvailW, bodySp)
-            val neededEn = estimateLines(enLen, finalAvailW, max(8.5f, bodySp - 0.5f))
-
-            val overflowing = dua != null && estimateContentHeight() > availableContentHeight()
-
-            val (allocAr, allocPron, allocBn, allocEn) = if (!overflowing) {
-                listOf(
-                    max(2, neededArabic + 1).coerceAtMost(30),
-                    max(1, neededPron + 1).coerceAtMost(18),
-                    max(2, neededBn + 1).coerceAtMost(24),
-                    max(1, neededEn + 1).coerceAtMost(24),
-                )
-            } else {
-                // Distribute vertical line budget proportionally so every selected language stays visible
-                // while leaving room for the "Open full Dua" prompt
-                val usableHeight = (availableContentHeight() - 15f - if (hasAiNotice) 12f else 0f).coerceAtLeast(24f)
-                val lineHeights = listOf(
-                    if (neededArabic > 0) arabicSp * effectiveLineSpacing else 0f,
-                    if (neededPron > 0) max(8.5f, bodySp - 1f) * effectiveLineSpacing else 0f,
-                    if (neededBn > 0) bodySp * effectiveLineSpacing else 0f,
-                    if (neededEn > 0) max(8.5f, bodySp - 0.5f) * effectiveLineSpacing else 0f,
-                )
-                val activeCount = lineHeights.count { it > 0f }.coerceAtLeast(1)
-                val avgLineH = lineHeights.filter { it > 0f }.average().toFloat().coerceAtLeast(10f)
-                val totalLineBudget = max(activeCount, (usableHeight / avgLineH).toInt())
-                val rawNeeds = listOf(neededArabic, neededPron, neededBn, neededEn)
-                val totalNeed = rawNeeds.sum().coerceAtLeast(1)
-
-                val allocated = IntArray(4) { idx ->
-                    if (rawNeeds[idx] == 0) 0
-                    else max(1, ((rawNeeds[idx].toFloat() / totalNeed) * totalLineBudget).toInt())
-                }
-                // Trim excess if sum exceeded budget while preserving >=1 line per selected non-empty section
-                while (allocated.sum() > totalLineBudget && allocated.any { it > 1 }) {
-                    val maxIdx = allocated.indices.maxByOrNull { allocated[it] } ?: break
-                    if (allocated[maxIdx] > 1) allocated[maxIdx]-- else break
-                }
-                listOf(allocated[0], allocated[1], allocated[2], allocated[3])
-            }
-
-            return WidgetLayoutSpec(
-                tier = tier,
-                horizontalPaddingDp = horizPad,
-                verticalPaddingDp = vertPad,
-                arabicFontSizeSp = arabicSp,
-                bodyFontSizeSp = bodySp,
-                titleFontSizeSp = titleSp,
-                arabicMaxLines = allocAr.coerceAtLeast(if (showArabic) 1 else 0),
-                bengaliMaxLines = allocBn.coerceAtLeast(if (showBengaliMeaning) 1 else 0),
-                englishMaxLines = allocEn.coerceAtLeast(if (showEnglish) 1 else 0),
-                pronunciationMaxLines = allocPron.coerceAtLeast(if (showPron) 1 else 0),
-                showArabic = showArabic,
-                showBengaliMeaning = showBengaliMeaning,
-                showPronunciation = showPron,
-                showEnglish = showEnglish,
-                showSourceReference = showSource,
-                showDecorativeMoon = showMoon,
-                showBottomActions = showBottomActions,
-                showLikeDislikeControls = showLikeDislike,
-                isContentOverflowing = overflowing,
-                sectionSpacingDp = spacing,
-            )
+        val tier = when {
+            w < 190f || h < 120f -> ResponsiveWidgetTier.COMPACT
+            h >= 200f && w >= 220f -> ResponsiveWidgetTier.EXPANDED
+            else -> ResponsiveWidgetTier.MEDIUM
         }
+
+        var horizPadDp = when (tier) {
+            ResponsiveWidgetTier.COMPACT -> if (w < 145f) 8 else 10
+            ResponsiveWidgetTier.MEDIUM -> 12
+            ResponsiveWidgetTier.EXPANDED -> 14
+        }
+        var vertPadDp = when (tier) {
+            ResponsiveWidgetTier.COMPACT -> if (h < 115f) 5 else 7
+            ResponsiveWidgetTier.MEDIUM -> 8
+            ResponsiveWidgetTier.EXPANDED -> 10
+        }
+        var spacingDp = when (tier) {
+            ResponsiveWidgetTier.COMPACT -> 2
+            ResponsiveWidgetTier.MEDIUM -> 3
+            ResponsiveWidgetTier.EXPANDED -> 4
+        }
+
+        val showBottomActions = true
+        val showLikeDislike = true
+        var titleSp = when (tier) {
+            ResponsiveWidgetTier.COMPACT -> 10f
+            ResponsiveWidgetTier.MEDIUM -> 11.5f
+            ResponsiveWidgetTier.EXPANDED -> 12.5f
+        }
+
+        // Preserve all four independent user-selected language toggles across all widget sizes
+        val showArabic = config.effectiveShowArabic()
+        val showBengaliMeaning = config.effectiveShowBengaliMeaning()
+        val showPronunciation = config.effectiveShowBengaliPronunciation()
+        val showEnglish = config.effectiveShowEnglish()
+
+        var showMoon = tier != ResponsiveWidgetTier.COMPACT
+        var showSource = tier == ResponsiveWidgetTier.EXPANDED
+
+        val arabicText = if (showArabic) (dua?.arabicText ?: SAMPLE_ARABIC) else ""
+        val pronText = if (showPronunciation) (dua?.primaryDisplayPronunciation() ?: SAMPLE_PRON) else ""
+        val (bnRaw, bnIsAi) = dua?.effectiveBengaliMeaning() ?: (SAMPLE_BN to false)
+        val (enRaw, enIsAi) = dua?.effectiveEnglishTranslation() ?: (SAMPLE_EN to false)
+        val bnText = if (showBengaliMeaning) bnRaw.ifBlank { "বাংলা অনুবাদ অনুপলব্ধ" } else ""
+        val enText = if (showEnglish) enRaw.ifBlank { "English translation unavailable" } else ""
+        val showAiNotice = (showBengaliMeaning && bnIsAi) || (showEnglish && enIsAi)
+        val sourceRefText = dua?.sourceReference ?: SAMPLE_SOURCE
+
+        val lineSpacingMult = config.lineSpacingMultiplier.coerceIn(1.05f, 1.8f)
+
+        val baseColor = config.textColorHex.toInt()
+        val arabicColorArgb = baseColor
+        val secondaryColorArgb = applyAlpha(baseColor, 0.90f)
+        val pronColorArgb = applyAlpha(baseColor, 0.84f)
+        val englishColorArgb = applyAlpha(baseColor, 0.86f)
+        val noticeColorArgb = applyAlpha(baseColor, 0.78f)
+        val unavailableColorArgb = applyAlpha(baseColor, 0.72f)
+
+        val layoutAlignment = when (config.textAlign) {
+            WidgetTextAlign.START -> Layout.Alignment.ALIGN_NORMAL
+            WidgetTextAlign.CENTER -> Layout.Alignment.ALIGN_CENTER
+            WidgetTextAlign.END -> Layout.Alignment.ALIGN_OPPOSITE
+        }
+
+        val arabicTypeface = resolveTypeface(context, "Noto Naskh Arabic", bold = true, italic = false)
+        val bodyBold = config.fontWeight == WidgetFontWeight.BOLD
+        val bodyMedium = config.fontWeight == WidgetFontWeight.MEDIUM
+        val bodyTypeface = resolveTypeface(
+            context = context,
+            familyKey = config.fontFamily,
+            bold = bodyBold,
+            medium = bodyMedium,
+            italic = config.isItalic,
+        )
+        val pronTypeface = resolveTypeface(
+            context = context,
+            familyKey = config.fontFamily,
+            bold = false,
+            medium = false,
+            italic = config.isItalic,
+        )
+        val enFamilyKey = if (config.fontFamily in listOf("Serif", "Monospace", "Cursive")) config.fontFamily else "Inter"
+        val enTypeface = resolveTypeface(
+            context = context,
+            familyKey = enFamilyKey,
+            bold = bodyBold,
+            medium = bodyMedium,
+            italic = config.isItalic,
+        )
+        val noticeTypeface = resolveTypeface(context, "Inter", bold = false, italic = false)
+
+        val widgetWidthPx = dpToPx(w, dm)
+        val widgetHeightPx = dpToPx(h, dm)
+        val barHeightDp = if (tier == ResponsiveWidgetTier.COMPACT) 22f else 24f
+        val bottomBarHeightPx = dpToPx(barHeightDp, dm)
+        val headerBtnDp = if (tier == ResponsiveWidgetTier.COMPACT) 22f else 26f
+        val headerSpacerPx = dpToPx(2f, dm)
+        val bottomBarSpacerPx = dpToPx(2f, dm)
+
+        val ctaPaint = createTextPaint(dm, 9.5f, resolveTypeface(context, config.fontFamily, bold = true, italic = false), baseColor)
+        val ctaLayout = buildStaticLayout(
+            text = OVERFLOW_CTA_TEXT,
+            paint = ctaPaint,
+            widthPx = max(dpToPx(48f, dm), widgetWidthPx - dpToPx(16f, dm)),
+            alignment = layoutAlignment,
+            lineSpacingMultiplier = 1.0f,
+            maxLines = 1,
+            textDir = TextDirectionHeuristics.LTR,
+        )
+        val overflowRowHeightPx = max(dpToPx(14f, dm), ctaLayout.height) + dpToPx(2f, dm)
+
+        fun computeHeaderHeightPx(hPadDp: Int, tSp: Float, moon: Boolean): Int {
+            val btnPx = dpToPx(headerBtnDp, dm)
+            if (!config.showTitle) return btnPx
+            val iconsReservePx = dpToPx(if (moon) 48f else 30f, dm)
+            val titleAvailW = (widgetWidthPx - 2 * dpToPx(hPadDp.toFloat(), dm) - iconsReservePx).coerceAtLeast(dpToPx(40f, dm))
+            val titlePaint = createTextPaint(dm, tSp, bodyTypeface, secondaryColorArgb)
+            val titleLayout = buildStaticLayout(
+                text = dua?.titleBn?.ifBlank { "দোয়া" } ?: "দোয়া",
+                paint = titlePaint,
+                widthPx = titleAvailW,
+                alignment = Layout.Alignment.ALIGN_NORMAL,
+                lineSpacingMultiplier = 1.0f,
+                maxLines = 1,
+                textDir = TextDirectionHeuristics.FIRSTSTRONG_LTR,
+            )
+            return max(btnPx, titleLayout.height)
+        }
+
+        fun computeAvailWidthPx(hPadDp: Int): Int =
+            (widgetWidthPx - 2 * dpToPx(hPadDp.toFloat(), dm)).coerceAtLeast(dpToPx(48f, dm))
+
+        fun computeBaseAvailHeightPx(vPadDp: Int, hdrPx: Int): Int =
+            (widgetHeightPx - 2 * dpToPx(vPadDp.toFloat(), dm) - hdrPx - headerSpacerPx - bottomBarSpacerPx - bottomBarHeightPx)
+                .coerceAtLeast(dpToPx(16f, dm))
+
+        fun measureCandidates(
+            availW: Int,
+            arSp: Float,
+            bSp: Float,
+            includeSource: Boolean,
+        ): List<CandidateSection> {
+            val list = mutableListOf<CandidateSection>()
+            if (showArabic && arabicText.isNotBlank()) {
+                val p = createTextPaint(dm, arSp, arabicTypeface, arabicColorArgb)
+                list += CandidateSection(
+                    key = "arabic",
+                    text = arabicText,
+                    fontSizeSp = arSp,
+                    paint = p,
+                    alignment = layoutAlignment,
+                    textDir = TextDirectionHeuristics.FIRSTSTRONG_LTR,
+                    colorArgb = arabicColorArgb,
+                    isLanguageSection = true,
+                    fullLayout = buildStaticLayout(arabicText, p, availW, layoutAlignment, lineSpacingMult, Int.MAX_VALUE, TextDirectionHeuristics.FIRSTSTRONG_LTR),
+                )
+            }
+            if (showPronunciation && pronText.isNotBlank()) {
+                val pronSp = max(MIN_BODY_SP, bSp - 1f)
+                val p = createTextPaint(dm, pronSp, pronTypeface, pronColorArgb)
+                list += CandidateSection(
+                    key = "pronunciation",
+                    text = pronText,
+                    fontSizeSp = pronSp,
+                    paint = p,
+                    alignment = layoutAlignment,
+                    textDir = TextDirectionHeuristics.LTR,
+                    colorArgb = pronColorArgb,
+                    isLanguageSection = true,
+                    fullLayout = buildStaticLayout(pronText, p, availW, layoutAlignment, lineSpacingMult, Int.MAX_VALUE, TextDirectionHeuristics.LTR),
+                )
+            }
+            if (showBengaliMeaning) {
+                val col = if (bnRaw.isNotBlank()) secondaryColorArgb else unavailableColorArgb
+                val p = createTextPaint(dm, bSp, bodyTypeface, col)
+                list += CandidateSection(
+                    key = "bengali",
+                    text = bnText,
+                    fontSizeSp = bSp,
+                    paint = p,
+                    alignment = layoutAlignment,
+                    textDir = TextDirectionHeuristics.LTR,
+                    colorArgb = col,
+                    isLanguageSection = true,
+                    fullLayout = buildStaticLayout(bnText, p, availW, layoutAlignment, lineSpacingMult, Int.MAX_VALUE, TextDirectionHeuristics.LTR),
+                )
+            }
+            if (showEnglish) {
+                val enSp = max(MIN_BODY_SP, bSp - 0.5f)
+                val col = if (enRaw.isNotBlank()) englishColorArgb else unavailableColorArgb
+                val p = createTextPaint(dm, enSp, enTypeface, col)
+                list += CandidateSection(
+                    key = "english",
+                    text = enText,
+                    fontSizeSp = enSp,
+                    paint = p,
+                    alignment = layoutAlignment,
+                    textDir = TextDirectionHeuristics.LTR,
+                    colorArgb = col,
+                    isLanguageSection = true,
+                    fullLayout = buildStaticLayout(enText, p, availW, layoutAlignment, lineSpacingMult, Int.MAX_VALUE, TextDirectionHeuristics.LTR),
+                )
+            }
+            if (showAiNotice) {
+                val p = createTextPaint(dm, 8.5f, noticeTypeface, noticeColorArgb)
+                list += CandidateSection(
+                    key = "ai_notice",
+                    text = AI_NOTICE_TEXT,
+                    fontSizeSp = 8.5f,
+                    paint = p,
+                    alignment = layoutAlignment,
+                    textDir = TextDirectionHeuristics.LTR,
+                    colorArgb = noticeColorArgb,
+                    isLanguageSection = false,
+                    fullLayout = buildStaticLayout(AI_NOTICE_TEXT, p, availW, layoutAlignment, 1.0f, 1, TextDirectionHeuristics.LTR),
+                )
+            }
+            if (includeSource && sourceRefText.isNotBlank()) {
+                val p = createTextPaint(dm, 9f, noticeTypeface, unavailableColorArgb)
+                list += CandidateSection(
+                    key = "source",
+                    text = sourceRefText,
+                    fontSizeSp = 9f,
+                    paint = p,
+                    alignment = layoutAlignment,
+                    textDir = TextDirectionHeuristics.LTR,
+                    colorArgb = unavailableColorArgb,
+                    isLanguageSection = false,
+                    fullLayout = buildStaticLayout(sourceRefText, p, availW, layoutAlignment, 1.0f, 1, TextDirectionHeuristics.LTR),
+                )
+            }
+            return list
+        }
+
+        fun totalCandidatesHeightPx(candidates: List<CandidateSection>, spDp: Int): Int {
+            if (candidates.isEmpty()) return 0
+            val spacingPx = dpToPx(spDp.toFloat(), dm)
+            val minorPx = dpToPx(1f, dm)
+            var sum = 0
+            candidates.forEachIndexed { idx, sec ->
+                if (idx > 0) {
+                    sum += if (sec.isLanguageSection) spacingPx else minorPx
+                }
+                sum += sec.fullLayout.height
+            }
+            return sum
+        }
+
+        // Step 1: Start from user's configured font sizes
+        var arabicSp = config.arabicTextSizeSp.coerceAtLeast(MIN_ARABIC_SP)
+        var bodySp = config.textSizeSp.coerceAtLeast(MIN_BODY_SP)
+
+        var availW = computeAvailWidthPx(horizPadDp)
+        var headerPx = computeHeaderHeightPx(horizPadDp, titleSp, showMoon)
+        var baseAvailHeightPx = computeBaseAvailHeightPx(vertPadDp, headerPx)
+        var candidates = measureCandidates(availW, arabicSp, bodySp, showSource)
+
+        // Step 2: Reclaim optional chrome/padding only if configured size doesn't fit cleanly
+        if (totalCandidatesHeightPx(candidates, spacingDp) > baseAvailHeightPx) {
+            showMoon = false
+            headerPx = computeHeaderHeightPx(horizPadDp, titleSp, false)
+            baseAvailHeightPx = computeBaseAvailHeightPx(vertPadDp, headerPx)
+
+            if (showSource && totalCandidatesHeightPx(candidates, spacingDp) > baseAvailHeightPx) {
+                showSource = false
+                candidates = measureCandidates(availW, arabicSp, bodySp, false)
+            }
+
+            if (totalCandidatesHeightPx(candidates, spacingDp) > baseAvailHeightPx) {
+                spacingDp = max(1, spacingDp - 1)
+                vertPadDp = max(4, vertPadDp - 2)
+                horizPadDp = max(6, horizPadDp - 2)
+                titleSp = max(9f, titleSp - 1f)
+                availW = computeAvailWidthPx(horizPadDp)
+                headerPx = computeHeaderHeightPx(horizPadDp, titleSp, showMoon)
+                baseAvailHeightPx = computeBaseAvailHeightPx(vertPadDp, headerPx)
+                candidates = measureCandidates(availW, arabicSp, bodySp, showSource)
+            }
+
+            // Step 3: Shrink Arabic and body sizes smoothly down to ~9sp until total measured height fits
+            var step = 0
+            while (
+                totalCandidatesHeightPx(candidates, spacingDp) > baseAvailHeightPx &&
+                (arabicSp > MIN_ARABIC_SP || bodySp > MIN_BODY_SP) &&
+                step < 48
+            ) {
+                val arRemaining = arabicSp - MIN_ARABIC_SP
+                val bodyRemaining = bodySp - MIN_BODY_SP
+                if (arRemaining > 0f) {
+                    val arStep = if (arRemaining > bodyRemaining * 1.4f) 0.5f else 0.4f
+                    arabicSp = max(MIN_ARABIC_SP, arabicSp - arStep)
+                }
+                if (bodyRemaining > 0f) {
+                    val bStep = if (arRemaining > bodyRemaining * 1.8f) 0.25f else 0.4f
+                    bodySp = max(MIN_BODY_SP, bodySp - bStep)
+                }
+                candidates = measureCandidates(availW, arabicSp, bodySp, showSource)
+                step++
+            }
+        }
+
+        val fullMeasuredPx = totalCandidatesHeightPx(candidates, spacingDp)
+        val overflowing = dua != null && fullMeasuredPx > baseAvailHeightPx
+
+        val finalAvailableHeightPx: Int
+        val finalSections: List<MeasuredWidgetSection>
+
+        if (!overflowing) {
+            finalAvailableHeightPx = baseAvailHeightPx
+            val spacingPx = dpToPx(spacingDp.toFloat(), dm)
+            val minorPx = dpToPx(1f, dm)
+            finalSections = candidates.mapIndexed { idx, c ->
+                val spacer = if (idx == 0) 0 else if (c.isLanguageSection) spacingPx else minorPx
+                MeasuredWidgetSection(
+                    key = c.key,
+                    text = c.text,
+                    fontSizeSp = c.fontSizeSp,
+                    maxLines = c.fullLayout.lineCount.coerceAtLeast(1),
+                    neededLines = c.fullLayout.lineCount.coerceAtLeast(1),
+                    layout = c.fullLayout,
+                    colorArgb = c.colorArgb,
+                    topSpacerPx = spacer,
+                )
+            }
+        } else {
+            // Ensure source reference is excluded on overflow so language text gets all remaining space,
+            // and reduce content area by the FIXED overflow CTA row BEFORE fitting/allocating lines.
+            if (showSource) {
+                showSource = false
+                candidates = measureCandidates(availW, arabicSp, bodySp, false)
+            }
+            finalAvailableHeightPx = (baseAvailHeightPx - overflowRowHeightPx).coerceAtLeast(dpToPx(16f, dm))
+
+            val spacingPx = dpToPx(spacingDp.toFloat(), dm)
+            val minorPx = dpToPx(1f, dm)
+            val fixedSpacersAndNoticesPx = candidates.mapIndexed { idx, c ->
+                val spacer = if (idx == 0) 0 else if (c.isLanguageSection) spacingPx else minorPx
+                spacer + if (c.isLanguageSection) 0 else c.fullLayout.height
+            }.sum()
+
+            val langIndices = candidates.indices.filter { candidates[it].isLanguageSection }
+            val allocatedLines = IntArray(candidates.size) { idx ->
+                if (candidates[idx].isLanguageSection) 1 else candidates[idx].fullLayout.lineCount.coerceAtLeast(1)
+            }
+
+            fun usedLangPx(): Int = langIndices.sumOf { idx ->
+                val layout = candidates[idx].fullLayout
+                val lines = allocatedLines[idx].coerceIn(1, layout.lineCount.coerceAtLeast(1))
+                layout.getLineBottom(lines - 1)
+            }
+
+            val textBudgetPx = (finalAvailableHeightPx - fixedSpacersAndNoticesPx).coerceAtLeast(0)
+            while (true) {
+                var bestIdx = -1
+                var bestRatio = -1f
+                for (idx in langIndices) {
+                    val layout = candidates[idx].fullLayout
+                    val current = allocatedLines[idx]
+                    if (current >= layout.lineCount) continue
+                    val nextLinePx = layout.getLineBottom(current) - layout.getLineBottom(current - 1)
+                    if (usedLangPx() + nextLinePx <= textBudgetPx) {
+                        val remainingRatio = (layout.lineCount - current).toFloat() / layout.lineCount.coerceAtLeast(1)
+                        if (remainingRatio > bestRatio) {
+                            bestRatio = remainingRatio
+                            bestIdx = idx
+                        }
+                    }
+                }
+                if (bestIdx == -1) break
+                allocatedLines[bestIdx]++
+            }
+
+            finalSections = candidates.mapIndexed { idx, c ->
+                val spacer = if (idx == 0) 0 else if (c.isLanguageSection) spacingPx else minorPx
+                val maxLines = allocatedLines[idx].coerceAtLeast(1)
+                val boundedLayout = if (maxLines >= c.fullLayout.lineCount) {
+                    c.fullLayout
+                } else {
+                    buildStaticLayout(
+                        text = c.text,
+                        paint = c.paint,
+                        widthPx = availW,
+                        alignment = c.alignment,
+                        lineSpacingMultiplier = if (c.isLanguageSection) lineSpacingMult else 1.0f,
+                        maxLines = maxLines,
+                        textDir = c.textDir,
+                    )
+                }
+                MeasuredWidgetSection(
+                    key = c.key,
+                    text = c.text,
+                    fontSizeSp = c.fontSizeSp,
+                    maxLines = maxLines,
+                    neededLines = c.fullLayout.lineCount.coerceAtLeast(1),
+                    layout = boundedLayout,
+                    colorArgb = c.colorArgb,
+                    topSpacerPx = spacer,
+                )
+            }
+        }
+
+        val fittedHeightPx = finalSections.sumOf { it.topSpacerPx + it.layout.height }
+        val sectionByKey = finalSections.associateBy { it.key }
+        val density = dm.density.coerceAtLeast(1f)
+
+        val spec = WidgetLayoutSpec(
+            tier = tier,
+            horizontalPaddingDp = horizPadDp,
+            verticalPaddingDp = vertPadDp,
+            arabicFontSizeSp = arabicSp,
+            bodyFontSizeSp = bodySp,
+            pronunciationFontSizeSp = max(MIN_BODY_SP, bodySp - 1f),
+            englishFontSizeSp = max(MIN_BODY_SP, bodySp - 0.5f),
+            titleFontSizeSp = titleSp,
+            arabicMaxLines = sectionByKey["arabic"]?.maxLines ?: 0,
+            bengaliMaxLines = sectionByKey["bengali"]?.maxLines ?: 0,
+            englishMaxLines = sectionByKey["english"]?.maxLines ?: 0,
+            pronunciationMaxLines = sectionByKey["pronunciation"]?.maxLines ?: 0,
+            showArabic = showArabic,
+            showBengaliMeaning = showBengaliMeaning,
+            showPronunciation = showPronunciation,
+            showEnglish = showEnglish,
+            showSourceReference = showSource && !overflowing && sectionByKey.containsKey("source"),
+            showDecorativeMoon = showMoon,
+            showBottomActions = showBottomActions,
+            showLikeDislikeControls = showLikeDislike,
+            isContentOverflowing = overflowing,
+            sectionSpacingDp = spacingDp,
+            lineSpacingMultiplier = lineSpacingMult,
+            availableWidthDp = availW / density,
+            availableContentHeightDp = finalAvailableHeightPx / density,
+            fittedContentHeightDp = fittedHeightPx / density,
+            availableWidthPx = availW,
+            availableContentHeightPx = finalAvailableHeightPx,
+            fittedContentHeightPx = fittedHeightPx,
+            overflowRowHeightDp = overflowRowHeightPx / density,
+            headerHeightDp = headerPx / density,
+            bottomBarHeightDp = barHeightDp,
+            showAiNotice = showAiNotice,
+        )
+
+        val accessible = finalSections
+            .filter { it.key != "ai_notice" }
+            .joinToString(". ") { it.text }
+            .ifBlank { dua?.titleBn ?: "দোয়া" }
+
+        return WidgetFitResult(
+            spec = spec,
+            sections = finalSections,
+            accessibleText = accessible,
+        )
+    }
+
+    private fun dpToPx(dp: Float, dm: DisplayMetrics): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, dm).roundToInt().coerceAtLeast(0)
+
+    private fun createTextPaint(
+        dm: DisplayMetrics,
+        sp: Float,
+        typeface: Typeface,
+        colorArgb: Int,
+    ): TextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, dm)
+        this.typeface = typeface
+        color = colorArgb
+    }
+
+    private fun buildStaticLayout(
+        text: CharSequence,
+        paint: TextPaint,
+        widthPx: Int,
+        alignment: Layout.Alignment,
+        lineSpacingMultiplier: Float,
+        maxLines: Int,
+        textDir: TextDirectionHeuristic,
+    ): StaticLayout {
+        val safeW = widthPx.coerceAtLeast(1)
+        val builder = StaticLayout.Builder.obtain(text, 0, text.length, paint, safeW)
+            .setAlignment(alignment)
+            .setLineSpacing(0f, lineSpacingMultiplier)
+            .setIncludePad(true)
+            .setTextDirection(textDir)
+            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            builder.setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE)
+        }
+        if (maxLines < Int.MAX_VALUE) {
+            builder.setMaxLines(maxLines.coerceAtLeast(1))
+            builder.setEllipsize(TextUtils.TruncateAt.END)
+        }
+        return builder.build()
+    }
+
+    private fun resolveTypeface(
+        context: Context,
+        familyKey: String,
+        bold: Boolean,
+        medium: Boolean = false,
+        italic: Boolean,
+    ): Typeface {
+        val base = when (familyKey) {
+            "Inter" -> runCatching { ResourcesCompat.getFont(context, R.font.inter) }.getOrNull() ?: Typeface.SANS_SERIF
+            "Noto Naskh Arabic" -> runCatching { ResourcesCompat.getFont(context, R.font.noto_naskh_arabic) }.getOrNull() ?: Typeface.DEFAULT
+            "Noto Sans Bengali" -> runCatching { ResourcesCompat.getFont(context, R.font.noto_sans_bengali) }.getOrNull() ?: Typeface.SANS_SERIF
+            "Serif" -> Typeface.SERIF
+            "Monospace" -> Typeface.MONOSPACE
+            "Cursive" -> Typeface.create("cursive", Typeface.NORMAL)
+            else -> Typeface.SANS_SERIF
+        }
+        val style = when {
+            bold && italic -> Typeface.BOLD_ITALIC
+            bold -> Typeface.BOLD
+            italic -> Typeface.ITALIC
+            else -> Typeface.NORMAL
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && medium && !bold) {
+            Typeface.create(base, 500, italic)
+        } else {
+            Typeface.create(base, style)
+        }
+    }
+
+    private fun applyAlpha(colorArgb: Int, alpha: Float): Int {
+        val origA = (colorArgb ushr 24) and 0xFF
+        val newA = (origA * alpha.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
+        return (newA shl 24) or (colorArgb and 0x00FFFFFF)
     }
 }
 
 class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
 
     companion object {
+        private const val MAX_BG_BITMAP_PIXELS = 180_000 // <= 720 KB ARGB_8888 / <= 360 KB RGB_565
+        private const val MAX_TEXT_BITMAP_BYTES = 640_000L // <= 640 KB ARGB_8888
+
         val COMPACT_SQUARE = DpSize(110.dp, 100.dp)
         val COMPACT_WIDE = DpSize(180.dp, 110.dp)
         val MEDIUM_STANDARD = DpSize(240.dp, 130.dp)
@@ -298,6 +724,164 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
         val EXPANDED_TALL = DpSize(240.dp, 220.dp)
         val EXPANDED_FULL = DpSize(310.dp, 260.dp)
         val EXPANDED_LARGE = DpSize(360.dp, 360.dp)
+
+        /**
+         * Renders all measured text sections (using exact StaticLayout + lineSpacingMultiplier + bundled fonts)
+         * into a memory-bounded Bitmap so Glance displays true line spacing without RemoteViews bloat.
+         */
+        fun renderTextSectionsBitmap(fitResult: WidgetFitResult): Bitmap? {
+            if (fitResult.sections.isEmpty()) return null
+            val spec = fitResult.spec
+            val logicalW = spec.availableWidthPx.coerceAtLeast(1)
+            val logicalH = min(spec.fittedContentHeightPx, spec.availableContentHeightPx).coerceAtLeast(1)
+            val rawBytes = logicalW.toLong() * logicalH.toLong() * 4L
+            val scale = if (rawBytes > MAX_TEXT_BITMAP_BYTES) {
+                sqrt(MAX_TEXT_BITMAP_BYTES.toDouble() / rawBytes.toDouble()).toFloat().coerceIn(0.25f, 1f)
+            } else {
+                1f
+            }
+            val bmpW = (logicalW * scale).roundToInt().coerceAtLeast(1)
+            val bmpH = (logicalH * scale).roundToInt().coerceAtLeast(1)
+            val out = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            if (scale < 0.999f) {
+                canvas.scale(scale, scale)
+            }
+            var y = 0f
+            for (sec in fitResult.sections) {
+                y += sec.topSpacerPx
+                if (y >= logicalH) break
+                canvas.save()
+                canvas.translate(0f, y)
+                sec.layout.draw(canvas)
+                canvas.restore()
+                y += sec.layout.height
+            }
+            return out
+        }
+
+        /**
+         * Draws a background bitmap sized proportionally to LocalSize (in px via displayMetrics),
+         * bounded well under RemoteViews limits. Uses RGB_565 when opaque on API >= 31, and never bakes
+         * rounded corners on API >= 31 (delegating to GlanceModifier.cornerRadius); on API < 31 bakes corners
+         * at the exact final bitmap dimensions so ContentScale never crops them.
+         */
+        fun renderBackgroundBitmapForSize(
+            context: Context,
+            config: WidgetConfig,
+            widgetSize: DpSize,
+            sourcePhotoBitmap: Bitmap? = null,
+            sdkInt: Int = Build.VERSION.SDK_INT,
+        ): Bitmap {
+            val dm = context.resources.displayMetrics
+            val wDp = if (widgetSize.width.value.isFinite() && widgetSize.width.value > 0f) widgetSize.width.value else 250f
+            val hDp = if (widgetSize.height.value.isFinite() && widgetSize.height.value > 0f) widgetSize.height.value else 130f
+            val rawW = (wDp * dm.density).coerceAtLeast(1f)
+            val rawH = (hDp * dm.density).coerceAtLeast(1f)
+            val rawPixels = rawW * rawH
+            val scale = if (rawPixels > MAX_BG_BITMAP_PIXELS) {
+                sqrt(MAX_BG_BITMAP_PIXELS.toFloat() / rawPixels).coerceIn(0.15f, 1f)
+            } else {
+                1f
+            }
+            val targetW = (rawW * scale).roundToInt().coerceAtLeast(1)
+            val targetH = (rawH * scale).roundToInt().coerceAtLeast(1)
+
+            val needsBakedCorners = sdkInt < Build.VERSION_CODES.S
+            val hasTransparency = config.backgroundAlpha < 0.99f
+            val needsAlpha = needsBakedCorners || hasTransparency
+            val bmpConfig = if (needsAlpha) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+
+            val out = Bitmap.createBitmap(targetW, targetH, bmpConfig)
+            val canvas = Canvas(out)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val alphaInt = if (hasTransparency) {
+                (config.backgroundAlpha.coerceIn(0.35f, 1.0f) * 255).roundToInt().coerceIn(0, 255)
+            } else {
+                255
+            }
+            val dstRect = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
+            val radiusPx = if (needsBakedCorners) {
+                (config.cornerRadiusDp * dm.density * scale).coerceAtMost(min(targetW, targetH) / 2f)
+            } else {
+                0f
+            }
+
+            if (needsBakedCorners && radiusPx > 0f) {
+                val clipPath = Path().apply {
+                    addRoundRect(dstRect, radiusPx, radiusPx, Path.Direction.CW)
+                }
+                canvas.clipPath(clipPath)
+            }
+
+            when (config.backgroundType) {
+                WidgetBackgroundType.SOLID -> {
+                    val base = config.solidColorHex.toInt()
+                    paint.color = (alphaInt shl 24) or (base and 0x00FFFFFF)
+                    canvas.drawRect(dstRect, paint)
+                }
+                WidgetBackgroundType.GRADIENT -> {
+                    val start = (alphaInt shl 24) or (config.gradientStartHex.toInt() and 0x00FFFFFF)
+                    val end = (alphaInt shl 24) or (config.gradientEndHex.toInt() and 0x00FFFFFF)
+                    paint.shader = LinearGradient(
+                        0f, 0f, targetW.toFloat(), targetH.toFloat(),
+                        intArrayOf(start, end),
+                        null,
+                        Shader.TileMode.CLAMP,
+                    )
+                    canvas.drawRect(dstRect, paint)
+                }
+                WidgetBackgroundType.SCENIC_TWILIGHT,
+                WidgetBackgroundType.SCENIC_DAWN,
+                WidgetBackgroundType.CUSTOM_IMAGE -> {
+                    if (sourcePhotoBitmap != null && !sourcePhotoBitmap.isRecycled) {
+                        val srcRect = centerCropRect(
+                            srcW = sourcePhotoBitmap.width,
+                            srcH = sourcePhotoBitmap.height,
+                            dstAspect = targetW.toFloat() / targetH.toFloat(),
+                        )
+                        paint.alpha = alphaInt
+                        canvas.drawBitmap(sourcePhotoBitmap, srcRect, dstRect, paint)
+                        val scrimPaint = Paint().apply {
+                            shader = LinearGradient(
+                                0f, 0f, 0f, targetH.toFloat(),
+                                0x4A0D2235.toInt(),
+                                0x80091724.toInt(),
+                                Shader.TileMode.CLAMP,
+                            )
+                        }
+                        canvas.drawRect(dstRect, scrimPaint)
+                    } else {
+                        paint.shader = LinearGradient(
+                            0f, 0f, 0f, targetH.toFloat(),
+                            intArrayOf(
+                                (alphaInt shl 24) or 0x00123B59,
+                                (alphaInt shl 24) or 0x00244B68,
+                                (alphaInt shl 24) or 0x0055536E,
+                            ),
+                            null,
+                            Shader.TileMode.CLAMP,
+                        )
+                        canvas.drawRect(dstRect, paint)
+                    }
+                }
+            }
+            return out
+        }
+
+        private fun centerCropRect(srcW: Int, srcH: Int, dstAspect: Float): Rect {
+            if (srcW <= 0 || srcH <= 0 || dstAspect <= 0f) return Rect(0, 0, max(1, srcW), max(1, srcH))
+            val srcAspect = srcW.toFloat() / srcH.toFloat()
+            return if (srcAspect > dstAspect) {
+                val cropW = (srcH * dstAspect).roundToInt().coerceIn(1, srcW)
+                val left = (srcW - cropW) / 2
+                Rect(left, 0, left + cropW, srcH)
+            } else {
+                val cropH = (srcW / dstAspect).roundToInt().coerceIn(1, srcH)
+                val top = (srcH - cropH) / 2
+                Rect(0, top, srcW, top + cropH)
+            }
+        }
     }
 
     // SizeMode.Exact ensures LocalSize.current reflects the launcher's exact resized dimensions on every resize
@@ -317,8 +901,15 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
             null
         }
         val latestReaction = dua?.let { app.duaRepository.getLatestReactionForDua(it.id) }
-        val backgroundBitmap = withContext(Dispatchers.IO) {
-            renderDownsampledBackgroundBitmap(context, config)
+        val sourcePhotoBitmap = withContext(Dispatchers.IO) {
+            if (config.backgroundType == WidgetBackgroundType.SCENIC_TWILIGHT ||
+                config.backgroundType == WidgetBackgroundType.SCENIC_DAWN ||
+                config.backgroundType == WidgetBackgroundType.CUSTOM_IMAGE
+            ) {
+                decodeBoundedSourceBitmap(context, config, 720, 480)
+            } else {
+                null
+            }
         }
 
         provideContent {
@@ -326,7 +917,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                 dua = dua,
                 config = config,
                 latestReaction = latestReaction,
-                backgroundBitmap = backgroundBitmap,
+                sourcePhotoBitmap = sourcePhotoBitmap,
             )
         }
     }
@@ -343,11 +934,22 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
         dua: DuaEntity?,
         config: WidgetConfig,
         latestReaction: String?,
-        backgroundBitmap: Bitmap?,
+        sourcePhotoBitmap: Bitmap?,
     ) {
+        val context = LocalContext.current
         val size = LocalSize.current
-        val spec = WidgetLayoutSpec.fromSize(size, config, dua)
+        val fitResult = remember(size, config, dua) {
+            WidgetTextFitter.fit(context, size, config, dua)
+        }
+        val spec = fitResult.spec
         val isCompact = spec.tier == ResponsiveWidgetTier.COMPACT
+
+        val bgBitmap = remember(size, config, sourcePhotoBitmap) {
+            renderBackgroundBitmapForSize(context, config, size, sourcePhotoBitmap)
+        }
+        val textBitmap = remember(fitResult) {
+            if (dua != null) renderTextSectionsBitmap(fitResult) else null
+        }
 
         val textColor = Color(config.textColorHex.toInt())
         val secondaryTextColor = textColor.copy(alpha = 0.88f)
@@ -364,6 +966,11 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
         }
         val glanceFontFamily = glanceFontFamilyForKey(config.fontFamily)
         val glanceFontStyle = if (config.isItalic) FontStyle.Italic else FontStyle.Normal
+        val horizontalGlanceAlignment = when (config.textAlign) {
+            WidgetTextAlign.START -> Alignment.Horizontal.Start
+            WidgetTextAlign.CENTER -> Alignment.Horizontal.CenterHorizontally
+            WidgetTextAlign.END -> Alignment.Horizontal.End
+        }
 
         val rootModifier = GlanceModifier
             .fillMaxSize()
@@ -376,14 +983,12 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
             }
 
         Box(modifier = rootModifier) {
-            if (backgroundBitmap != null) {
-                Image(
-                    provider = ImageProvider(backgroundBitmap),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = GlanceModifier.fillMaxSize(),
-                )
-            }
+            Image(
+                provider = ImageProvider(bgBitmap),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = GlanceModifier.fillMaxSize(),
+            )
 
             Column(
                 modifier = GlanceModifier
@@ -392,26 +997,32 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         horizontal = spec.horizontalPaddingDp.dp,
                         vertical = spec.verticalPaddingDp.dp,
                     ),
-                verticalAlignment = Alignment.Vertical.CenterVertically,
-                horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
+                verticalAlignment = Alignment.Vertical.Top,
+                horizontalAlignment = horizontalGlanceAlignment,
             ) {
                 if (dua == null) {
-                    Text(
-                        text = "যাচাইকৃত দোয়া লোড করুন",
-                        style = TextStyle(
-                            color = ColorProvider(textColor),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center,
-                        ),
-                        modifier = GlanceModifier.clickable(actionStartActivity<MainActivity>()),
-                    )
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxSize()
+                            .clickable(actionStartActivity<MainActivity>()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "যাচাইকৃত দোয়া লোড করুন",
+                            style = TextStyle(
+                                color = ColorProvider(textColor),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                            ),
+                        )
+                    }
                 } else {
                     val openFullDuaAction = actionStartActivity<MainActivity>(
                         actionParametersOf(WidgetActionParams.KEY_OPEN_DUA_ID to dua.id),
                     )
 
-                    // Header Row (compact 22dp)
+                    // 1. Header Row
                     Row(
                         modifier = GlanceModifier.fillMaxWidth(),
                         verticalAlignment = Alignment.Vertical.CenterVertically,
@@ -464,60 +1075,69 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
 
                     Spacer(modifier = GlanceModifier.height(2.dp))
 
-                    // Main Dua Content adapted to exact widget bounds
+                    // 2. Main Dua Content — Top-aligned so any overflow only clips at the bottom, never pushing controls
                     Column(
                         modifier = GlanceModifier
                             .fillMaxWidth()
                             .defaultWeight()
                             .clickable(openFullDuaAction),
-                        verticalAlignment = Alignment.Vertical.CenterVertically,
-                        horizontalAlignment = when (config.textAlign) {
-                            WidgetTextAlign.START -> Alignment.Horizontal.Start
-                            WidgetTextAlign.CENTER -> Alignment.Horizontal.CenterHorizontally
-                            WidgetTextAlign.END -> Alignment.Horizontal.End
-                        },
+                        verticalAlignment = Alignment.Vertical.Top,
+                        horizontalAlignment = horizontalGlanceAlignment,
                     ) {
-                        if (spec.showArabic && dua.arabicText.isNotBlank()) {
-                            Text(
-                                text = dua.arabicText,
-                                style = TextStyle(
-                                    color = ColorProvider(textColor),
-                                    fontSize = spec.arabicFontSizeSp.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = glanceTextAlign,
-                                ),
-                                maxLines = spec.arabicMaxLines,
+                        if (textBitmap != null) {
+                            val displayHeightDp = min(
+                                spec.fittedContentHeightDp,
+                                spec.availableContentHeightDp,
+                            ).coerceAtLeast(1f)
+                            Image(
+                                provider = ImageProvider(textBitmap),
+                                contentDescription = fitResult.accessibleText,
+                                contentScale = ContentScale.FillBounds,
+                                modifier = GlanceModifier
+                                    .fillMaxWidth()
+                                    .height(displayHeightDp.dp),
                             )
-                        }
+                        } else {
+                            // Fallback native Glance Text with measured maxLines (never needed + 1)
+                            if (spec.showArabic && dua.arabicText.isNotBlank()) {
+                                Text(
+                                    text = dua.arabicText,
+                                    style = TextStyle(
+                                        color = ColorProvider(textColor),
+                                        fontSize = spec.arabicFontSizeSp.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = glanceTextAlign,
+                                    ),
+                                    maxLines = spec.arabicMaxLines,
+                                )
+                            }
 
-                        val displayPron = dua.primaryDisplayPronunciation()
-                        if (spec.showPronunciation && displayPron.isNotBlank()) {
-                            Spacer(modifier = GlanceModifier.height(spec.sectionSpacingDp.dp))
-                            Text(
-                                text = displayPron,
-                                style = TextStyle(
-                                    color = ColorProvider(secondaryTextColor),
-                                    fontSize = max(8.5f, spec.bodyFontSizeSp - 1f).sp,
-                                    fontWeight = FontWeight.Normal,
-                                    fontFamily = glanceFontFamily,
-                                    fontStyle = glanceFontStyle,
-                                    textAlign = glanceTextAlign,
-                                ),
-                                maxLines = spec.pronunciationMaxLines,
-                            )
-                        }
-
-                        val (bnText, bnIsAi) = dua.effectiveBengaliMeaning()
-                        val (enText, enIsAi) = dua.effectiveEnglishTranslation()
-                        var shownAiNotice = false
-
-                        if (spec.showBengaliMeaning) {
-                            if (bnText.isNotBlank()) {
+                            val displayPron = dua.primaryDisplayPronunciation()
+                            if (spec.showPronunciation && displayPron.isNotBlank()) {
                                 Spacer(modifier = GlanceModifier.height(spec.sectionSpacingDp.dp))
                                 Text(
-                                    text = bnText,
+                                    text = displayPron,
                                     style = TextStyle(
                                         color = ColorProvider(secondaryTextColor),
+                                        fontSize = spec.pronunciationFontSizeSp.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        fontFamily = glanceFontFamily,
+                                        fontStyle = glanceFontStyle,
+                                        textAlign = glanceTextAlign,
+                                    ),
+                                    maxLines = spec.pronunciationMaxLines,
+                                )
+                            }
+
+                            val (bnText, _) = dua.effectiveBengaliMeaning()
+                            val (enText, _) = dua.effectiveEnglishTranslation()
+
+                            if (spec.showBengaliMeaning) {
+                                Spacer(modifier = GlanceModifier.height(spec.sectionSpacingDp.dp))
+                                Text(
+                                    text = bnText.ifBlank { "বাংলা অনুবাদ অনুপলব্ধ" },
+                                    style = TextStyle(
+                                        color = ColorProvider(if (bnText.isNotBlank()) secondaryTextColor else textColor.copy(alpha = 0.7f)),
                                         fontSize = spec.bodyFontSizeSp.sp,
                                         fontWeight = glanceWeight,
                                         fontFamily = glanceFontFamily,
@@ -526,29 +1146,15 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                                     ),
                                     maxLines = spec.bengaliMaxLines,
                                 )
-                                if (bnIsAi) shownAiNotice = true
-                            } else {
-                                Spacer(modifier = GlanceModifier.height(spec.sectionSpacingDp.dp))
-                                Text(
-                                    text = "বাংলা অনুবাদ অনুপলব্ধ",
-                                    style = TextStyle(
-                                        color = ColorProvider(textColor.copy(alpha = 0.7f)),
-                                        fontSize = max(8.5f, spec.bodyFontSizeSp - 1.5f).sp,
-                                        textAlign = glanceTextAlign,
-                                    ),
-                                    maxLines = 1,
-                                )
                             }
-                        }
 
-                        if (spec.showEnglish) {
-                            if (enText.isNotBlank()) {
+                            if (spec.showEnglish) {
                                 Spacer(modifier = GlanceModifier.height(spec.sectionSpacingDp.dp))
                                 Text(
-                                    text = enText,
+                                    text = enText.ifBlank { "English translation unavailable" },
                                     style = TextStyle(
-                                        color = ColorProvider(secondaryTextColor),
-                                        fontSize = max(8.5f, spec.bodyFontSizeSp - 0.5f).sp,
+                                        color = ColorProvider(if (enText.isNotBlank()) secondaryTextColor else textColor.copy(alpha = 0.7f)),
+                                        fontSize = spec.englishFontSizeSp.sp,
                                         fontWeight = glanceWeight,
                                         fontFamily = glanceFontFamily,
                                         fontStyle = glanceFontStyle,
@@ -556,57 +1162,59 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                                     ),
                                     maxLines = spec.englishMaxLines,
                                 )
-                                if (enIsAi) shownAiNotice = true
-                            } else {
-                                Spacer(modifier = GlanceModifier.height(spec.sectionSpacingDp.dp))
+                            }
+
+                            if (spec.showAiNotice) {
+                                Spacer(modifier = GlanceModifier.height(1.dp))
                                 Text(
-                                    text = "English translation unavailable",
+                                    text = "✦ AI অনুবাদ",
                                     style = TextStyle(
-                                        color = ColorProvider(textColor.copy(alpha = 0.7f)),
-                                        fontSize = max(8.5f, spec.bodyFontSizeSp - 1.5f).sp,
+                                        color = ColorProvider(textColor.copy(alpha = 0.8f)),
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        textAlign = glanceTextAlign,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
+
+                            if (spec.showSourceReference) {
+                                Spacer(modifier = GlanceModifier.height(1.dp))
+                                Text(
+                                    text = dua.sourceReference,
+                                    style = TextStyle(
+                                        color = ColorProvider(textColor.copy(alpha = 0.72f)),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Medium,
                                         textAlign = glanceTextAlign,
                                     ),
                                     maxLines = 1,
                                 )
                             }
                         }
+                    }
 
-                        if (shownAiNotice) {
-                            Spacer(modifier = GlanceModifier.height(1.dp))
-                            Text(
-                                text = "✦ AI অনুবাদ",
-                                style = TextStyle(
-                                    color = ColorProvider(textColor.copy(alpha = 0.8f)),
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    textAlign = glanceTextAlign,
-                                ),
-                                maxLines = 1,
-                            )
-                        }
-
-                        if (spec.isContentOverflowing) {
-                            Spacer(modifier = GlanceModifier.height(2.dp))
+                    // 3. FIXED single-line overflow prompt OUTSIDE the clipped content area
+                    if (spec.isContentOverflowing) {
+                        Spacer(modifier = GlanceModifier.height(2.dp))
+                        Box(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .height((spec.overflowRowHeightDp - 2f).coerceAtLeast(13f).dp)
+                                .clickable(openFullDuaAction),
+                            contentAlignment = when (config.textAlign) {
+                                WidgetTextAlign.START -> Alignment.CenterStart
+                                WidgetTextAlign.CENTER -> Alignment.Center
+                                WidgetTextAlign.END -> Alignment.CenterEnd
+                            },
+                        ) {
                             Text(
                                 text = "সম্পূর্ণ দোয়া দেখুন ↗",
                                 style = TextStyle(
                                     color = ColorProvider(textColor),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = glanceTextAlign,
-                                ),
-                                maxLines = 1,
-                            )
-                        }
-
-                        if (spec.showSourceReference) {
-                            Spacer(modifier = GlanceModifier.height(2.dp))
-                            Text(
-                                text = dua.sourceReference,
-                                style = TextStyle(
-                                    color = ColorProvider(textColor.copy(alpha = 0.72f)),
                                     fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = glanceFontFamily,
                                     textAlign = glanceTextAlign,
                                 ),
                                 maxLines = 1,
@@ -616,12 +1224,12 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
 
                     Spacer(modifier = GlanceModifier.height(2.dp))
 
-                    // Compact Bottom Action Bar — always visible & functional across ALL widget sizes
+                    // 4. Compact Bottom Action Bar — always visible & functional across ALL widget sizes
                     val params = actionParametersOf(WidgetActionParams.KEY_DUA_ID to dua.id)
                     val isLiked = latestReaction == FeedbackActionType.LIKE
                     val isDisliked = latestReaction == FeedbackActionType.DISLIKE
                     val iconSize = if (isCompact) 13.dp else 15.dp
-                    val barHeight = if (isCompact) 22.dp else 24.dp
+                    val barHeight = spec.bottomBarHeightDp.dp
 
                     Row(
                         modifier = GlanceModifier
@@ -695,74 +1303,6 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                 }
             }
         }
-    }
-
-    /**
-     * Safely produces a downsampled background bitmap bounded strictly under RemoteViews bitmap limits.
-     */
-    private fun renderDownsampledBackgroundBitmap(context: Context, config: WidgetConfig): Bitmap {
-        val targetW = 360
-        val targetH = 240
-        val out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val alphaInt = (config.backgroundAlpha.coerceIn(0.35f, 1.0f) * 255).toInt()
-        val rect = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
-        val radiusPx = config.cornerRadiusDp * 1.4f
-
-        when (config.backgroundType) {
-            WidgetBackgroundType.SOLID -> {
-                val base = config.solidColorHex.toInt()
-                paint.color = (alphaInt shl 24) or (base and 0x00FFFFFF)
-                canvas.drawRoundRect(rect, radiusPx, radiusPx, paint)
-            }
-            WidgetBackgroundType.GRADIENT -> {
-                val start = (alphaInt shl 24) or (config.gradientStartHex.toInt() and 0x00FFFFFF)
-                val end = (alphaInt shl 24) or (config.gradientEndHex.toInt() and 0x00FFFFFF)
-                paint.shader = LinearGradient(
-                    0f, 0f, targetW.toFloat(), targetH.toFloat(),
-                    intArrayOf(start, end),
-                    null,
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawRoundRect(rect, radiusPx, radiusPx, paint)
-            }
-            WidgetBackgroundType.SCENIC_TWILIGHT,
-            WidgetBackgroundType.SCENIC_DAWN,
-            WidgetBackgroundType.CUSTOM_IMAGE -> {
-                val rawBmp = decodeBoundedSourceBitmap(context, config, targetW, targetH)
-                if (rawBmp != null) {
-                    val path = android.graphics.Path().apply {
-                        addRoundRect(rect, radiusPx, radiusPx, android.graphics.Path.Direction.CW)
-                    }
-                    canvas.save()
-                    canvas.clipPath(path)
-                    paint.alpha = alphaInt
-                    canvas.drawBitmap(rawBmp, null, rect, paint)
-                    rawBmp.recycle()
-
-                    val scrimPaint = Paint().apply {
-                        shader = LinearGradient(
-                            0f, 0f, 0f, targetH.toFloat(),
-                            0x4A0D2235.toInt(),
-                            0x80091724.toInt(),
-                            Shader.TileMode.CLAMP,
-                        )
-                    }
-                    canvas.drawRect(rect, scrimPaint)
-                    canvas.restore()
-                } else {
-                    paint.shader = LinearGradient(
-                        0f, 0f, 0f, targetH.toFloat(),
-                        intArrayOf(0xFF123B59.toInt(), 0xFF244B68.toInt(), 0xFF55536E.toInt()),
-                        null,
-                        Shader.TileMode.CLAMP,
-                    )
-                    canvas.drawRoundRect(rect, radiusPx, radiusPx, paint)
-                }
-            }
-        }
-        return out
     }
 
     private fun decodeBoundedSourceBitmap(
