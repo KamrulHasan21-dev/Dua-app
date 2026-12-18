@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -28,19 +26,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Verified
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,10 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,32 +76,18 @@ fun DuaLibraryScreen(
     onSearchQueryChange: (String) -> Unit,
     onSelectCategory: (String?) -> Unit,
     onToggleFavoritesOnly: (Boolean) -> Unit,
-    onToggleVerifiedOnly: (Boolean) -> Unit,
+    onClearFilters: () -> Unit = {},
     onLoadNextPage: () -> Unit,
     onOpenDetail: (DuaEntity) -> Unit,
     onCloseDetail: () -> Unit,
     onToggleFavorite: (DuaEntity) -> Unit,
     onPinToWidget: (DuaEntity) -> Unit,
     onTranslateWithAi: (DuaEntity, TranslationTargetLanguage) -> Unit = { _, _ -> },
-    onAddUserDua: (String, String, String, String, String, String, String) -> Unit,
-    onSyncOnlineSource: (String, String) -> Unit,
-    onSyncUmmahApi: () -> Unit = {},
-    onSearchUmmahApi: (String) -> Unit = {},
-    onFetchRandomUmmahDua: () -> Unit = {},
-    onImportJsonUri: (android.net.Uri) -> Unit,
     onRestoreVerifiedSeed: () -> Unit,
     onClearStatus: () -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var showAddUserDialog by remember { mutableStateOf(false) }
-    var showSyncDialog by remember { mutableStateOf(false) }
-
-    val jsonPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) onImportJsonUri(uri)
-    }
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage
@@ -151,39 +128,18 @@ fun DuaLibraryScreen(
                         )
                     }
                     Text(
-                        text = "দোয়া লাইব্রেরি (${state.allDuas.size})",
+                        text = if (state.favoritesOnly) "পছন্দের দোয়া" else "দোয়া লাইব্রেরি",
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(
-                        onClick = { showAddUserDialog = true },
-                        modifier = Modifier.testTag("library_add_user_dua_button"),
+                        onClick = { onToggleFavoritesOnly(!state.favoritesOnly) },
+                        modifier = Modifier.testTag("library_favorites_toggle_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = "ব্যক্তিগত দোয়া যোগ করুন",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    IconButton(
-                        onClick = { showSyncDialog = true },
-                        enabled = !state.isSyncingOnline,
-                        modifier = Modifier.testTag("library_online_sync_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CloudSync,
-                            contentDescription = "অনলাইন সোর্স সিঙ্ক",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    IconButton(
-                        onClick = { jsonPickerLauncher.launch(arrayOf("application/json", "text/plain")) },
-                        modifier = Modifier.testTag("library_import_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FileUpload,
-                            contentDescription = "যাচাইকৃত JSON ইম্পোর্ট",
-                            tint = MaterialTheme.colorScheme.primary,
+                            imageVector = if (state.favoritesOnly) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = if (state.favoritesOnly) "সব দোয়া দেখুন" else "শুধু পছন্দের দোয়া দেখুন",
+                            tint = if (state.favoritesOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -201,10 +157,11 @@ fun DuaLibraryScreen(
                     .fillMaxSize()
                     .widthIn(max = 600.dp),
             ) {
+                // Single clean Search Bar
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text("দোয়া, অর্থ বা হাদিস সূত্র খুঁজুন...") },
+                    placeholder = { Text("দোয়া বা অর্থ খুঁজুন...") },
                     leadingIcon = {
                         Icon(Icons.Outlined.Search, contentDescription = null)
                     },
@@ -216,7 +173,7 @@ fun DuaLibraryScreen(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -231,6 +188,7 @@ fun DuaLibraryScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                // Simple category filter chips (no technical/API chips)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -239,42 +197,17 @@ fun DuaLibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FilterChip(
-                        selected = false,
-                        onClick = onSyncUmmahApi,
-                        enabled = !state.isSyncingOnline,
-                        leadingIcon = {
-                            Icon(Icons.Outlined.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                        selected = state.selectedCategory == null && !state.favoritesOnly,
+                        onClick = {
+                            onSelectCategory(null)
+                            if (state.favoritesOnly) onToggleFavoritesOnly(false)
                         },
-                        label = { Text(if (state.isSyncingOnline) "সিঙ্ক হচ্ছে..." else "UmmahAPI সিঙ্ক") },
-                        modifier = Modifier.testTag("filter_ummah_sync_chip"),
-                    )
-                    if (state.searchQuery.isNotBlank()) {
-                        FilterChip(
-                            selected = false,
-                            onClick = { onSearchUmmahApi(state.searchQuery) },
-                            enabled = !state.isSyncingOnline,
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                            },
-                            label = { Text("UmmahAPI-তে খুঁজুন") },
-                            modifier = Modifier.testTag("filter_ummah_remote_search_chip"),
-                        )
-                    }
-                    FilterChip(
-                        selected = false,
-                        onClick = onFetchRandomUmmahDua,
-                        enabled = !state.isSyncingOnline,
-                        label = { Text("র‍্যান্ডম (API)") },
-                        modifier = Modifier.testTag("filter_ummah_random_chip"),
-                    )
-                    FilterChip(
-                        selected = state.verifiedOnlyFilter,
-                        onClick = { onToggleVerifiedOnly(!state.verifiedOnlyFilter) },
-                        leadingIcon = {
-                            Icon(Icons.Outlined.Verified, contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                        label = { Text("শুধু যাচাইকৃত") },
-                        modifier = Modifier.testTag("filter_verified_chip"),
+                        label = { Text("সব") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = adaptiveColors.primaryLight,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary,
+                        ),
+                        modifier = Modifier.testTag("filter_all_chip"),
                     )
                     FilterChip(
                         selected = state.favoritesOnly,
@@ -287,12 +220,11 @@ fun DuaLibraryScreen(
                             )
                         },
                         label = { Text("পছন্দের") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = adaptiveColors.primaryLight,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary,
+                        ),
                         modifier = Modifier.testTag("filter_favorites_chip"),
-                    )
-                    FilterChip(
-                        selected = state.selectedCategory == null,
-                        onClick = { onSelectCategory(null) },
-                        label = { Text("সব") },
                     )
                     state.categories.forEach { category ->
                         FilterChip(
@@ -301,6 +233,10 @@ fun DuaLibraryScreen(
                                 onSelectCategory(if (state.selectedCategory == category) null else category)
                             },
                             label = { Text(category, fontFamily = InterFontFamily) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = adaptiveColors.primaryLight,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary,
+                            ),
                         )
                     }
                 }
@@ -323,42 +259,32 @@ fun DuaLibraryScreen(
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = if (state.allDuas.isEmpty()) {
-                                    "কোনো দোয়া লোড করা নেই"
-                                } else {
-                                    "অনুসন্ধানের সাথে মেলে এমন কোনো দোয়া পাওয়া যায়নি"
+                                text = when {
+                                    state.allDuas.isEmpty() -> "কোনো দোয়া লোড করা নেই"
+                                    state.favoritesOnly -> "এখনো কোনো দোয়া পছন্দের তালিকায় যুক্ত করা হয়নি"
+                                    else -> "আপনার অনুসন্ধানের সাথে মেলে এমন কোনো দোয়া পাওয়া যায়নি"
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 textAlign = TextAlign.Center,
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "যাচাইকৃত JSON, অনলাইন HTTPS সোর্স বা ব্যক্তিগত নোট থেকে সংগ্রহ বাড়াতে পারবেন।",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
                             Spacer(modifier = Modifier.height(16.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (state.allDuas.isEmpty()) {
-                                    Button(
-                                        onClick = onRestoreVerifiedSeed,
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                    ) {
-                                        Text("যাচাইকৃত মূল দোয়া আনুন")
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = { jsonPickerLauncher.launch(arrayOf("application/json", "text/plain")) },
+                            if (state.allDuas.isEmpty()) {
+                                Button(
+                                    onClick = onRestoreVerifiedSeed,
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 ) {
-                                    Text("JSON ইম্পোর্ট")
+                                    Text("মূল দোয়া লোড করুন")
+                                }
+                            } else {
+                                OutlinedButton(onClick = onClearFilters) {
+                                    Text("সব দোয়া দেখুন")
                                 }
                             }
                         }
                     }
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp, top = 4.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp, top = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .fillMaxSize()
@@ -381,7 +307,7 @@ fun DuaLibraryScreen(
                                         .height(48.dp)
                                         .testTag("library_load_more_button"),
                                 ) {
-                                    Text("আরও দোয়া লোড করুন")
+                                    Text("আরও দোয়া দেখুন")
                                 }
                             }
                         }
@@ -389,24 +315,6 @@ fun DuaLibraryScreen(
                 }
             }
         }
-    }
-
-    if (showAddUserDialog) {
-        AddUserDuaDialog(
-            onDismiss = { showAddUserDialog = false },
-            onSubmit = onAddUserDua,
-        )
-    }
-
-    if (showSyncDialog) {
-        OnlineDuaSyncDialog(
-            existingSources = state.syncSources,
-            ummahSyncSummary = state.ummahSyncSummary,
-            isSyncing = state.isSyncingOnline,
-            onDismiss = { showSyncDialog = false },
-            onSyncUmmahApi = onSyncUmmahApi,
-            onSync = onSyncOnlineSource,
-        )
     }
 
     state.selectedDuaForDetail?.let { detailDua ->
@@ -433,7 +341,6 @@ private fun DuaLibraryCard(
     onToggleFavorite: () -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
-    val verified = dua.isEffectivelyVerified
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -444,7 +351,7 @@ private fun DuaLibraryCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, adaptiveColors.border),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(18.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -454,18 +361,13 @@ private fun DuaLibraryCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Icon(
-                        imageVector = if (verified) Icons.Outlined.Verified else Icons.Outlined.WarningAmber,
-                        contentDescription = if (verified) "যাচাইকৃত" else "অযাচাইকৃত",
-                        tint = if (verified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = dua.titleBn,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (isPinned) {
                         Spacer(modifier = Modifier.width(6.dp))
@@ -473,56 +375,90 @@ private fun DuaLibraryCard(
                             imageVector = Icons.Outlined.PushPin,
                             contentDescription = "উইজেটে পিন করা",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
 
-                IconButton(onClick = onToggleFavorite) {
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.testTag("library_favorite_button_${dua.id}"),
+                ) {
                     Icon(
                         imageVector = if (dua.isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = "পছন্দ",
+                        contentDescription = if (dua.isFavorite) "পছন্দের তালিকা থেকে সরান" else "পছন্দের তালিকায় যুক্ত করুন",
                         tint = if (dua.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
+            Spacer(modifier = Modifier.height(6.dp))
+
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 Text(
                     text = dua.arabicText,
                     fontFamily = NotoNaskhArabicFontFamily,
-                    fontSize = 20.sp,
-                    lineHeight = 32.sp,
+                    fontSize = 21.sp,
+                    lineHeight = 34.sp,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Start,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
             val (meaningText, meaningIsAi) = dua.primaryMeaningWithAiFlag(preferEnglishIfNoBengali = true)
-            Text(
-                text = meaningText.ifBlank { "অনুবাদ উপলব্ধ নেই" },
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = if (dua.effectiveBengaliMeaning().first.isNotBlank()) MaterialTheme.typography.bodyMedium.fontFamily else InterFontFamily,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            val translationLabel = when {
-                !verified -> "অযাচাইকৃত"
-                dua.hasApprovedBengaliTranslation -> "অনুমোদিত বাংলা"
-                meaningIsAi -> "✦ AI অনুবাদ (যাচাইকৃত নয়)"
-                dua.englishTranslation.isNotBlank() -> "শুধু ইংরেজি"
-                else -> "অনুবাদ নেই"
+            if (meaningText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = meaningText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = if (dua.effectiveBengaliMeaning().first.isNotBlank()) MaterialTheme.typography.bodyMedium.fontFamily else InterFontFamily,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                text = "${dua.sourceReference} • ${dua.category} • $translationLabel",
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = InterFontFamily,
-                color = if (verified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = adaptiveColors.primaryLight,
+                ) {
+                    Text(
+                        text = dua.category,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = InterFontFamily,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (meaningIsAi) {
+                        Text(
+                            text = "✦ AI অনুবাদ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                    Text(
+                        text = dua.sourceReference,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = InterFontFamily,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

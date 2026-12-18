@@ -39,7 +39,6 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -86,7 +85,6 @@ import com.example.data.local.db.BackgroundItemEntity
 import com.example.data.local.prefs.BackgroundUpdateMode
 import com.example.data.local.prefs.WidgetBackgroundType
 import com.example.data.local.prefs.WidgetFontWeight
-import com.example.data.local.prefs.WidgetLanguageMode
 import com.example.data.local.prefs.WidgetTextAlign
 import com.example.ui.components.LiveWidgetPreviewCard
 import com.example.ui.theme.InterFontFamily
@@ -105,7 +103,10 @@ fun WidgetCustomizeScreen(
     state: WidgetCustomizeUiState,
     onBack: () -> Unit,
     onSelectTab: (CustomizeTab) -> Unit,
-    onSelectLanguage: (WidgetLanguageMode) -> Unit,
+    onToggleShowArabic: (Boolean) -> Unit,
+    onToggleShowBengaliMeaning: (Boolean) -> Unit,
+    onToggleShowPronunciation: (Boolean) -> Unit,
+    onToggleShowEnglish: (Boolean) -> Unit,
     onSelectFontFamily: (String) -> Unit,
     onSetTextSize: (Float) -> Unit,
     onSetArabicTextSize: (Float) -> Unit,
@@ -119,7 +120,6 @@ fun WidgetCustomizeScreen(
     onSetSolidColor: (Long) -> Unit,
     onSetBackgroundAlpha: (Float) -> Unit,
     onSetCornerRadius: (Float) -> Unit,
-    onToggleShowPronunciation: (Boolean) -> Unit,
     onToggleShowTitle: (Boolean) -> Unit,
     onSetBackgroundMode: (BackgroundUpdateMode) -> Unit,
     onSetDynamicBackgroundMode: (BackgroundUpdateMode) -> Unit,
@@ -136,7 +136,6 @@ fun WidgetCustomizeScreen(
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var showLanguageDialog by remember { mutableStateOf(false) }
     var showFontDialog by remember { mutableStateOf(false) }
     var showOnlineBgDialog by remember { mutableStateOf(false) }
 
@@ -317,12 +316,14 @@ fun WidgetCustomizeScreen(
                     CustomizeTab.CONTENT -> {
                         ContentSettingsSection(
                             state = state,
-                            onOpenLanguagePicker = { showLanguageDialog = true },
+                            onToggleShowArabic = onToggleShowArabic,
+                            onToggleShowBengaliMeaning = onToggleShowBengaliMeaning,
+                            onToggleShowPronunciation = onToggleShowPronunciation,
+                            onToggleShowEnglish = onToggleShowEnglish,
+                            onToggleShowTitle = onToggleShowTitle,
                             onOpenFontPicker = { showFontDialog = true },
                             onSetTextSize = onSetTextSize,
                             onOpenDesignTab = { onSelectTab(CustomizeTab.DESIGN) },
-                            onToggleShowPronunciation = onToggleShowPronunciation,
-                            onToggleShowTitle = onToggleShowTitle,
                         )
                     }
 
@@ -373,51 +374,6 @@ fun WidgetCustomizeScreen(
         OnlineBackgroundImportDialog(
             onDismiss = { showOnlineBgDialog = false },
             onImport = onImportOnlineBackground,
-        )
-    }
-
-    if (showLanguageDialog) {
-        AlertDialog(
-            onDismissRequest = { showLanguageDialog = false },
-            title = { Text("ভাষা প্রদর্শন নির্বাচন") },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        text = "অনুবাদ অনুপলব্ধ থাকলে আপনার কনফিগার করা AI প্রোভাইডার স্বয়ংক্রিয়ভাবে অনুবাদ তৈরি করে ‘AI অনুবাদ’ হিসেবে দেখাবে।",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    WidgetLanguageMode.entries.forEach { mode ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .clickable {
-                                    onSelectLanguage(mode)
-                                    showLanguageDialog = false
-                                }
-                                .testTag("lang_option_${mode.key}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = state.draftConfig.languageMode == mode,
-                                onClick = {
-                                    onSelectLanguage(mode)
-                                    showLanguageDialog = false
-                                },
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(mode.labelBn, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showLanguageDialog = false }) {
-                    Text("বন্ধ করুন")
-                }
-            },
         )
     }
 
@@ -509,24 +465,75 @@ private fun SegmentedTabPill(
 @Composable
 private fun ContentSettingsSection(
     state: WidgetCustomizeUiState,
-    onOpenLanguagePicker: () -> Unit,
+    onToggleShowArabic: (Boolean) -> Unit,
+    onToggleShowBengaliMeaning: (Boolean) -> Unit,
+    onToggleShowPronunciation: (Boolean) -> Unit,
+    onToggleShowEnglish: (Boolean) -> Unit,
+    onToggleShowTitle: (Boolean) -> Unit,
     onOpenFontPicker: () -> Unit,
     onSetTextSize: (Float) -> Unit,
     onOpenDesignTab: () -> Unit,
-    onToggleShowPronunciation: (Boolean) -> Unit,
-    onToggleShowTitle: (Boolean) -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val cfg = state.draftConfig
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SettingNavCardRow(
-            icon = Icons.Outlined.Translate,
-            title = "ভাষা প্রদর্শন",
-            subtitle = cfg.languageMode.labelBn,
-            onClick = onOpenLanguagePicker,
-            testTag = "row_language_select",
-        )
+        // Four independent language visibility toggles + optional title toggle
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, adaptiveColors.border),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text(
+                    text = "উইজেটের ভাষা ও অংশসমূহ",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "প্রতিটি ভাষা স্বাধীনভাবে চালু বা বন্ধ করুন। অনুবাদ অনুপলব্ধ থাকলে আপনার কনফিগার করা AI স্বয়ংক্রিয়ভাবে অনুবাদ তৈরি করে ‘AI অনুবাদ’ হিসেবে দেখাবে।",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                ToggleRow(
+                    label = "আরবি মূল পাঠ (Arabic Original)",
+                    checked = cfg.showArabic,
+                    onCheckedChange = onToggleShowArabic,
+                    testTag = "toggle_show_arabic",
+                )
+                HorizontalDivider(color = adaptiveColors.border)
+                ToggleRow(
+                    label = "বাংলা অর্থ (Bengali Meaning)",
+                    checked = cfg.showBengaliMeaning,
+                    onCheckedChange = onToggleShowBengaliMeaning,
+                    testTag = "toggle_show_bengali_meaning",
+                )
+                HorizontalDivider(color = adaptiveColors.border)
+                ToggleRow(
+                    label = "বাংলা উচ্চারণ (Bengali Pronunciation)",
+                    checked = cfg.showBengaliPronunciation,
+                    onCheckedChange = onToggleShowPronunciation,
+                    testTag = "toggle_show_bengali_pronunciation",
+                )
+                HorizontalDivider(color = adaptiveColors.border)
+                ToggleRow(
+                    label = "ইংরেজি অনুবাদ (English Translation)",
+                    checked = cfg.showEnglishTranslation,
+                    onCheckedChange = onToggleShowEnglish,
+                    testTag = "toggle_show_english",
+                )
+                HorizontalDivider(color = adaptiveColors.border)
+                ToggleRow(
+                    label = "দোয়ার শিরোনাম",
+                    checked = cfg.showTitle,
+                    onCheckedChange = onToggleShowTitle,
+                    testTag = "toggle_show_title",
+                )
+            }
+        }
 
         SettingNavCardRow(
             icon = Icons.Outlined.FormatSize,
@@ -623,26 +630,6 @@ private fun ContentSettingsSection(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-        }
-
-        // Additional visibility toggles that do not conflict with Language selection
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, adaptiveColors.border),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(
-                    text = "দৃশ্যমান অংশসমূহ",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
-                ToggleRow("উচ্চারণ (Pronunciation)", cfg.showBengaliPronunciation, onToggleShowPronunciation)
-                HorizontalDivider(color = adaptiveColors.border)
-                ToggleRow("দোয়ার শিরোনাম", cfg.showTitle, onToggleShowTitle)
             }
         }
     }
@@ -1104,6 +1091,7 @@ private fun ToggleRow(
     label: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    testTag: String = "",
 ) {
     Row(
         modifier = Modifier
@@ -1112,7 +1100,11 @@ private fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(end = 8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier,
+        )
     }
 }

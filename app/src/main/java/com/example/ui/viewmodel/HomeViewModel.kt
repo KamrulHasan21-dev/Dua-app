@@ -45,6 +45,7 @@ data class HomeUiState(
     val showManualPinInstructions: Boolean = false,
     val feedbackBanner: String? = null,
     val activeCardPage: Int = 0,
+    val deepLinkedDua: DuaEntity? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -177,6 +178,25 @@ class HomeViewModel(
         }
     }
 
+    fun openDuaById(duaId: String) {
+        if (duaId.isBlank()) return
+        viewModelScope.launch {
+            val found = duaRepository.getAnyDuaById(duaId) ?: _uiState.value.currentDua
+            if (found != null) {
+                duaRepository.logUsageEvent(
+                    eventType = UsageEventType.VIEW_DUA_DETAIL,
+                    duaId = found.id,
+                    category = found.category,
+                )
+                _uiState.update { it.copy(deepLinkedDua = found) }
+            }
+        }
+    }
+
+    fun consumeDeepLinkedDua() {
+        _uiState.update { it.copy(deepLinkedDua = null) }
+    }
+
     fun setActiveCardPage(page: Int) {
         _uiState.update { it.copy(activeCardPage = page.coerceIn(0, 2)) }
     }
@@ -214,6 +234,10 @@ class HomeViewModel(
 
     fun toggleFavoriteCurrentDua() {
         val dua = _uiState.value.currentDua ?: return
+        toggleFavoriteDua(dua)
+    }
+
+    fun toggleFavoriteDua(dua: DuaEntity) {
         viewModelScope.launch {
             val isNowFav = duaRepository.toggleFavorite(dua)
             WidgetUpdater.updateAllWidgets(appContext)

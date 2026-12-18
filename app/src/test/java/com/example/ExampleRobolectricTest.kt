@@ -51,13 +51,30 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `home screen renders core elements and navigates to widget customization`() {
+    fun `home screen navigates to customize with four independent language toggles and no resizer`() {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("home_recommended_dua_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("add_widget_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_action_customize").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("live_widget_preview_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("toggle_show_arabic").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("toggle_show_bengali_meaning").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("toggle_show_bengali_pronunciation").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("toggle_show_english").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("customize_save_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun `dua library uses simplified search, category filters, and favorites without technical chips`() {
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("quick_action_library").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("library_search_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("filter_all_chip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("filter_favorites_chip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("filter_ummah_sync_chip").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("filter_ummah_random_chip").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("filter_verified_chip").assertDoesNotExist()
     }
 }

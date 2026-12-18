@@ -24,11 +24,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.Button
@@ -97,15 +98,28 @@ fun SettingsScreen(
     onInspectBackupFromUri: (android.net.Uri, String) -> Unit,
     onConfirmRestoreBackup: (RestoreConflictStrategy) -> Unit,
     onDismissRestoreConfirmation: () -> Unit,
+    onSyncUmmahApi: () -> Unit = {},
+    onSyncOnlineSource: (String, String) -> Unit = { _, _ -> },
+    onImportJsonUri: (android.net.Uri) -> Unit = {},
+    onAddUserDua: (String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _ -> },
+    onRestoreVerifiedSeed: () -> Unit = {},
     onClearStatus: () -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showExportDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
+    var showSyncDialog by remember { mutableStateOf(false) }
+    var showAddUserDialog by remember { mutableStateOf(false) }
     var pendingExportPassphrase by remember { mutableStateOf("") }
     var pendingExportIncludeApi by remember { mutableStateOf(false) }
     var pendingImportPassphrase by remember { mutableStateOf("") }
+
+    val jsonPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) onImportJsonUri(uri)
+    }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
@@ -460,9 +474,75 @@ fun SettingsScreen(
                     }
                 }
 
+                // 7. Secondary Technical Sync & Catalog Management
+                SettingsSectionCard(
+                    icon = Icons.Outlined.CloudSync,
+                    title = "দোয়া সংগ্রহ ও সিঙ্ক (অ্যাডভান্সড)",
+                ) {
+                    Text(
+                        text = state.ummahSyncSummary
+                            ?: "দোয়া লাইব্রেরির জন্য UmmahAPI স্বয়ংক্রিয়ভাবে ব্যাকগ্রাউন্ডে সিঙ্ক হয়। প্রয়োজনে এখান থেকে ম্যানুয়াল সিঙ্ক বা JSON ইম্পোর্ট করতে পারবেন।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { showSyncDialog = true },
+                            enabled = !state.isSyncingOnline,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_sync_sources_button"),
+                        ) {
+                            Icon(Icons.Outlined.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (state.isSyncingOnline) "সিঙ্ক হচ্ছে..." else "API / সোর্স সিঙ্ক")
+                        }
+                        OutlinedButton(
+                            onClick = { jsonPickerLauncher.launch(arrayOf("application/json", "text/plain")) },
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_import_json_button"),
+                        ) {
+                            Icon(Icons.Outlined.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("JSON ইম্পোর্ট")
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { showAddUserDialog = true },
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_add_user_dua_button"),
+                        ) {
+                            Text("ব্যক্তিগত দোয়া যোগ")
+                        }
+                        TextButton(
+                            onClick = onRestoreVerifiedSeed,
+                            modifier = Modifier.height(48.dp).testTag("settings_restore_seed_button"),
+                        ) {
+                            Text("মূল দোয়া পুনরুদ্ধার")
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(20.dp))
             }
         }
+    }
+
+    if (showSyncDialog) {
+        OnlineDuaSyncDialog(
+            existingSources = state.syncSources,
+            ummahSyncSummary = state.ummahSyncSummary,
+            isSyncing = state.isSyncingOnline,
+            onDismiss = { showSyncDialog = false },
+            onSyncUmmahApi = onSyncUmmahApi,
+            onSync = onSyncOnlineSource,
+        )
+    }
+
+    if (showAddUserDialog) {
+        AddUserDuaDialog(
+            onDismiss = { showAddUserDialog = false },
+            onSubmit = onAddUserDua,
+        )
     }
 
     if (showExportDialog) {

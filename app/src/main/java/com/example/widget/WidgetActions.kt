@@ -9,6 +9,7 @@ import com.example.domain.model.ContextTimeSlot
 
 object WidgetActionParams {
     val KEY_DUA_ID = ActionParameters.Key<String>("dua_id")
+    val KEY_OPEN_DUA_ID = ActionParameters.Key<String>("open_dua_id")
 }
 
 class RefreshWidgetAction : ActionCallback {

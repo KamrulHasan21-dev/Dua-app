@@ -114,18 +114,18 @@ data class WidgetConfig(
     val dynamicBackgroundMode: BackgroundUpdateMode = BackgroundUpdateMode.AI_RECOMMENDED,
     val autoChangeBackgroundWithDua: Boolean = true,
 ) {
-    fun effectiveShowArabic(): Boolean =
-        showArabic && languageMode.includesArabic()
+    fun effectiveShowArabic(): Boolean = showArabic
 
-    fun effectiveShowBengali(): Boolean =
-        languageMode.includesBengali()
+    fun effectiveShowBengali(): Boolean = showBengaliMeaning || showBengaliPronunciation
 
-    fun effectiveShowEnglish(): Boolean =
-        languageMode.includesEnglish() &&
-            (showEnglishTranslation || languageMode == WidgetLanguageMode.ENGLISH_ONLY ||
-                languageMode == WidgetLanguageMode.ARABIC_ENGLISH ||
-                languageMode == WidgetLanguageMode.BENGALI_ENGLISH ||
-                languageMode == WidgetLanguageMode.ARABIC_BENGALI_ENGLISH)
+    fun effectiveShowBengaliMeaning(): Boolean = showBengaliMeaning
+
+    fun effectiveShowBengaliPronunciation(): Boolean = showBengaliPronunciation
+
+    fun effectiveShowEnglish(): Boolean = showEnglishTranslation
+
+    fun hasAnyContentVisible(): Boolean =
+        showArabic || showBengaliMeaning || showBengaliPronunciation || showEnglishTranslation
 }
 
 @Serializable

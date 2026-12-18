@@ -80,18 +80,21 @@ data class WidgetLayoutSpec(
     val bengaliMaxLines: Int,
     val englishMaxLines: Int,
     val pronunciationMaxLines: Int,
+    val showArabic: Boolean,
+    val showBengaliMeaning: Boolean,
     val showPronunciation: Boolean,
     val showEnglish: Boolean,
     val showSourceReference: Boolean,
     val showDecorativeMoon: Boolean,
     val showBottomActions: Boolean,
     val showLikeDislikeControls: Boolean,
+    val isContentOverflowing: Boolean = false,
     val sectionSpacingDp: Int = 3,
 ) {
     companion object {
         private fun estimateLines(charCount: Int, availWidthDp: Float, fontSizeSp: Float): Int {
             if (charCount <= 0) return 0
-            val charsPerLine = max(8f, availWidthDp / (fontSizeSp * 0.54f))
+            val charsPerLine = max(7f, availWidthDp / (fontSizeSp * 0.54f))
             return ceil(charCount / charsPerLine).toInt().coerceAtLeast(1)
         }
 
@@ -114,9 +117,9 @@ data class WidgetLayoutSpec(
                 ResponsiveWidgetTier.EXPANDED -> 14
             }
             var vertPad = when (tier) {
-                ResponsiveWidgetTier.COMPACT -> if (h < 115f) 6 else 8
-                ResponsiveWidgetTier.MEDIUM -> 10
-                ResponsiveWidgetTier.EXPANDED -> 12
+                ResponsiveWidgetTier.COMPACT -> if (h < 115f) 5 else 7
+                ResponsiveWidgetTier.MEDIUM -> 9
+                ResponsiveWidgetTier.EXPANDED -> 11
             }
             var spacing = when (tier) {
                 ResponsiveWidgetTier.COMPACT -> 2
@@ -124,8 +127,9 @@ data class WidgetLayoutSpec(
                 ResponsiveWidgetTier.EXPANDED -> 4
             }
 
-            val showBottomActions = h >= 85f
-            val showLikeDislike = h >= 90f
+            // Like & Dislike and compact bottom controls must stay visible in EVERY supported widget size
+            val showBottomActions = true
+            val showLikeDislike = true
 
             var arabicSp = when (tier) {
                 ResponsiveWidgetTier.COMPACT -> min(config.arabicTextSizeSp, if (w < 145f) 14f else 16.5f)
@@ -137,46 +141,51 @@ data class WidgetLayoutSpec(
                 ResponsiveWidgetTier.MEDIUM -> config.textSizeSp.coerceIn(11f, 14.5f)
                 ResponsiveWidgetTier.EXPANDED -> config.textSizeSp
             }
-            val titleSp = when (tier) {
+            var titleSp = when (tier) {
                 ResponsiveWidgetTier.COMPACT -> 10f
                 ResponsiveWidgetTier.MEDIUM -> 11.5f
                 ResponsiveWidgetTier.EXPANDED -> 12.5f
             }
 
-            val onlyEnglishSelected = !config.effectiveShowArabic() && !config.effectiveShowBengali() && config.effectiveShowEnglish()
-            var showPron = tier == ResponsiveWidgetTier.EXPANDED && config.effectiveShowBengali() && config.showBengaliPronunciation
-            var showEnglish = when {
-                onlyEnglishSelected -> true
-                tier == ResponsiveWidgetTier.COMPACT -> false
-                tier == ResponsiveWidgetTier.MEDIUM -> w >= 260f && h >= 135f && config.effectiveShowEnglish()
-                else -> config.effectiveShowEnglish()
-            }
+            // Strictly preserve all four independent user-selected language toggles across all widget sizes
+            val showArabic = config.effectiveShowArabic()
+            val showBengaliMeaning = config.effectiveShowBengaliMeaning()
+            val showPron = config.effectiveShowBengaliPronunciation()
+            val showEnglish = config.effectiveShowEnglish()
+
             var showSource = tier == ResponsiveWidgetTier.EXPANDED
             var showMoon = tier != ResponsiveWidgetTier.COMPACT
 
-            val arabicLen = if (config.effectiveShowArabic()) (dua?.arabicText?.length ?: 35) else 0
-            val pronLen = dua?.primaryDisplayPronunciation()?.length ?: 0
-            val bnLen = if (config.effectiveShowBengali() && config.showBengaliMeaning) {
-                dua?.effectiveBengaliMeaning()?.first?.length ?: 40
-            } else 0
-            val enLen = dua?.effectiveEnglishTranslation()?.first?.length ?: 0
+            val arabicLen = if (showArabic) (dua?.arabicText?.length ?: 35) else 0
+            val pronLen = if (showPron) (dua?.primaryDisplayPronunciation()?.length ?: 0) else 0
+            val bnText = dua?.effectiveBengaliMeaning()?.first.orEmpty()
+            val enText = dua?.effectiveEnglishTranslation()?.first.orEmpty()
+            val bnLen = if (showBengaliMeaning) (if (dua == null) 40 else bnText.length) else 0
+            val enLen = if (showEnglish) (if (dua == null) 38 else enText.length) else 0
+            val hasAiNotice = (showBengaliMeaning && dua?.effectiveBengaliMeaning()?.second == true) ||
+                (showEnglish && dua?.effectiveEnglishTranslation()?.second == true)
 
-            val lineSpacing = config.lineSpacingMultiplier.coerceIn(1.1f, 1.7f)
+            var effectiveLineSpacing = config.lineSpacingMultiplier.coerceIn(1.1f, 1.7f)
 
             fun estimateContentHeight(): Float {
                 val availW = (w - horizPad * 2f).coerceAtLeast(64f)
                 var total = 0f
                 if (arabicLen > 0) {
-                    total += estimateLines(arabicLen, availW, arabicSp) * (arabicSp * lineSpacing * 1.05f)
+                    total += estimateLines(arabicLen, availW, arabicSp) * (arabicSp * effectiveLineSpacing * 1.05f)
                 }
-                if (showPron && pronLen > 0) {
-                    total += spacing + estimateLines(pronLen, availW, max(9.5f, bodySp - 1f)) * (max(9.5f, bodySp - 1f) * lineSpacing)
+                if (pronLen > 0) {
+                    val pronSp = max(8.5f, bodySp - 1f)
+                    total += spacing + estimateLines(pronLen, availW, pronSp) * (pronSp * effectiveLineSpacing)
                 }
                 if (bnLen > 0) {
-                    total += spacing + estimateLines(bnLen, availW, bodySp) * (bodySp * lineSpacing)
+                    total += spacing + estimateLines(bnLen, availW, bodySp) * (bodySp * effectiveLineSpacing)
                 }
-                if (showEnglish && enLen > 0) {
-                    total += spacing + estimateLines(enLen, availW, max(9.5f, bodySp - 0.5f)) * (max(9.5f, bodySp - 0.5f) * lineSpacing)
+                if (enLen > 0) {
+                    val enSp = max(8.5f, bodySp - 0.5f)
+                    total += spacing + estimateLines(enLen, availW, enSp) * (enSp * effectiveLineSpacing)
+                }
+                if (hasAiNotice) {
+                    total += 12f
                 }
                 if (showSource) {
                     total += spacing + 13f
@@ -185,41 +194,73 @@ data class WidgetLayoutSpec(
             }
 
             fun availableContentHeight(): Float {
-                val headerH = if (config.showTitle) 22f else 18f
-                val bottomH = if (showBottomActions) 24f else 0f
-                return (h - (vertPad * 2f) - headerH - bottomH - 4f).coerceAtLeast(36f)
+                val headerH = if (config.showTitle) 21f else 18f
+                val bottomH = if (tier == ResponsiveWidgetTier.COMPACT) 22f else 24f
+                return (h - (vertPad * 2f) - headerH - bottomH - 4f).coerceAtLeast(32f)
             }
 
-            // Iteratively adapt spacing, optional metadata, and font sizes so long Duas are not clipped
-            if (dua != null && estimateContentHeight() > availableContentHeight()) {
+            // Iteratively adapt decorative chrome, padding, spacing, and typography—NEVER hide selected languages
+            if (estimateContentHeight() > availableContentHeight()) {
                 showMoon = false
                 if (estimateContentHeight() > availableContentHeight()) {
                     showSource = false
                 }
-                if (estimateContentHeight() > availableContentHeight()) {
-                    showPron = false
-                }
                 spacing = max(1, spacing - 2)
-                vertPad = max(5, vertPad - 2)
+                vertPad = max(4, vertPad - 3)
+                horizPad = max(6, horizPad - 2)
+                effectiveLineSpacing = min(effectiveLineSpacing, 1.18f)
+                titleSp = max(9f, titleSp - 1f)
+
                 var steps = 0
-                while (estimateContentHeight() > availableContentHeight() && steps < 14) {
-                    if (arabicSp > 10.5f) arabicSp = max(10.5f, arabicSp - 1.2f)
-                    if (bodySp > 9f) bodySp = max(9f, bodySp - 0.7f)
+                while (estimateContentHeight() > availableContentHeight() && steps < 18) {
+                    if (arabicSp > 9.5f) arabicSp = max(9.5f, arabicSp - 1.1f)
+                    if (bodySp > 8.5f) bodySp = max(8.5f, bodySp - 0.65f)
                     steps++
-                }
-                if (estimateContentHeight() > availableContentHeight() && showEnglish && bnLen > 0) {
-                    // Only drop secondary English if both Bengali and English still overflow even at smallest size
-                    if (!onlyEnglishSelected) {
-                        showEnglish = false
-                    }
                 }
             }
 
             val finalAvailW = (w - horizPad * 2f).coerceAtLeast(64f)
             val neededArabic = estimateLines(arabicLen, finalAvailW, arabicSp)
+            val neededPron = estimateLines(pronLen, finalAvailW, max(8.5f, bodySp - 1f))
             val neededBn = estimateLines(bnLen, finalAvailW, bodySp)
-            val neededEn = estimateLines(enLen, finalAvailW, max(9.5f, bodySp - 0.5f))
-            val neededPron = estimateLines(pronLen, finalAvailW, max(9.5f, bodySp - 1f))
+            val neededEn = estimateLines(enLen, finalAvailW, max(8.5f, bodySp - 0.5f))
+
+            val overflowing = dua != null && estimateContentHeight() > availableContentHeight()
+
+            val (allocAr, allocPron, allocBn, allocEn) = if (!overflowing) {
+                listOf(
+                    max(2, neededArabic + 1).coerceAtMost(30),
+                    max(1, neededPron + 1).coerceAtMost(18),
+                    max(2, neededBn + 1).coerceAtMost(24),
+                    max(1, neededEn + 1).coerceAtMost(24),
+                )
+            } else {
+                // Distribute vertical line budget proportionally so every selected language stays visible
+                // while leaving room for the "Open full Dua" prompt
+                val usableHeight = (availableContentHeight() - 15f - if (hasAiNotice) 12f else 0f).coerceAtLeast(24f)
+                val lineHeights = listOf(
+                    if (neededArabic > 0) arabicSp * effectiveLineSpacing else 0f,
+                    if (neededPron > 0) max(8.5f, bodySp - 1f) * effectiveLineSpacing else 0f,
+                    if (neededBn > 0) bodySp * effectiveLineSpacing else 0f,
+                    if (neededEn > 0) max(8.5f, bodySp - 0.5f) * effectiveLineSpacing else 0f,
+                )
+                val activeCount = lineHeights.count { it > 0f }.coerceAtLeast(1)
+                val avgLineH = lineHeights.filter { it > 0f }.average().toFloat().coerceAtLeast(10f)
+                val totalLineBudget = max(activeCount, (usableHeight / avgLineH).toInt())
+                val rawNeeds = listOf(neededArabic, neededPron, neededBn, neededEn)
+                val totalNeed = rawNeeds.sum().coerceAtLeast(1)
+
+                val allocated = IntArray(4) { idx ->
+                    if (rawNeeds[idx] == 0) 0
+                    else max(1, ((rawNeeds[idx].toFloat() / totalNeed) * totalLineBudget).toInt())
+                }
+                // Trim excess if sum exceeded budget while preserving >=1 line per selected non-empty section
+                while (allocated.sum() > totalLineBudget && allocated.any { it > 1 }) {
+                    val maxIdx = allocated.indices.maxByOrNull { allocated[it] } ?: break
+                    if (allocated[maxIdx] > 1) allocated[maxIdx]-- else break
+                }
+                listOf(allocated[0], allocated[1], allocated[2], allocated[3])
+            }
 
             return WidgetLayoutSpec(
                 tier = tier,
@@ -228,16 +269,19 @@ data class WidgetLayoutSpec(
                 arabicFontSizeSp = arabicSp,
                 bodyFontSizeSp = bodySp,
                 titleFontSizeSp = titleSp,
-                arabicMaxLines = max(if (tier == ResponsiveWidgetTier.COMPACT) 2 else 3, neededArabic + 1).coerceAtMost(24),
-                bengaliMaxLines = max(if (tier == ResponsiveWidgetTier.COMPACT) 2 else 3, neededBn + 1).coerceAtMost(20),
-                englishMaxLines = max(2, neededEn + 1).coerceAtMost(20),
-                pronunciationMaxLines = max(2, neededPron + 1).coerceAtMost(12),
+                arabicMaxLines = allocAr.coerceAtLeast(if (showArabic) 1 else 0),
+                bengaliMaxLines = allocBn.coerceAtLeast(if (showBengaliMeaning) 1 else 0),
+                englishMaxLines = allocEn.coerceAtLeast(if (showEnglish) 1 else 0),
+                pronunciationMaxLines = allocPron.coerceAtLeast(if (showPron) 1 else 0),
+                showArabic = showArabic,
+                showBengaliMeaning = showBengaliMeaning,
                 showPronunciation = showPron,
                 showEnglish = showEnglish,
                 showSourceReference = showSource,
                 showDecorativeMoon = showMoon,
                 showBottomActions = showBottomActions,
                 showLikeDislikeControls = showLikeDislike,
+                isContentOverflowing = overflowing,
                 sectionSpacingDp = spacing,
             )
         }
@@ -256,17 +300,8 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
         val EXPANDED_LARGE = DpSize(360.dp, 360.dp)
     }
 
-    override val sizeMode: SizeMode = SizeMode.Responsive(
-        setOf(
-            COMPACT_SQUARE,
-            COMPACT_WIDE,
-            MEDIUM_STANDARD,
-            MEDIUM_WIDE,
-            EXPANDED_TALL,
-            EXPANDED_FULL,
-            EXPANDED_LARGE,
-        ),
-    )
+    // SizeMode.Exact ensures LocalSize.current reflects the launcher's exact resized dimensions on every resize
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val app = context.applicationContext as AdaptiveDuaApplication
@@ -275,7 +310,12 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
             forceRefresh = false,
             allowAiCall = false,
         )
-        val dua = recommendation?.dua
+        val rawDua = recommendation?.dua
+        val dua = if (rawDua != null) {
+            app.recommendationRepository.ensurePreferredLanguageTranslation(rawDua, config).first
+        } else {
+            null
+        }
         val latestReaction = dua?.let { app.duaRepository.getLatestReactionForDua(it.id) }
         val backgroundBitmap = withContext(Dispatchers.IO) {
             renderDownsampledBackgroundBitmap(context, config)
@@ -367,6 +407,10 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         modifier = GlanceModifier.clickable(actionStartActivity<MainActivity>()),
                     )
                 } else {
+                    val openFullDuaAction = actionStartActivity<MainActivity>(
+                        actionParametersOf(WidgetActionParams.KEY_OPEN_DUA_ID to dua.id),
+                    )
+
                     // Header Row (compact 22dp)
                     Row(
                         modifier = GlanceModifier.fillMaxWidth(),
@@ -420,12 +464,12 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
 
                     Spacer(modifier = GlanceModifier.height(2.dp))
 
-                    // Main Dua Content adapted to available bounds (weight fills remaining space so bottom actions stay compact & pinned)
+                    // Main Dua Content adapted to exact widget bounds
                     Column(
                         modifier = GlanceModifier
                             .fillMaxWidth()
                             .defaultWeight()
-                            .clickable(actionStartActivity<MainActivity>()),
+                            .clickable(openFullDuaAction),
                         verticalAlignment = Alignment.Vertical.CenterVertically,
                         horizontalAlignment = when (config.textAlign) {
                             WidgetTextAlign.START -> Alignment.Horizontal.Start
@@ -433,7 +477,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                             WidgetTextAlign.END -> Alignment.Horizontal.End
                         },
                     ) {
-                        if (config.effectiveShowArabic()) {
+                        if (spec.showArabic && dua.arabicText.isNotBlank()) {
                             Text(
                                 text = dua.arabicText,
                                 style = TextStyle(
@@ -453,7 +497,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                                 text = displayPron,
                                 style = TextStyle(
                                     color = ColorProvider(secondaryTextColor),
-                                    fontSize = max(9.5f, spec.bodyFontSizeSp - 1f).sp,
+                                    fontSize = max(8.5f, spec.bodyFontSizeSp - 1f).sp,
                                     fontWeight = FontWeight.Normal,
                                     fontFamily = glanceFontFamily,
                                     fontStyle = glanceFontStyle,
@@ -467,49 +511,64 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         val (enText, enIsAi) = dua.effectiveEnglishTranslation()
                         var shownAiNotice = false
 
-                        val primaryMeaning = when {
-                            config.effectiveShowBengali() && config.showBengaliMeaning && bnText.isNotBlank() -> {
+                        if (spec.showBengaliMeaning) {
+                            if (bnText.isNotBlank()) {
+                                Spacer(modifier = GlanceModifier.height(spec.sectionSpacingDp.dp))
+                                Text(
+                                    text = bnText,
+                                    style = TextStyle(
+                                        color = ColorProvider(secondaryTextColor),
+                                        fontSize = spec.bodyFontSizeSp.sp,
+                                        fontWeight = glanceWeight,
+                                        fontFamily = glanceFontFamily,
+                                        fontStyle = glanceFontStyle,
+                                        textAlign = glanceTextAlign,
+                                    ),
+                                    maxLines = spec.bengaliMaxLines,
+                                )
                                 if (bnIsAi) shownAiNotice = true
-                                bnText
+                            } else {
+                                Spacer(modifier = GlanceModifier.height(spec.sectionSpacingDp.dp))
+                                Text(
+                                    text = "বাংলা অনুবাদ অনুপলব্ধ",
+                                    style = TextStyle(
+                                        color = ColorProvider(textColor.copy(alpha = 0.7f)),
+                                        fontSize = max(8.5f, spec.bodyFontSizeSp - 1.5f).sp,
+                                        textAlign = glanceTextAlign,
+                                    ),
+                                    maxLines = 1,
+                                )
                             }
-                            config.effectiveShowBengali() && config.showBengaliMeaning && !spec.showEnglish && enText.isNotBlank() -> {
+                        }
+
+                        if (spec.showEnglish) {
+                            if (enText.isNotBlank()) {
+                                Spacer(modifier = GlanceModifier.height(spec.sectionSpacingDp.dp))
+                                Text(
+                                    text = enText,
+                                    style = TextStyle(
+                                        color = ColorProvider(secondaryTextColor),
+                                        fontSize = max(8.5f, spec.bodyFontSizeSp - 0.5f).sp,
+                                        fontWeight = glanceWeight,
+                                        fontFamily = glanceFontFamily,
+                                        fontStyle = glanceFontStyle,
+                                        textAlign = glanceTextAlign,
+                                    ),
+                                    maxLines = spec.englishMaxLines,
+                                )
                                 if (enIsAi) shownAiNotice = true
-                                enText
+                            } else {
+                                Spacer(modifier = GlanceModifier.height(spec.sectionSpacingDp.dp))
+                                Text(
+                                    text = "English translation unavailable",
+                                    style = TextStyle(
+                                        color = ColorProvider(textColor.copy(alpha = 0.7f)),
+                                        fontSize = max(8.5f, spec.bodyFontSizeSp - 1.5f).sp,
+                                        textAlign = glanceTextAlign,
+                                    ),
+                                    maxLines = 1,
+                                )
                             }
-                            else -> ""
-                        }
-
-                        if (primaryMeaning.isNotBlank()) {
-                            Spacer(modifier = GlanceModifier.height(spec.sectionSpacingDp.dp))
-                            Text(
-                                text = primaryMeaning,
-                                style = TextStyle(
-                                    color = ColorProvider(secondaryTextColor),
-                                    fontSize = spec.bodyFontSizeSp.sp,
-                                    fontWeight = glanceWeight,
-                                    fontFamily = glanceFontFamily,
-                                    fontStyle = glanceFontStyle,
-                                    textAlign = glanceTextAlign,
-                                ),
-                                maxLines = spec.bengaliMaxLines,
-                            )
-                        }
-
-                        if (spec.showEnglish && enText.isNotBlank() && primaryMeaning != enText) {
-                            Spacer(modifier = GlanceModifier.height(spec.sectionSpacingDp.dp))
-                            Text(
-                                text = enText,
-                                style = TextStyle(
-                                    color = ColorProvider(secondaryTextColor),
-                                    fontSize = max(9.5f, spec.bodyFontSizeSp - 0.5f).sp,
-                                    fontWeight = glanceWeight,
-                                    fontFamily = glanceFontFamily,
-                                    fontStyle = glanceFontStyle,
-                                    textAlign = glanceTextAlign,
-                                ),
-                                maxLines = spec.englishMaxLines,
-                            )
-                            if (enIsAi) shownAiNotice = true
                         }
 
                         if (shownAiNotice) {
@@ -517,9 +576,23 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                             Text(
                                 text = "✦ AI অনুবাদ",
                                 style = TextStyle(
-                                    color = ColorProvider(textColor.copy(alpha = 0.78f)),
-                                    fontSize = 9.sp,
+                                    color = ColorProvider(textColor.copy(alpha = 0.8f)),
+                                    fontSize = 8.5.sp,
                                     fontWeight = FontWeight.Normal,
+                                    textAlign = glanceTextAlign,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+
+                        if (spec.isContentOverflowing) {
+                            Spacer(modifier = GlanceModifier.height(2.dp))
+                            Text(
+                                text = "সম্পূর্ণ দোয়া দেখুন ↗",
+                                style = TextStyle(
+                                    color = ColorProvider(textColor),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
                                     textAlign = glanceTextAlign,
                                 ),
                                 maxLines = 1,
@@ -541,85 +614,82 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         }
                     }
 
-                    if (spec.showBottomActions) {
-                        Spacer(modifier = GlanceModifier.height(2.dp))
+                    Spacer(modifier = GlanceModifier.height(2.dp))
 
-                        // Ultra-compact Bottom Action Bar (24dp height, never steals Dua reading space)
-                        val params = actionParametersOf(WidgetActionParams.KEY_DUA_ID to dua.id)
-                        val isLiked = latestReaction == FeedbackActionType.LIKE
-                        val isDisliked = latestReaction == FeedbackActionType.DISLIKE
-                        val iconSize = if (isCompact) 13.dp else 15.dp
+                    // Compact Bottom Action Bar — always visible & functional across ALL widget sizes
+                    val params = actionParametersOf(WidgetActionParams.KEY_DUA_ID to dua.id)
+                    val isLiked = latestReaction == FeedbackActionType.LIKE
+                    val isDisliked = latestReaction == FeedbackActionType.DISLIKE
+                    val iconSize = if (isCompact) 13.dp else 15.dp
+                    val barHeight = if (isCompact) 22.dp else 24.dp
 
-                        Row(
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .height(barHeight),
+                        horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
+                        verticalAlignment = Alignment.Vertical.CenterVertically,
+                    ) {
+                        Box(
                             modifier = GlanceModifier
-                                .fillMaxWidth()
-                                .height(24.dp),
-                            horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
-                            verticalAlignment = Alignment.Vertical.CenterVertically,
+                                .defaultWeight()
+                                .height(barHeight)
+                                .clickable(actionRunCallback<LikeDuaWidgetAction>(params)),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            if (spec.showLikeDislikeControls) {
-                                Box(
-                                    modifier = GlanceModifier
-                                        .defaultWeight()
-                                        .height(24.dp)
-                                        .clickable(actionRunCallback<LikeDuaWidgetAction>(params)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Image(
-                                        provider = ImageProvider(
-                                            if (isLiked) R.drawable.ic_widget_thumb_up_filled
-                                            else R.drawable.ic_widget_thumb_up,
-                                        ),
-                                        contentDescription = "পছন্দ",
-                                        modifier = GlanceModifier.size(iconSize),
-                                    )
-                                }
-                                Box(
-                                    modifier = GlanceModifier
-                                        .defaultWeight()
-                                        .height(24.dp)
-                                        .clickable(actionRunCallback<DislikeDuaWidgetAction>(params)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Image(
-                                        provider = ImageProvider(
-                                            if (isDisliked) R.drawable.ic_widget_thumb_down_filled
-                                            else R.drawable.ic_widget_thumb_down,
-                                        ),
-                                        contentDescription = "অপছন্দ",
-                                        modifier = GlanceModifier.size(iconSize),
-                                    )
-                                }
-                            }
-                            Box(
-                                modifier = GlanceModifier
-                                    .defaultWeight()
-                                    .height(24.dp)
-                                    .clickable(actionRunCallback<FavoriteDuaWidgetAction>(params)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Image(
-                                    provider = ImageProvider(
-                                        if (dua.isFavorite) R.drawable.ic_widget_heart_filled
-                                        else R.drawable.ic_widget_heart_outline,
-                                    ),
-                                    contentDescription = "প্রিয়",
-                                    modifier = GlanceModifier.size(iconSize),
-                                )
-                            }
-                            Box(
-                                modifier = GlanceModifier
-                                    .defaultWeight()
-                                    .height(24.dp)
-                                    .clickable(actionStartActivity<MainActivity>()),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Image(
-                                    provider = ImageProvider(R.drawable.ic_widget_more),
-                                    contentDescription = "আরও দেখুন",
-                                    modifier = GlanceModifier.size(iconSize),
-                                )
-                            }
+                            Image(
+                                provider = ImageProvider(
+                                    if (isLiked) R.drawable.ic_widget_thumb_up_filled
+                                    else R.drawable.ic_widget_thumb_up,
+                                ),
+                                contentDescription = "পছন্দ",
+                                modifier = GlanceModifier.size(iconSize),
+                            )
+                        }
+                        Box(
+                            modifier = GlanceModifier
+                                .defaultWeight()
+                                .height(barHeight)
+                                .clickable(actionRunCallback<DislikeDuaWidgetAction>(params)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                provider = ImageProvider(
+                                    if (isDisliked) R.drawable.ic_widget_thumb_down_filled
+                                    else R.drawable.ic_widget_thumb_down,
+                                ),
+                                contentDescription = "অপছন্দ",
+                                modifier = GlanceModifier.size(iconSize),
+                            )
+                        }
+                        Box(
+                            modifier = GlanceModifier
+                                .defaultWeight()
+                                .height(barHeight)
+                                .clickable(actionRunCallback<FavoriteDuaWidgetAction>(params)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                provider = ImageProvider(
+                                    if (dua.isFavorite) R.drawable.ic_widget_heart_filled
+                                    else R.drawable.ic_widget_heart_outline,
+                                ),
+                                contentDescription = "প্রিয়",
+                                modifier = GlanceModifier.size(iconSize),
+                            )
+                        }
+                        Box(
+                            modifier = GlanceModifier
+                                .defaultWeight()
+                                .height(barHeight)
+                                .clickable(openFullDuaAction),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                provider = ImageProvider(R.drawable.ic_widget_more),
+                                contentDescription = "সম্পূর্ণ দোয়া দেখুন",
+                                modifier = GlanceModifier.size(iconSize),
+                            )
                         }
                     }
                 }

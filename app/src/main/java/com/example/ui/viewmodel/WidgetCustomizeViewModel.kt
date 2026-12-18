@@ -98,29 +98,45 @@ class WidgetCustomizeViewModel(
         _uiState.update { it.copy(draftConfig = transform(it.draftConfig)) }
     }
 
-    fun setLanguageMode(mode: WidgetLanguageMode) {
-        updateDraft { cfg ->
-            cfg.copy(
-                languageMode = mode,
-                showArabic = mode.includesArabic(),
-                showBengaliMeaning = mode.includesBengali(),
-                showEnglishTranslation = mode.includesEnglish(),
-            )
+    fun setShowArabic(enabled: Boolean) = toggleIndependentLanguage { it.copy(showArabic = enabled) }
+
+    fun setShowBengaliMeaning(enabled: Boolean) = toggleIndependentLanguage {
+        it.copy(showBengaliMeaning = enabled)
+    }
+
+    fun setShowBengaliPronunciation(enabled: Boolean) = toggleIndependentLanguage {
+        it.copy(showBengaliPronunciation = enabled)
+    }
+
+    fun setShowEnglishTranslation(enabled: Boolean) = toggleIndependentLanguage {
+        it.copy(showEnglishTranslation = enabled)
+    }
+
+    private fun toggleIndependentLanguage(transform: (WidgetConfig) -> WidgetConfig) {
+        val candidate = transform(_uiState.value.draftConfig)
+        if (!candidate.hasAnyContentVisible()) {
+            _uiState.update {
+                it.copy(statusMessage = "উইজেটে দেখানোর জন্য অন্তত একটি ভাষা বা অংশ চালু থাকতে হবে")
+            }
+            return
         }
+        val synced = candidate.copy(languageMode = deriveLegacyLanguageMode(candidate))
+        _uiState.update { it.copy(draftConfig = synced) }
+
         val currentDua = _uiState.value.previewDua ?: return
-        val needsBn = mode.includesBengali() && currentDua.effectiveBengaliMeaning().first.isBlank()
-        val needsEn = mode.includesEnglish() && currentDua.effectiveEnglishTranslation().first.isBlank()
+        val needsBn = synced.showBengaliMeaning && currentDua.effectiveBengaliMeaning().first.isBlank()
+        val needsEn = synced.showEnglishTranslation && currentDua.effectiveEnglishTranslation().first.isBlank()
         if (needsBn || needsEn) {
             viewModelScope.launch {
                 _uiState.update { it.copy(isTranslating = true) }
-                val (updatedDua, notice) = recommendationRepository.ensurePreferredLanguageTranslation(currentDua, mode)
+                val (updatedDua, notice) = recommendationRepository.ensurePreferredLanguageTranslation(currentDua, synced)
                 _uiState.update {
                     it.copy(
                         previewDua = updatedDua,
                         isTranslating = false,
-                        statusMessage = notice ?: if (updatedDua.id == currentDua.id &&
-                            ((needsBn && updatedDua.effectiveBengaliMeaning().first.isBlank()) ||
-                                (needsEn && updatedDua.effectiveEnglishTranslation().first.isBlank()))
+                        statusMessage = notice ?: if (
+                            (needsBn && updatedDua.effectiveBengaliMeaning().first.isBlank()) ||
+                            (needsEn && updatedDua.effectiveEnglishTranslation().first.isBlank())
                         ) {
                             "নির্বাচিত ভাষায় অনুবাদ অনুপলব্ধ — সেটিংসে AI সক্রিয় করলে স্বয়ংক্রিয়ভাবে অনুবাদ তৈরি হবে"
                         } else null,
@@ -128,6 +144,17 @@ class WidgetCustomizeViewModel(
                 }
             }
         }
+    }
+
+    private fun deriveLegacyLanguageMode(cfg: WidgetConfig): WidgetLanguageMode = when {
+        cfg.showArabic && cfg.showBengaliMeaning && cfg.showEnglishTranslation -> WidgetLanguageMode.ARABIC_BENGALI_ENGLISH
+        cfg.showArabic && cfg.showBengaliMeaning -> WidgetLanguageMode.ARABIC_BENGALI
+        cfg.showArabic && cfg.showEnglishTranslation -> WidgetLanguageMode.ARABIC_ENGLISH
+        cfg.showBengaliMeaning && cfg.showEnglishTranslation -> WidgetLanguageMode.BENGALI_ENGLISH
+        cfg.showArabic -> WidgetLanguageMode.ARABIC_ONLY
+        cfg.showBengaliMeaning -> WidgetLanguageMode.BENGALI_ONLY
+        cfg.showEnglishTranslation -> WidgetLanguageMode.ENGLISH_ONLY
+        else -> WidgetLanguageMode.ARABIC_BENGALI_ENGLISH
     }
 
     fun setFontFamily(family: String) = updateDraft { it.copy(fontFamily = family) }
@@ -264,7 +291,7 @@ class WidgetCustomizeViewModel(
             prefsRepository.saveWidgetConfig(cfg)
             val preview = _uiState.value.previewDua
             if (preview != null) {
-                recommendationRepository.ensurePreferredLanguageTranslation(preview, cfg.languageMode)
+                recommendationRepository.ensurePreferredLanguageTranslation(preview, cfg)
             }
             WidgetRefreshScheduler.updatePeriodicInterval(appContext, cfg.refreshIntervalMinutes)
             WidgetUpdater.updateAllWidgets(appContext)

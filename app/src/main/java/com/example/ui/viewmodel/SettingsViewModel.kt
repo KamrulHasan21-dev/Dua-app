@@ -12,6 +12,7 @@ import com.example.data.backup.BackupRestoreResult
 import com.example.data.backup.BackupValidationResult
 import com.example.data.backup.RestoreConflictStrategy
 import com.example.data.local.db.DuaEntity
+import com.example.data.local.db.DuaSyncSourceEntity
 import com.example.data.local.db.PreferenceProfileEntity
 import com.example.data.local.prefs.AiApiSettings
 import com.example.data.local.prefs.AppBehaviorConfig
@@ -19,7 +20,11 @@ import com.example.data.local.prefs.PersonalContextConfig
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.remote.AiConnectionTestResult
 import com.example.data.repository.DuaRepository
+import com.example.data.repository.OnlineSyncResult
 import com.example.data.repository.RecommendationRepository
+import com.example.data.repository.UmmahApiRepository
+import com.example.data.repository.UmmahSyncOutcome
+import com.example.data.repository.UserDuaAddResult
 import com.example.domain.recommendation.BedtimeProtectionEngine
 import com.example.ui.theme.AppThemeMode
 import com.example.widget.WidgetUpdater
@@ -57,6 +62,9 @@ data class SettingsUiState(
     val learnedProfiles: List<PreferenceProfileEntity> = emptyList(),
     val isBackupBusy: Boolean = false,
     val pendingRestoreValidation: BackupValidationResult.Valid? = null,
+    val syncSources: List<DuaSyncSourceEntity> = emptyList(),
+    val ummahSyncSummary: String? = null,
+    val isSyncingOnline: Boolean = false,
     val statusMessage: String? = null,
 )
 
@@ -67,6 +75,7 @@ class SettingsViewModel(
     private val prefsRepository: UserPreferencesRepository,
     private val backupManager: BackupManager,
     private val bedtimeEngine: BedtimeProtectionEngine = BedtimeProtectionEngine(),
+    private val ummahApiRepository: UmmahApiRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -131,6 +140,17 @@ class SettingsViewModel(
                         recommendedBedtimeHours = snap.recommendedHours,
                         availableSleepingDuas = snap.sleepingDuas,
                         learnedProfiles = snap.profiles,
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            duaRepository.syncSources.collect { sources ->
+                val ummahSrc = sources.firstOrNull { it.url == UmmahApiRepository.UMMAH_API_SOURCE_KEY }
+                _uiState.update {
+                    it.copy(
+                        syncSources = sources,
+                        ummahSyncSummary = ummahSrc?.lastStatus,
                     )
                 }
             }
@@ -506,6 +526,94 @@ class SettingsViewModel(
         _uiState.update { it.copy(pendingRestoreValidation = null) }
     }
 
+    // Secondary Catalog Sync & Import Controls (moved from Library UI to Settings)
+    fun syncUmmahApi(force: Boolean = true) {
+        val repo = ummahApiRepository ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingOnline = true) }
+            val msg = when (val res = repo.syncFullCatalog(force = force)) {
+                is UmmahSyncOutcome.Success ->
+                    "UmmahAPI সিঙ্ক সম্পন্ন: মোট ${res.fetchedCount} (${res.newlyAddedCount} নতুন, ${res.updatedCount} আপডেট)"
+                is UmmahSyncOutcome.SkippedFresh ->
+                    "UmmahAPI ইতিমধ্যেই আপ-টু-ডেট (${res.providerTotalCount}টি দোয়া ক্যাশ করা আছে)"
+                is UmmahSyncOutcome.Error -> res.message
+            }
+            _uiState.update { it.copy(isSyncingOnline = false, statusMessage = msg) }
+        }
+    }
+
+    fun syncOnlineSource(rawUrl: String, sourceName: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingOnline = true) }
+            val result = duaRepository.syncOnlineDuaSource(rawUrl, sourceName)
+            val msg = when (result) {
+                is OnlineSyncResult.Success -> {
+                    val r = result.report
+                    "‘${result.source.name}’ সিঙ্ক সম্পন্ন: ${r.imported.size} নতুন, ${r.duplicateCount} ডুপ্লিকেট বাদ"
+                }
+                is OnlineSyncResult.Error -> result.message
+            }
+            _uiState.update { it.copy(isSyncingOnline = false, statusMessage = msg) }
+        }
+    }
+
+    fun importVerifiedJsonFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                appContext.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }
+            if (raw == null) {
+                _uiState.update { it.copy(statusMessage = "ফাইল পড়া যায়নি") }
+                return@launch
+            }
+            val report = duaRepository.importVerifiedJson(raw)
+            val msg = when {
+                report.errorMessage != null -> report.errorMessage
+                report.duplicateCount > 0 || report.rejectedCount > 0 ->
+                    "${report.imported.size} নতুন (${report.duplicateCount} ডুপ্লিকেট, ${report.rejectedCount} অযাচাইকৃত বাদ)"
+                else -> "${report.imported.size}টি যাচাইকৃত দোয়া সফলভাবে যোগ হয়েছে"
+            }
+            _uiState.update { it.copy(statusMessage = msg) }
+        }
+    }
+
+    fun addUserDua(
+        titleBn: String,
+        arabicText: String,
+        bengaliPronunciation: String,
+        bengaliMeaning: String,
+        englishTranslation: String,
+        sourceNote: String,
+        category: String,
+    ) {
+        viewModelScope.launch {
+            val res = duaRepository.addUserDua(
+                titleBn = titleBn,
+                arabicText = arabicText,
+                bengaliPronunciation = bengaliPronunciation,
+                bengaliMeaning = bengaliMeaning,
+                englishTranslation = englishTranslation,
+                sourceNote = sourceNote,
+                category = category,
+            )
+            val msg = when (res) {
+                is UserDuaAddResult.Added -> "ব্যক্তিগত দোয়া যুক্ত হয়েছে"
+                is UserDuaAddResult.Duplicate -> res.reason
+                is UserDuaAddResult.Invalid -> res.reason
+            }
+            _uiState.update { it.copy(statusMessage = msg) }
+        }
+    }
+
+    fun restoreDefaultVerifiedDuas() {
+        viewModelScope.launch {
+            duaRepository.restoreVerifiedSeedDuas()
+            recommendationRepository.getOrComputeCurrentDua(forceRefresh = false, allowAiCall = false)
+            WidgetUpdater.updateAllWidgets(appContext)
+            _uiState.update { it.copy(statusMessage = "মূল যাচাইকৃত দোয়া সংগ্রহ পুনরুদ্ধার করা হয়েছে") }
+        }
+    }
+
     fun clearStatusMessage() {
         _uiState.update { it.copy(statusMessage = null) }
     }
@@ -541,6 +649,7 @@ class SettingsViewModel(
                         prefsRepository = app.prefsRepository,
                         backupManager = app.backupManager,
                         bedtimeEngine = app.bedtimeProtectionEngine,
+                        ummahApiRepository = app.ummahApiRepository,
                     ) as T
                 }
             }

@@ -1,6 +1,7 @@
 package com.example.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,9 +34,18 @@ data class DuaLibraryRoute(val favoritesOnly: Boolean = false)
 data object SettingsRoute
 
 @Composable
-fun AdaptiveDuaNavGraph() {
+fun AdaptiveDuaNavGraph(
+    openDuaIdRequest: String? = null,
+    onOpenDuaRequestHandled: () -> Unit = {},
+) {
     val navController = rememberNavController()
     val app = LocalContext.current.applicationContext as AdaptiveDuaApplication
+
+    LaunchedEffect(openDuaIdRequest) {
+        if (!openDuaIdRequest.isNullOrBlank()) {
+            navController.popBackStack(HomeRoute, inclusive = false)
+        }
+    }
 
     NavHost(
         navController = navController,
@@ -44,6 +54,15 @@ fun AdaptiveDuaNavGraph() {
         composable<HomeRoute> {
             val vm: HomeViewModel = viewModel(factory = HomeViewModel.factory(app))
             val state by vm.uiState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(openDuaIdRequest) {
+                val targetId = openDuaIdRequest
+                if (!targetId.isNullOrBlank()) {
+                    vm.openDuaById(targetId)
+                    onOpenDuaRequestHandled()
+                }
+            }
+
             HomeScreen(
                 state = state,
                 onNavigateCustomize = { navController.navigate(WidgetCustomizeRoute) },
@@ -61,6 +80,8 @@ fun AdaptiveDuaNavGraph() {
                 onDismissPinDialog = vm::dismissManualPinDialog,
                 onClearBanner = vm::clearFeedbackBanner,
                 onDetailOpened = vm::onDuaDetailOpened,
+                onToggleFavoriteDua = vm::toggleFavoriteDua,
+                onConsumeDeepLinkDua = vm::consumeDeepLinkedDua,
             )
         }
 
@@ -71,7 +92,10 @@ fun AdaptiveDuaNavGraph() {
                 state = state,
                 onBack = { navController.popBackStack() },
                 onSelectTab = vm::selectTab,
-                onSelectLanguage = vm::setLanguageMode,
+                onToggleShowArabic = vm::setShowArabic,
+                onToggleShowBengaliMeaning = vm::setShowBengaliMeaning,
+                onToggleShowPronunciation = vm::setShowBengaliPronunciation,
+                onToggleShowEnglish = vm::setShowEnglishTranslation,
                 onSelectFontFamily = vm::setFontFamily,
                 onSetTextSize = vm::setTextSize,
                 onSetArabicTextSize = vm::setArabicTextSize,
@@ -85,7 +109,6 @@ fun AdaptiveDuaNavGraph() {
                 onSetSolidColor = vm::setSolidColor,
                 onSetBackgroundAlpha = vm::setBackgroundAlpha,
                 onSetCornerRadius = vm::setCornerRadius,
-                onToggleShowPronunciation = { checked -> vm.updateDraft { it.copy(showBengaliPronunciation = checked) } },
                 onToggleShowTitle = { checked -> vm.updateDraft { it.copy(showTitle = checked) } },
                 onSetBackgroundMode = vm::setBackgroundMode,
                 onSetDynamicBackgroundMode = vm::setDynamicBackgroundMode,
@@ -114,19 +137,13 @@ fun AdaptiveDuaNavGraph() {
                 onSearchQueryChange = vm::setSearchQuery,
                 onSelectCategory = vm::selectCategory,
                 onToggleFavoritesOnly = vm::setFavoritesOnly,
-                onToggleVerifiedOnly = vm::setVerifiedOnlyFilter,
+                onClearFilters = vm::clearFilters,
                 onLoadNextPage = vm::loadNextPage,
                 onOpenDetail = vm::openDuaDetail,
                 onCloseDetail = vm::closeDuaDetail,
                 onToggleFavorite = vm::toggleFavorite,
                 onPinToWidget = vm::pinDuaToHomeAndWidget,
                 onTranslateWithAi = vm::translateSelectedDuaWithAi,
-                onAddUserDua = vm::addUserDua,
-                onSyncOnlineSource = vm::syncOnlineSource,
-                onSyncUmmahApi = { vm.syncWithUmmahApi(force = true) },
-                onSearchUmmahApi = vm::searchUmmahApi,
-                onFetchRandomUmmahDua = vm::fetchRandomUmmahDua,
-                onImportJsonUri = vm::importVerifiedJsonFromUri,
                 onRestoreVerifiedSeed = vm::restoreDefaultVerifiedDuas,
                 onClearStatus = vm::clearStatusMessage,
             )
@@ -164,6 +181,11 @@ fun AdaptiveDuaNavGraph() {
                 onInspectBackupFromUri = vm::inspectBackupFromUri,
                 onConfirmRestoreBackup = vm::confirmRestoreBackup,
                 onDismissRestoreConfirmation = vm::dismissRestoreConfirmation,
+                onSyncUmmahApi = { vm.syncUmmahApi(force = true) },
+                onSyncOnlineSource = vm::syncOnlineSource,
+                onImportJsonUri = vm::importVerifiedJsonFromUri,
+                onAddUserDua = vm::addUserDua,
+                onRestoreVerifiedSeed = vm::restoreDefaultVerifiedDuas,
                 onClearStatus = vm::clearStatusMessage,
             )
         }

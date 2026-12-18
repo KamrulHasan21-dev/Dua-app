@@ -621,6 +621,43 @@ class UmmahApiAndArchitectureTest {
             )
             assertTrue(bedtimeUnlock.evaluated)
             assertEquals("bukhari_6324_sleep", bedtimeUnlock.duaId)
+
+            // 5. Normal daytime unlock always selects a NEW verified Dua (does not retain previous active Dua)
+            val daytimeCal = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 10)
+                set(Calendar.MINUTE, 15)
+            }
+            val firstDayUnlock = DeviceUnlockReceiver.evaluateOnUnlock(
+                appContext = context,
+                prefsRepo = prefs,
+                recommendationRepo = recRepo,
+                calendar = daytimeCal,
+                updateWidget = false,
+            )
+            assertTrue(firstDayUnlock.evaluated)
+            val secondDayUnlock = DeviceUnlockReceiver.evaluateOnUnlock(
+                appContext = context,
+                prefsRepo = prefs,
+                recommendationRepo = recRepo,
+                calendar = daytimeCal,
+                updateWidget = false,
+            )
+            assertTrue(secondDayUnlock.evaluated)
+            assertNotNull(secondDayUnlock.duaId)
+            assertNotEquals("Normal unlock must select a new Dua instead of retaining previous", firstDayUnlock.duaId, secondDayUnlock.duaId)
+
+            // 6. Independent WidgetConfig flags trigger AI translation when selected language is missing
+            val cfgEnglishMissing = WidgetConfig(
+                showArabic = true,
+                showBengaliMeaning = false,
+                showBengaliPronunciation = false,
+                showEnglishTranslation = true,
+            )
+            val duaMissingEnglish = englishOnlyDua.copy(id = "ummah_1000", englishTranslation = "")
+            db.duaDao().insertOne(duaMissingEnglish)
+            val (translatedEn, enNotice) = recRepo.ensurePreferredLanguageTranslation(duaMissingEnglish, cfgEnglishMissing)
+            assertNotNull(enNotice)
+            assertTrue(translatedEn.effectiveEnglishTranslation().second)
         } finally {
             db.close()
         }

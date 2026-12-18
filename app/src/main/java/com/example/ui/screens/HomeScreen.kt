@@ -96,10 +96,20 @@ fun HomeScreen(
     onDismissPinDialog: () -> Unit,
     onClearBanner: () -> Unit,
     onDetailOpened: (DuaEntity) -> Unit = {},
+    onToggleFavoriteDua: (DuaEntity) -> Unit = { onToggleFavorite() },
+    onConsumeDeepLinkDua: () -> Unit = {},
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     var detailDua by remember { mutableStateOf<DuaEntity?>(null) }
+
+    LaunchedEffect(state.deepLinkedDua) {
+        val target = state.deepLinkedDua
+        if (target != null) {
+            detailDua = target
+            onConsumeDeepLinkDua()
+        }
+    }
 
     LaunchedEffect(state.feedbackBanner) {
         val msg = state.feedbackBanner
@@ -424,7 +434,10 @@ fun HomeScreen(
             isPinnedToWidget = false,
             isTranslating = state.isTranslating,
             onDismiss = { detailDua = null },
-            onToggleFavorite = onToggleFavorite,
+            onToggleFavorite = {
+                onToggleFavoriteDua(currentLive)
+                detailDua = currentLive.copy(isFavorite = !currentLive.isFavorite)
+            },
             onPinToWidget = {
                 detailDua = null
                 onNavigateCustomize()
