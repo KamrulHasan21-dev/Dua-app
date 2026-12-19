@@ -445,6 +445,8 @@ class FawazAhmedBengaliMeaningSource(
 class BengaliMeaningSourceChain(
     private val sources: List<BengaliMeaningSource> = listOf(
         AlQuranCloudBengaliMeaningSource(),
+        QuranApiPagesDevSource(),
+        UmmahApiQuranSource(),
         QuranComBengaliMeaningSource(),
         FawazAhmedBengaliMeaningSource(),
     ),
@@ -513,6 +515,8 @@ class BengaliMeaningSourceChain(
     private fun orderSourcesForPreference(preferredEditionId: String?): List<BengaliMeaningSource> {
         val preferredProvider = when {
             preferredEditionId.isNullOrBlank() -> null
+            preferredEditionId.startsWith("qapi:") -> QuranApiPagesDevSource.PROVIDER_NAME
+            preferredEditionId.startsWith("ummah:") -> UmmahApiQuranSource.PROVIDER_NAME
             preferredEditionId.startsWith("qc:") -> "Quran.com"
             preferredEditionId.startsWith("fw:") -> "fawazahmed0"
             else -> "Al Quran Cloud"

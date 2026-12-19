@@ -153,6 +153,86 @@ fun PlayerSettingsModalSheet(
                 )
             }
 
+            // AI voice last-resort toggle (default OFF)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "এআই ভয়েস (শেষ উপায়)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "আসল কণ্ঠ না থাকলে তবেই ক্লাউড/ফোন ভয়েস ব্যবহার হবে",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = voiceSettings.quranAiVoiceEnabled,
+                        onCheckedChange = { checked ->
+                            onUpdateVoiceSettings(
+                                voiceSettings.copy(quranAiVoiceEnabled = checked),
+                                false,
+                            )
+                        },
+                        modifier = Modifier
+                            .semantics { contentDescription = "এআই ভয়েস (শেষ উপায়)" }
+                            .testTag("sheet_switch_quran_ai_voice"),
+                    )
+                }
+            }
+
+            // MP3Quran full-surah continuous Arabic-only mode
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "পুরো সূরা একটানা (শুধু আরবি)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "MP3Quran — শুধু আরবি তিলাওয়াত, বাংলা ধাপ ছাড়া",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = voiceSettings.mp3QuranFullSurahMode,
+                        onCheckedChange = { checked ->
+                            onUpdateVoiceSettings(
+                                voiceSettings.copy(mp3QuranFullSurahMode = checked),
+                                true,
+                            )
+                        },
+                        modifier = Modifier
+                            .semantics { contentDescription = "পুরো সূরা একটানা (শুধু আরবি)" }
+                            .testTag("sheet_switch_mp3quran_full_surah"),
+                    )
+                }
+            }
+
             if (onTestBengaliVoice != null || onOpenCloudVoiceSettings != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -182,7 +262,7 @@ fun PlayerSettingsModalSheet(
                                 .testTag("sheet_open_cloud_voice_settings_button"),
                             shape = RoundedCornerShape(14.dp),
                         ) {
-                            Text("ক্লাউড ভয়েস", style = MaterialTheme.typography.labelMedium)
+                            Text("বাংলা অডিও সেটিংস", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

@@ -414,6 +414,10 @@ fun AdaptiveDuaNavGraph(
                         onVerifyCloudVoices = vm::verifyCloudVoices,
                         onResetCloudVoiceUsage = vm::resetCloudVoiceUsage,
                         onTestBengaliVoice = vm::testBengaliVoice,
+                        onUpdateHostedServerUrl = vm::updateHostedServerUrl,
+                        onSaveHostedServerUrl = vm::saveHostedServerUrl,
+                        onTestHostedServer = vm::testHostedServer,
+                        onLoadMp3QuranReciters = vm::loadMp3QuranRecitersIfNeeded,
                     )
                 }
 

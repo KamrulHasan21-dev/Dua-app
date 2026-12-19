@@ -213,7 +213,7 @@ class QuranViewModel(
                     forceRefresh = forceRefresh,
                     preferredBengaliEditionId = chosenEdition,
                 )
-                val attr = quranRepository.getTranslatorAttribution(surahNumber)
+                val attr = quranRepository.loadTranslatorAttributionFromDb(surahNumber)
                 _readerState.update {
                     it.copy(
                         isLoading = false,

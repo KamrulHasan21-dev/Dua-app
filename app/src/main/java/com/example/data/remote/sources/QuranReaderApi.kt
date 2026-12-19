@@ -63,6 +63,8 @@ class QuranReaderApi(
     private val quranComBaseUrl: String = QURAN_COM_BASE_URL,
     private val client: OkHttpClient = SourceHttpHelper.createClient(),
     private val moshi: Moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build(),
+    private val quranApiSource: QuranApiPagesDevSource = QuranApiPagesDevSource(client = client, moshi = moshi),
+    private val ummahApiQuranSource: UmmahApiQuranSource = UmmahApiQuranSource(client = client, moshi = moshi),
 ) {
     private val surahEnvelopeAdapter = moshi.adapter(AlQuranSurahEnvelope::class.java)
     private val quranComAdapter = moshi.adapter(QuranComChapterEnvelope::class.java)
@@ -74,6 +76,8 @@ class QuranReaderApi(
         require(surahNumber in 1..114) { "Invalid surah number: $surahNumber" }
         val alQuranBnEdition = if (!preferredBengaliEditionId.startsWith("qc:") &&
             !preferredBengaliEditionId.startsWith("fw:") &&
+            !preferredBengaliEditionId.startsWith("qapi:") &&
+            !preferredBengaliEditionId.startsWith("ummah:") &&
             preferredBengaliEditionId.isNotBlank()
         ) {
             preferredBengaliEditionId
@@ -87,6 +91,7 @@ class QuranReaderApi(
         }
 
         var primaryError: Exception? = null
+        // 1) Primary: Al Quran Cloud (quran-uthmani, bn.bengali, en.sahih)
         try {
             val editionsParam = "quran-uthmani,$alQuranBnEdition,en.sahih"
             val url = "${alQuranBaseUrl.trimEnd('/')}/surah/$surahNumber/editions/$editionsParam"
@@ -97,6 +102,23 @@ class QuranReaderApi(
             primaryError = e
         }
 
+        // 2) Secondary: Quran API (https://quranapi.pages.dev/api/{n}.json)
+        try {
+            val parsed = quranApiSource.fetchFullSurahAyahs(surahNumber)
+            if (parsed.isNotEmpty()) return@withContext parsed
+        } catch (e: Exception) {
+            if (primaryError == null) primaryError = e
+        }
+
+        // 3) Tertiary: UmmahAPI Bengali (https://ummahapi.com/api/quran/surah/{n}?translation=bengali)
+        try {
+            val parsed = ummahApiQuranSource.fetchFullSurahAyahs(surahNumber)
+            if (parsed.isNotEmpty()) return@withContext parsed
+        } catch (e: Exception) {
+            if (primaryError == null) primaryError = e
+        }
+
+        // Last-resort structural fallback: Quran.com API v4
         try {
             val fallbackUrl = "${quranComBaseUrl.trimEnd('/')}/verses/by_chapter/$surahNumber" +
                 "?language=bn&words=false&translations=$qcBnId,20&fields=text_uthmani,juz_number,page_number&per_page=300"

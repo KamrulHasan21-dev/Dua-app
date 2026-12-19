@@ -64,18 +64,18 @@ class BengaliVoiceProviderTest {
         val r4 = chain.resolveForAyah(1, 4, "মালিকি ইয়াওমিদ্দিন", 1.0f)
 
         assertEquals(BengaliVoiceKind.REAL, r1.kind)
-        assertEquals("বাংলা: আসল অডিও", r1.kind.labelBn)
+        assertEquals("বাংলা: আসল কণ্ঠ", r1.kind.labelBn)
 
         assertEquals(BengaliVoiceKind.CLOUD_TTS, r2.kind)
-        assertEquals("বাংলা: এআই ভয়েস (ক্লাউড)", r2.kind.labelBn)
+        assertEquals("বাংলা: এআই ভয়েস", r2.kind.labelBn)
         assertTrue(r2.kind.isAiVoice)
 
         assertEquals(BengaliVoiceKind.DEVICE_TTS, r3.kind)
-        assertEquals("বাংলা: এআই ভয়েস (ফোন)", r3.kind.labelBn)
+        assertEquals("বাংলা: এআই ভয়েস", r3.kind.labelBn)
         assertTrue(r3.kind.isAiVoice)
 
         assertEquals(BengaliVoiceKind.NONE, r4.kind)
-        assertEquals("", r4.kind.labelBn)
+        assertEquals("বাংলা: শুধু লেখা", r4.kind.labelBn)
         assertFalse(r4.hasPlayableAudio)
         assertTrue(r4.reason.contains("real_api"))
         assertTrue(r4.reason.contains("azure_cloud"))

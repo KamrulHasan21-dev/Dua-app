@@ -72,6 +72,12 @@ data class SettingsUiState(
     val availableCloudVoices: List<BengaliCloudVoiceOption> = BengaliCloudVoiceOption.VERIFIED_BN_BD_VOICES,
     val isFetchingCloudVoices: Boolean = false,
     val voiceTestState: BengaliVoiceTestState = BengaliVoiceTestState(),
+    val hostedServerUrlInput: String = "",
+    val hostedServerTesting: Boolean = false,
+    val hostedServerTestMessage: String? = null,
+    val hostedServerTestSuccess: Boolean? = null,
+    val mp3QuranReciters: List<com.example.data.remote.sources.Mp3QuranReciter> = emptyList(),
+    val isLoadingMp3QuranReciters: Boolean = false,
     val audioCacheBytes: Long = 0L,
     val aiBubbleEnabled: Boolean = true,
     val sleepTimerDefaultKey: String = "OFF",
@@ -148,8 +154,19 @@ class SettingsViewModel(
             }
         }
         viewModelScope.launch {
+            var initializedHostedUrl = false
             prefsRepository.voiceSettings.collect { vs ->
-                _uiState.update { it.copy(voiceSettings = vs) }
+                val syncUrl = !initializedHostedUrl
+                initializedHostedUrl = true
+                _uiState.update {
+                    it.copy(
+                        voiceSettings = vs,
+                        hostedServerUrlInput = if (syncUrl) vs.hostedBengaliAudioBaseUrl else it.hostedServerUrlInput,
+                    )
+                }
+                if (vs.mp3QuranFullSurahMode && _uiState.value.mp3QuranReciters.isEmpty()) {
+                    loadMp3QuranRecitersIfNeeded()
+                }
             }
         }
         viewModelScope.launch {
@@ -282,6 +299,84 @@ class SettingsViewModel(
     fun testBengaliVoice() {
         val app = appContext as? AdaptiveDuaApplication ?: return
         app.playbackManager.testBengaliVoice()
+    }
+
+    fun updateHostedServerUrl(url: String) {
+        _uiState.update {
+            it.copy(
+                hostedServerUrlInput = url,
+                hostedServerTestMessage = null,
+                hostedServerTestSuccess = null,
+            )
+        }
+    }
+
+    fun saveHostedServerUrl() {
+        val raw = _uiState.value.hostedServerUrlInput.trim()
+        val normalized = com.example.data.remote.sources.HostedBengaliAudioProvider.normalizeBaseUrl(raw)
+        if (raw.isNotBlank() && normalized.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    hostedServerTestSuccess = false,
+                    hostedServerTestMessage = "সঠিক HTTP/HTTPS সার্ভার URL দিন",
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            val next = _uiState.value.voiceSettings.copy(hostedBengaliAudioBaseUrl = normalized)
+            prefsRepository.saveVoiceSettings(next)
+            val app = appContext as? AdaptiveDuaApplication
+            app?.hostedBengaliAudioProvider?.clearCache()
+            _uiState.update {
+                it.copy(
+                    voiceSettings = next,
+                    hostedServerUrlInput = normalized,
+                    statusMessage = if (normalized.isBlank()) {
+                        "বাংলা অডিও সার্ভার মুছে ফেলা হয়েছে"
+                    } else {
+                        "বাংলা অডিও সার্ভার সংরক্ষিত হয়েছে"
+                    },
+                )
+            }
+        }
+    }
+
+    fun testHostedServer() {
+        val app = appContext as? AdaptiveDuaApplication ?: return
+        val raw = _uiState.value.hostedServerUrlInput.trim()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    hostedServerTesting = true,
+                    hostedServerTestMessage = null,
+                    hostedServerTestSuccess = null,
+                )
+            }
+            val result = app.hostedBengaliAudioProvider.testServer(raw)
+            _uiState.update {
+                it.copy(
+                    hostedServerTesting = false,
+                    hostedServerTestSuccess = result.ok,
+                    hostedServerTestMessage = result.messageBn,
+                )
+            }
+        }
+    }
+
+    fun loadMp3QuranRecitersIfNeeded() {
+        val app = appContext as? AdaptiveDuaApplication ?: return
+        if (_uiState.value.isLoadingMp3QuranReciters || _uiState.value.mp3QuranReciters.isNotEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMp3QuranReciters = true) }
+            val list = runCatching { app.mp3QuranSource.fetchReciters() }.getOrDefault(emptyList())
+            _uiState.update {
+                it.copy(
+                    isLoadingMp3QuranReciters = false,
+                    mp3QuranReciters = list,
+                )
+            }
+        }
     }
 
     fun setSleepTimerDefault(key: String) {

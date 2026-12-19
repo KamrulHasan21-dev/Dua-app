@@ -433,3 +433,18 @@ Workflow `.github/workflows/android-build.yml` runs JDK 21 + API 36 unit/Robolec
 - **5 Root Causes Fixed**: Removed premature `bn-BD` assumption before TTS init, eliminated the 180 ms prefetch/current-ayah race with `BengaliVoiceSingleFlight` (`Mutex` + `Deferred<File?>` map), checked `TextToSpeech.setLanguage()` return code with a cached 1 s probe synthesis, switched source selection to per-ayah, and verified real API audio URLs via HTTP `HEAD`.
 - **Azure Speech Cloud Neural TTS (`AzureCloudBengaliVoiceProvider`)**: Supports `bn-BD-NabanitaNeural` / `bn-BD-PradeepNeural` (verified via `/cognitiveservices/voices/list`), Keystore-encrypted API key + region under Settings > `কুরআন শোনা` > `বাংলা ভয়েস (ক্লাউড)`, 12 s timeout with retry once, permanent disk cache, per-surah download button (`"এই সূরার বাংলা অডিও ডাউনলোড"`), and monthly character usage counter with warning near the 500,000-char free tier limit.
 - **Diagnostics & One-Time Banner**: Added `"বাংলা ভয়েস পরীক্ষা করুন"` in Settings (and player sheet shortcut) plus a one-time missing-voice banner with `[সেটিংস]` and `[টিটিএস ইনস্টল]` (`ACTION_INSTALL_TTS_DATA` with `TTS_SETTINGS` fallback).
+
+### v2.3.0 (Verified Free Quran Sources, Optional Hosted Bengali Audio Server & AI-Voice Default OFF)
+- **Verified Free Sources**:
+  - **Text fallback order** (cached per surah in Room `quran_ayah.sourceName`, displayed as `"অনুবাদ: ..."`): `alquran.cloud (bn.bengali)` → **Quran API** (`https://quranapi.pages.dev/api/{n}.json`, supports both `verses` object array and parallel-array shapes) → **UmmahAPI** (`https://ummahapi.com/api/quran/surah/{n}?translation=bengali`).
+  - **Arabic ayah audio fallback chain**: chosen reciter on `alquran.cloud` → Quran API `GET /audio/{surah}/{ayah}.json` `originalUrl` (everyayah.com) → `url` (github pages). Union reciter list includes Alafasy, Abu Bakr Al Shatri, Nasser Al Qatami, Yasser Al Dosari, and Hani Ar Rifai.
+  - **MP3Quran** (`https://www.mp3quran.net/api/_arabic.json` merged with `_bengali.json` by `id`): added **only** as an optional **`"পুরো সূরা একটানা (শুধু আরবি)"`** mode playing `{Server}/{surah3}.mp3` (Arabic-only, one file per surah, no Bengali step).
+  - *Note*: None of `quranapi.pages.dev`, `ummahapi.com`, or `mp3quran.net` provide Bengali-meaning audio.
+- **Optional Hosted Bengali Audio Server (`HostedBengaliAudioSource`)**:
+  - Configure under **Settings > `কুরআন শোনা` > `"বাংলা অডিও সার্ভার (ঐচ্ছিক)"`** (empty by default; **no** third-party dataset URL is hard-coded) with **`"পরীক্ষা করুন"`**.
+  - Reads `{base}/manifest.json` (`version: 1`, `voice`, `translator`, `pattern: "{base}/bn/{surah3}_{ayah3}.mp3"`, `surahs: {"1": 7, ...}`), resolves per-ayah URLs, verifies with cached HTTP `HEAD`, and labels as **`"বাংলা: আসল কণ্ঠ"`** with manifest voice/translator attribution.
+- **Minimize AI Voice (Strict Priority & Default OFF)**:
+  - Per-ayah order: (1) `HostedBengaliAudioSource` (`REAL`) → (2) verified real Bengali audio edition from `alquran.cloud`/`Quran.com` (`REAL`) → (3) AI voice (**only** if Settings > **`"এআই ভয়েস (শেষ উপায়)"`** is ON, default **OFF**): Azure cloud TTS → verified device TTS → (4) **TEXT-ONLY** highlight (`60 ms/char`, `2–12 s`), one-time banner (`"বাংলা অর্থের আসল কণ্ঠ নেই — সেটিংসে বাংলা অডিও সার্ভার দিন অথবা এআই ভয়েস চালু করুন"`) with **`[সেটিংস]`**.
+  - Exact player chip labels: **`"বাংলা: আসল কণ্ঠ"`** / **`"বাংলা: এআই ভয়েস"`** / **`"বাংলা: শুধু লেখা"`**.
+- **Tests (`FreeQuranSourcesAndHostedAudioTest`)**: Covers AI-voice OFF/ON provider order, `manifest.json` parsing & `HEAD` cache/fallback, Quran API `originalUrl` vs `url`, Quran API/UmmahAPI text parsing & fallback order, MP3Quran merge parser, and never-skip text-only mode.
+

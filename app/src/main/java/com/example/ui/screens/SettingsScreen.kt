@@ -116,6 +116,10 @@ fun SettingsScreen(
     onVerifyCloudVoices: () -> Unit = {},
     onResetCloudVoiceUsage: () -> Unit = {},
     onTestBengaliVoice: () -> Unit = {},
+    onUpdateHostedServerUrl: (String) -> Unit = {},
+    onSaveHostedServerUrl: () -> Unit = {},
+    onTestHostedServer: () -> Unit = {},
+    onLoadMp3QuranReciters: () -> Unit = {},
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -767,6 +771,164 @@ fun SettingsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = adaptiveColors.border)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Hosted Bengali audio server (optional human voice, preferred #1)
+                    Text(
+                        text = "বাংলা অডিও সার্ভার (ঐচ্ছিক)",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "নিজস্ব HTTP/HTTPS বেস URL দিন যেখানে manifest.json ও বাংলা অর্থের MP3 আছে। খালি থাকলে এড়িয়ে যাবে।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = state.hostedServerUrlInput,
+                        onValueChange = onUpdateHostedServerUrl,
+                        label = { Text("বাংলা অডিও সার্ভার (ঐচ্ছিক)") },
+                        placeholder = { Text("https://example.com/quran-bn") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("hosted_bn_audio_url_input"),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = onSaveHostedServerUrl,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("hosted_bn_audio_save_button"),
+                        ) {
+                            Text("সংরক্ষণ", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onTestHostedServer,
+                            enabled = !state.hostedServerTesting,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("hosted_bn_audio_test_button"),
+                        ) {
+                            if (state.hostedServerTesting) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text("পরীক্ষা করুন", maxLines = 1)
+                        }
+                    }
+                    state.hostedServerTestMessage?.let { msg ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.hostedServerTestSuccess == true) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
+                            modifier = Modifier.testTag("hosted_bn_audio_test_result"),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = adaptiveColors.border)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // MP3Quran full-surah continuous Arabic-only mode
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("পুরো সূরা একটানা (শুধু আরবি)", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "MP3Quran — শুধু আরবি তিলাওয়াত, বাংলা অর্থসহ নয়",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = vs.mp3QuranFullSurahMode,
+                            onCheckedChange = { checked ->
+                                onUpdateVoiceSettings { it.copy(mp3QuranFullSurahMode = checked) }
+                                if (checked) onLoadMp3QuranReciters()
+                            },
+                            modifier = Modifier.testTag("switch_mp3quran_full_surah_mode"),
+                        )
+                    }
+                    if (vs.mp3QuranFullSurahMode) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        if (state.isLoadingMp3QuranReciters) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text("MP3Quran ক্বারী তালিকা লোড হচ্ছে…", style = MaterialTheme.typography.bodySmall)
+                            }
+                        } else if (state.mp3QuranReciters.isNotEmpty()) {
+                            Text("MP3Quran ক্বারী", style = MaterialTheme.typography.labelLarge)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                state.mp3QuranReciters.take(40).forEach { reciter ->
+                                    val selected = vs.mp3QuranReciterId == reciter.id ||
+                                        (vs.mp3QuranReciterId.isBlank() && reciter == state.mp3QuranReciters.first())
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            onUpdateVoiceSettings { it.copy(mp3QuranReciterId = reciter.id) }
+                                        },
+                                        label = { Text(reciter.displayLabel, maxLines = 1) },
+                                        modifier = Modifier.testTag("mp3quran_reciter_chip_${reciter.id}"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = adaptiveColors.border)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Last-resort AI voice switch (default OFF)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("এআই ভয়েস (শেষ উপায়)", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "আসল বাংলা কণ্ঠ না থাকলে তবেই ক্লাউড বা ফোনের AI ভয়েস ব্যবহার হবে (ডিফল্ট বন্ধ — বন্ধ থাকলে শুধু লেখা হাইলাইট থাকবে)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = vs.quranAiVoiceEnabled,
+                            onCheckedChange = { checked ->
+                                onUpdateVoiceSettings { it.copy(quranAiVoiceEnabled = checked) }
+                            },
+                            modifier = Modifier.testTag("switch_quran_ai_voice_enabled"),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
                     HorizontalDivider(color = adaptiveColors.border)
                     Spacer(modifier = Modifier.height(12.dp))
 

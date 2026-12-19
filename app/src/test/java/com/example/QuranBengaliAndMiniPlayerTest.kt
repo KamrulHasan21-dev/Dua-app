@@ -101,7 +101,7 @@ class QuranBengaliAndMiniPlayerTest {
         )
         assertEquals(DuaAudioType.REAL, real.audioType)
         assertEquals("https://cdn.example.com/bn/1.mp3", real.realAudioUrl)
-        assertEquals("বাংলা: আসল অডিও", real.labelBn)
+        assertEquals("বাংলা: আসল কণ্ঠ", real.labelBn)
         assertFalse(real.missingBengaliTtsHint)
 
         val tts = AyahPlaybackController.decideBengaliSource(

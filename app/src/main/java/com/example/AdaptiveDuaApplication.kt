@@ -83,12 +83,32 @@ class AdaptiveDuaApplication : Application() {
         com.example.data.remote.sources.QuranBengaliAudioSource()
     }
 
+    val quranApiPagesDevSource: com.example.data.remote.sources.QuranApiPagesDevSource by lazy {
+        com.example.data.remote.sources.QuranApiPagesDevSource()
+    }
+
+    val ummahApiQuranSource: com.example.data.remote.sources.UmmahApiQuranSource by lazy {
+        com.example.data.remote.sources.UmmahApiQuranSource()
+    }
+
+    val mp3QuranSource: com.example.data.remote.sources.Mp3QuranSource by lazy {
+        com.example.data.remote.sources.Mp3QuranSource()
+    }
+
+    val hostedBengaliAudioProvider: com.example.data.remote.sources.HostedBengaliAudioProvider by lazy {
+        com.example.data.remote.sources.HostedBengaliAudioProvider(
+            baseUrlProvider = { prefsRepository.getVoiceSettingsSnapshot().hostedBengaliAudioBaseUrl },
+        )
+    }
+
     val bengaliMeaningSourceChain: com.example.data.remote.sources.BengaliMeaningSourceChain by lazy {
         com.example.data.remote.sources.BengaliMeaningSourceChain(
             sources = listOf(
                 com.example.data.remote.sources.AlQuranCloudBengaliMeaningSource(
                     audioSource = quranBengaliAudioSource,
                 ),
+                quranApiPagesDevSource,
+                ummahApiQuranSource,
                 com.example.data.remote.sources.QuranComBengaliMeaningSource(),
                 com.example.data.remote.sources.FawazAhmedBengaliMeaningSource(),
             ),
@@ -100,7 +120,12 @@ class AdaptiveDuaApplication : Application() {
             context = this,
             quranDao = database.quranDao(),
             prefsRepo = prefsRepository,
+            api = com.example.data.remote.sources.QuranReaderApi(
+                quranApiSource = quranApiPagesDevSource,
+                ummahApiQuranSource = ummahApiQuranSource,
+            ),
             bengaliSourceChain = bengaliMeaningSourceChain,
+            quranApiSource = quranApiPagesDevSource,
         )
     }
 

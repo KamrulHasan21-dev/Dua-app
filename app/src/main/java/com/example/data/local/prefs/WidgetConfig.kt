@@ -198,6 +198,11 @@ data class ReciterOption(
             ReciterOption("ar.abdurrahmaansudais", "আব্দুর রহমান আস-সুদাইস", "Abdurrahman As-Sudais"),
             ReciterOption("ar.abdulbasitmurattal", "আব্দুল বাসিত (মুরাত্তাল)", "Abdul Basit (Murattal)"),
             ReciterOption("ar.saoodshuraym", "সাউদ আশ-শুরাইম", "Saud Al-Shuraim"),
+            // Additional Quran API (quranapi.pages.dev) reciters — union of available reciters
+            ReciterOption("ar.abubakralshatri", "আবু বকর আশ-শাতরি", "Abu Bakr Al Shatri"),
+            ReciterOption("ar.nasseralqatami", "নাসের আল-কাতামি", "Nasser Al Qatami"),
+            ReciterOption("ar.yasseraldosari", "ইয়াসের আল-দোসারি", "Yasser Al Dosari"),
+            ReciterOption("ar.haniarrifai", "হানি আর-রিফাই", "Hani Ar Rifai"),
         )
 
         fun byId(editionId: String?): ReciterOption =
@@ -258,6 +263,18 @@ data class BengaliTranslatorOption(
                 labelBn = "জহুরুল হক (jsDelivr)",
                 providerName = "fawazahmed0",
                 editionKey = "ben-zohurulhoque",
+            ),
+            BengaliTranslatorOption(
+                id = "qapi:bengali",
+                labelBn = "বাংলা অনুবাদ",
+                providerName = "Quran API",
+                editionKey = "bengali",
+            ),
+            BengaliTranslatorOption(
+                id = "ummah:bengali",
+                labelBn = "বাংলা অনুবাদ",
+                providerName = "UmmahAPI",
+                editionKey = "bengali",
             ),
         )
 
@@ -326,6 +343,13 @@ data class VoiceSettings(
     val bengaliVoiceSpeed: Float = 1.0f,
     val gapBetweenArabicAndBengaliMs: Long = DEFAULT_GAP_MS,
     val quranBnTtsHintSeen: Boolean = false,
+    // Optional human-voiced Bengali audio server base URL (empty by default; NO hard-coded URL)
+    val hostedBengaliAudioBaseUrl: String = "",
+    // AI voice last-resort switch for Quran Bengali meaning (default OFF to prefer human voice/text-only)
+    val quranAiVoiceEnabled: Boolean = false,
+    // Optional MP3Quran full-surah continuous Arabic-only playback mode
+    val mp3QuranFullSurahMode: Boolean = false,
+    val mp3QuranReciterId: String = "",
 ) {
     companion object {
         const val DEFAULT_GAP_MS = 400L

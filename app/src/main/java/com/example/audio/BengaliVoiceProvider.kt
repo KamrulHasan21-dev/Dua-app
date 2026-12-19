@@ -34,10 +34,10 @@ import java.util.concurrent.TimeUnit
  * Never assumed from ayah 1 or before TTS initialization completes.
  */
 enum class BengaliVoiceKind(val labelBn: String) {
-    REAL("বাংলা: আসল অডিও"),
-    CLOUD_TTS("বাংলা: এআই ভয়েস (ক্লাউড)"),
-    DEVICE_TTS("বাংলা: এআই ভয়েস (ফোন)"),
-    NONE(""),
+    REAL("বাংলা: আসল কণ্ঠ"),
+    CLOUD_TTS("বাংলা: এআই ভয়েস"),
+    DEVICE_TTS("বাংলা: এআই ভয়েস"),
+    NONE("বাংলা: শুধু লেখা"),
     ;
 
     val isAiVoice: Boolean get() = this == CLOUD_TTS || this == DEVICE_TTS
@@ -628,6 +628,7 @@ class DeviceTtsBengaliVoiceProvider(
  */
 class BengaliVoiceChain(
     private val providers: List<BengaliVoiceProvider>,
+    private val aiVoiceEnabledProvider: suspend () -> Boolean = { true },
 ) {
     suspend fun resolveForAyah(
         surah: Int,
@@ -635,8 +636,13 @@ class BengaliVoiceChain(
         text: String,
         speed: Float,
     ): BengaliVoiceAudioResult {
+        val aiAllowed = runCatching { aiVoiceEnabledProvider() }.getOrDefault(false)
         val reasons = mutableListOf<String>()
         for (provider in providers) {
+            if (provider.kind.isAiVoice && !aiAllowed) {
+                reasons.add("${provider.providerId}: এআই ভয়েস (শেষ উপায়) বন্ধ আছে")
+                continue
+            }
             val res = runCatching {
                 provider.audioFor(surah = surah, ayah = ayah, text = text, speed = speed)
             }.getOrNull()
@@ -662,8 +668,13 @@ class BengaliVoiceChain(
     }
 
     suspend fun probeChain(sampleText: String = TEST_SAMPLE_BN, speed: Float = 1.0f): BengaliVoiceProbeResult {
+        val aiAllowed = runCatching { aiVoiceEnabledProvider() }.getOrDefault(false)
         val details = mutableListOf<String>()
         for (provider in providers) {
+            if (provider.kind.isAiVoice && !aiAllowed) {
+                details.add("${provider.providerId}: এআই ভয়েস (শেষ উপায়) বন্ধ আছে")
+                continue
+            }
             val res = runCatching {
                 provider.audioFor(surah = 0, ayah = 0, text = sampleText, speed = speed)
             }.getOrNull()
@@ -690,7 +701,7 @@ class BengaliVoiceChain(
             kind = BengaliVoiceKind.NONE,
             providerId = "none",
             voiceName = "",
-            summaryBn = "কোনো বাংলা ভয়েস পাওয়া যায়নি",
+            summaryBn = "বাংলা: শুধু লেখা (কোনো বাংলা কণ্ঠ পাওয়া যায়নি)",
             failureDetails = details,
         )
     }

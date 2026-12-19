@@ -118,6 +118,10 @@ class UserPreferencesRepository(
         val BENGALI_VOICE_SPEED = floatPreferencesKey("bengali_voice_speed")
         val GAP_BETWEEN_ARABIC_AND_BENGALI_MS = longPreferencesKey("gap_between_arabic_and_bengali_ms")
         val QURAN_BN_TTS_HINT_SEEN = booleanPreferencesKey("quran_bn_tts_hint_seen")
+        val HOSTED_BN_AUDIO_BASE_URL = stringPreferencesKey("hosted_bn_audio_base_url")
+        val QURAN_AI_VOICE_ENABLED = booleanPreferencesKey("quran_ai_voice_enabled")
+        val MP3QURAN_FULL_SURAH_MODE = booleanPreferencesKey("mp3quran_full_surah_mode")
+        val MP3QURAN_RECITER_ID = stringPreferencesKey("mp3quran_reciter_id")
 
         // Cloud Bengali neural voice (Azure Speech REST, encrypted key)
         val BN_CLOUD_ENCRYPTED_KEY = stringPreferencesKey("bn_cloud_encrypted_key")
@@ -320,6 +324,10 @@ class UserPreferencesRepository(
             prefs[Keys.GAP_BETWEEN_ARABIC_AND_BENGALI_MS] =
                 VoiceSettings.sanitizeGapMs(settings.gapBetweenArabicAndBengaliMs)
             prefs[Keys.QURAN_BN_TTS_HINT_SEEN] = settings.quranBnTtsHintSeen
+            prefs[Keys.HOSTED_BN_AUDIO_BASE_URL] = settings.hostedBengaliAudioBaseUrl.trim().trimEnd('/')
+            prefs[Keys.QURAN_AI_VOICE_ENABLED] = settings.quranAiVoiceEnabled
+            prefs[Keys.MP3QURAN_FULL_SURAH_MODE] = settings.mp3QuranFullSurahMode
+            prefs[Keys.MP3QURAN_RECITER_ID] = settings.mp3QuranReciterId.trim()
         }
     }
 
@@ -777,6 +785,10 @@ class UserPreferencesRepository(
                 prefs[Keys.GAP_BETWEEN_ARABIC_AND_BENGALI_MS] ?: VoiceSettings.DEFAULT_GAP_MS,
             ),
             quranBnTtsHintSeen = prefs[Keys.QURAN_BN_TTS_HINT_SEEN] ?: false,
+            hostedBengaliAudioBaseUrl = prefs[Keys.HOSTED_BN_AUDIO_BASE_URL].orEmpty(),
+            quranAiVoiceEnabled = prefs[Keys.QURAN_AI_VOICE_ENABLED] ?: false,
+            mp3QuranFullSurahMode = prefs[Keys.MP3QURAN_FULL_SURAH_MODE] ?: false,
+            mp3QuranReciterId = prefs[Keys.MP3QURAN_RECITER_ID].orEmpty(),
         )
     }
 

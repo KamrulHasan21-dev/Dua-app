@@ -302,7 +302,9 @@ fun QuranReaderScreen(
                 activeAyah = if (isThisSurahPlaying) playbackState.quranAyahNumber else 0,
                 repeatMode = playbackState.quranRepeatMode.takeIf { isThisSurahPlaying } ?: state.readerSettings.repeatMode,
                 audioUnavailable = showAudioError,
-                quranWithBengali = if (isThisSurahPlaying) playbackState.quranWithBengali else state.voiceSettings.quranWithBengali,
+                quranWithBengali = if (state.voiceSettings.mp3QuranFullSurahMode) false
+                    else if (isThisSurahPlaying) playbackState.quranWithBengali else state.voiceSettings.quranWithBengali,
+                mp3QuranFullSurahMode = state.voiceSettings.mp3QuranFullSurahMode,
                 bengaliLabelBn = if (isThisSurahPlaying) playbackState.quranBengaliLabelBn else "",
                 isBengaliPreparing = isThisSurahPlaying && playbackState.quranBengaliPreparing,
                 isBengaliSpeaking = isBengaliSpeaking,
@@ -381,12 +383,12 @@ fun QuranReaderScreen(
                                 ) {
                                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                         Text(
-                                            text = "বাংলা ভয়েস নেই — সেটিংসে ক্লাউড ভয়েস কী দিন অথবা ফোনে বাংলা টিটিএস ইনস্টল করুন",
+                                            text = "বাংলা অর্থের আসল কণ্ঠ নেই — সেটিংসে বাংলা অডিও সার্ভার দিন অথবা এআই ভয়েস চালু করুন",
                                             style = MaterialTheme.typography.bodySmall,
                                         )
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            TextButton(
+                                            Button(
                                                 onClick = {
                                                     onDismissNoBnVoiceBanner()
                                                     onOpenSettings()
@@ -395,20 +397,22 @@ fun QuranReaderScreen(
                                             ) {
                                                 Text("সেটিংস")
                                             }
-                                            TextButton(
-                                                onClick = {
-                                                    onDismissNoBnVoiceBanner()
-                                                    onDismissBnTtsHint()
-                                                    val install = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
-                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    val fallback = Intent("com.android.settings.TTS_SETTINGS")
-                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    runCatching { context.startActivity(install) }
-                                                        .onFailure { runCatching { context.startActivity(fallback) } }
-                                                },
-                                                modifier = Modifier.testTag("install_bn_tts_button"),
-                                            ) {
-                                                Text("টিটিএস ইনস্টল")
+                                            if (state.voiceSettings.quranAiVoiceEnabled) {
+                                                TextButton(
+                                                    onClick = {
+                                                        onDismissNoBnVoiceBanner()
+                                                        onDismissBnTtsHint()
+                                                        val install = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        val fallback = Intent("com.android.settings.TTS_SETTINGS")
+                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        runCatching { context.startActivity(install) }
+                                                            .onFailure { runCatching { context.startActivity(fallback) } }
+                                                    },
+                                                    modifier = Modifier.testTag("install_bn_tts_button"),
+                                                ) {
+                                                    Text("টিটিএস ইনস্টল")
+                                                }
                                             }
                                         }
                                     }
@@ -603,6 +607,7 @@ private fun SurahPlayerBottomBar(
     repeatMode: QuranRepeatMode,
     audioUnavailable: Boolean,
     quranWithBengali: Boolean,
+    mp3QuranFullSurahMode: Boolean = false,
     bengaliLabelBn: String,
     isBengaliPreparing: Boolean,
     isBengaliSpeaking: Boolean,
@@ -680,6 +685,7 @@ private fun SurahPlayerBottomBar(
                     )
                     Text(
                         text = when {
+                            mp3QuranFullSurahMode -> "পুরো সূরা একটানা (শুধু আরবি)"
                             isBengaliSpeaking && isBengaliPreparing ->
                                 "আয়াত ${QuranSurahEntity.toBengaliDigits(activeAyah)} • বাংলা অডিও তৈরি হচ্ছে…"
                             isBengaliSpeaking && bengaliLabelBn.isNotBlank() ->

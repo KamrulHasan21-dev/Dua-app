@@ -51,12 +51,49 @@ class QuranRepository(
     private val api: QuranReaderApi = QuranReaderApi(),
     private val bengaliSourceChain: BengaliMeaningSourceChain = BengaliMeaningSourceChain(),
     private val moshi: Moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build(),
+    private val quranApiSource: com.example.data.remote.sources.QuranApiPagesDevSource =
+        com.example.data.remote.sources.QuranApiPagesDevSource(moshi = moshi),
 ) {
     private val attributionBySurah = ConcurrentHashMap<Int, String>()
 
     fun getTranslatorAttribution(surahNumber: Int): String =
         attributionBySurah[surahNumber]
             ?: BengaliTranslatorOption.DEFAULTS.first().let { "${it.labelBn} (${it.providerName})" }
+
+    suspend fun loadTranslatorAttributionFromDb(surahNumber: Int): String = withContext(Dispatchers.IO) {
+        attributionBySurah[surahNumber]?.let { return@withContext it }
+        val stored = quranDao.getAyahsForSurah(surahNumber).firstOrNull()?.sourceName?.trim().orEmpty()
+        if (stored.isNotBlank()) {
+            attributionBySurah[surahNumber] = stored
+            stored
+        } else {
+            getTranslatorAttribution(surahNumber)
+        }
+    }
+
+    /**
+     * Ordered Arabic audio fallback chain per ayah:
+     *   1. chosen reciter on alquran.cloud (when globalNumber > 0)
+     *   2. Quran API `originalUrl` (everyayah.com)
+     *   3. Quran API `url` (github pages)
+     */
+    suspend fun resolveArabicAudioFallbackUrls(
+        ayah: QuranAyahEntity,
+        reciterId: String,
+    ): List<String> = withContext(Dispatchers.IO) {
+        val urls = LinkedHashSet<String>()
+        val primary = resolveAudioUrl(ayah, reciterId)
+        if (primary.isNotBlank()) urls.add(primary)
+        val quranApiUrls = runCatching {
+            quranApiSource.resolveArabicFallbackUrlsForAyah(
+                surahNumber = ayah.surahNumber,
+                ayahNumber = ayah.ayahNumber,
+                reciterId = reciterId,
+            )
+        }.getOrDefault(emptyList())
+        urls.addAll(quranApiUrls.filter { it.isNotBlank() })
+        urls.toList()
+    }
 
     suspend fun listAvailableBengaliTranslators(): List<BengaliTranslatorOption> =
         bengaliSourceChain.listAllAvailableEditions()
@@ -142,13 +179,21 @@ class QuranRepository(
         val fetched = api.fetchSurah(surahNumber, preferredBengaliEditionId = chosenEdition)
         val enriched = if (fetched.any { it.bengaliText.isBlank() } ||
             chosenEdition.startsWith("qc:") ||
-            chosenEdition.startsWith("fw:")
+            chosenEdition.startsWith("fw:") ||
+            chosenEdition.startsWith("qapi:") ||
+            chosenEdition.startsWith("ummah:")
         ) {
             enrichWithBengaliChain(surahNumber, fetched, chosenEdition)
         } else {
-            val opt = BengaliTranslatorOption.byId(chosenEdition)
-            attributionBySurah[surahNumber] = "${opt.labelBn} (${opt.providerName})"
-            fetched
+            val fromApi = fetched.firstOrNull()?.sourceName?.trim().orEmpty()
+            val label = if (fromApi.isNotBlank() && fromApi != "Al Quran Cloud") {
+                fromApi
+            } else {
+                val opt = BengaliTranslatorOption.byId(chosenEdition)
+                "${opt.labelBn} (${opt.providerName})"
+            }
+            attributionBySurah[surahNumber] = label
+            fetched.map { it.copy(sourceName = label) }
         }
         quranDao.saveSurahAyahsPreservingBookmarks(
             surahNumber = surahNumber,
@@ -211,7 +256,10 @@ class QuranRepository(
                     bengaliText = apiBn,
                     sourceName = bnResult.attributionLabelBn,
                 )
-                (preferredEditionId.startsWith("qc:") || preferredEditionId.startsWith("fw:")) && apiBn != null -> ayah.copy(
+                (preferredEditionId.startsWith("qc:") ||
+                    preferredEditionId.startsWith("fw:") ||
+                    preferredEditionId.startsWith("qapi:") ||
+                    preferredEditionId.startsWith("ummah:")) && apiBn != null -> ayah.copy(
                     bengaliText = apiBn,
                     sourceName = bnResult.attributionLabelBn,
                 )

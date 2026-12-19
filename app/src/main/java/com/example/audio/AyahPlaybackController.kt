@@ -23,12 +23,7 @@ data class BengaliAudioSourceDecision(
     },
 ) {
     val labelBn: String
-        get() = when (voiceKind) {
-            BengaliVoiceKind.REAL -> "বাংলা: আসল অডিও"
-            BengaliVoiceKind.CLOUD_TTS -> "বাংলা: এআই ভয়েস (ক্লাউড)"
-            BengaliVoiceKind.DEVICE_TTS -> if (audioType == DuaAudioType.AI_TTS) "বাংলা: এআই ভয়েস" else ""
-            BengaliVoiceKind.NONE -> ""
-        }
+        get() = voiceKind.labelBn
 }
 
 sealed interface AyahStepCommand {
