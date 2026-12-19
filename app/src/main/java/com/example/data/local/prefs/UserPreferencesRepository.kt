@@ -119,6 +119,13 @@ class UserPreferencesRepository(
         val GAP_BETWEEN_ARABIC_AND_BENGALI_MS = longPreferencesKey("gap_between_arabic_and_bengali_ms")
         val QURAN_BN_TTS_HINT_SEEN = booleanPreferencesKey("quran_bn_tts_hint_seen")
 
+        // Cloud Bengali neural voice (Azure Speech REST, encrypted key)
+        val BN_CLOUD_ENCRYPTED_KEY = stringPreferencesKey("bn_cloud_encrypted_key")
+        val BN_CLOUD_REGION = stringPreferencesKey("bn_cloud_region")
+        val BN_CLOUD_VOICE_NAME = stringPreferencesKey("bn_cloud_voice_name")
+        val BN_CLOUD_MONTHLY_CHARS = longPreferencesKey("bn_cloud_monthly_chars")
+        val BN_CLOUD_USAGE_MONTH = stringPreferencesKey("bn_cloud_usage_month")
+
         // Floating AI bubble & player bubble settings
         val AI_BUBBLE_ENABLED = booleanPreferencesKey("ai_bubble_enabled")
         val AI_BUBBLE_EDGE_RIGHT = booleanPreferencesKey("ai_bubble_edge_right")
@@ -197,6 +204,10 @@ class UserPreferencesRepository(
 
     val voiceSettings: Flow<VoiceSettings> = context.adaptiveDuaDataStore.data.map { prefs ->
         mapVoiceSettings(prefs)
+    }
+
+    val bengaliCloudVoiceSettings: Flow<BengaliCloudVoiceSettings> = context.adaptiveDuaDataStore.data.map { prefs ->
+        mapBengaliCloudVoiceSettings(prefs)
     }
 
     val aiBubbleSettings: Flow<AiBubbleSettings> = context.adaptiveDuaDataStore.data.map { prefs ->
@@ -286,6 +297,9 @@ class UserPreferencesRepository(
     suspend fun getVoiceSettingsSnapshot(): VoiceSettings =
         mapVoiceSettings(context.adaptiveDuaDataStore.data.first())
 
+    suspend fun getBengaliCloudVoiceSettingsSnapshot(): BengaliCloudVoiceSettings =
+        mapBengaliCloudVoiceSettings(context.adaptiveDuaDataStore.data.first())
+
     suspend fun getAiBubbleSettingsSnapshot(): AiBubbleSettings =
         mapAiBubbleSettings(context.adaptiveDuaDataStore.data.first())
 
@@ -320,6 +334,51 @@ class UserPreferencesRepository(
             prefs[Keys.QURAN_BN_TTS_HINT_SEEN] = seen
         }
     }
+
+    suspend fun saveBengaliCloudVoiceConfig(
+        rawApiKey: String?,
+        region: String,
+        voiceName: String,
+    ) {
+        val safeRegion = BengaliCloudVoiceSettings.sanitizeRegion(region)
+            .ifBlank { BengaliCloudVoiceSettings.DEFAULT_REGION }
+        val safeVoice = voiceName.trim().ifBlank { BengaliCloudVoiceOption.DEFAULT_VOICE }
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.BN_CLOUD_REGION] = safeRegion
+            prefs[Keys.BN_CLOUD_VOICE_NAME] = safeVoice
+            if (rawApiKey != null && rawApiKey.isNotBlank()) {
+                prefs[Keys.BN_CLOUD_ENCRYPTED_KEY] = secretCrypto.encrypt(rawApiKey.trim())
+            }
+        }
+    }
+
+    suspend fun clearBengaliCloudVoiceKey() {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs.remove(Keys.BN_CLOUD_ENCRYPTED_KEY)
+        }
+    }
+
+    suspend fun recordBengaliCloudVoiceChars(chars: Long, monthKey: String) {
+        if (chars <= 0L) return
+        context.adaptiveDuaDataStore.edit { prefs ->
+            val storedMonth = prefs[Keys.BN_CLOUD_USAGE_MONTH].orEmpty()
+            val prev = if (storedMonth == monthKey) (prefs[Keys.BN_CLOUD_MONTHLY_CHARS] ?: 0L) else 0L
+            prefs[Keys.BN_CLOUD_USAGE_MONTH] = monthKey
+            prefs[Keys.BN_CLOUD_MONTHLY_CHARS] = prev + chars
+        }
+    }
+
+    suspend fun resetBengaliCloudVoiceUsage(monthKey: String) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.BN_CLOUD_USAGE_MONTH] = monthKey
+            prefs[Keys.BN_CLOUD_MONTHLY_CHARS] = 0L
+        }
+    }
+
+    fun decryptBengaliCloudVoiceKey(settings: BengaliCloudVoiceSettings): String =
+        if (settings.encryptedApiKey.isBlank()) "" else runCatching {
+            secretCrypto.decrypt(settings.encryptedApiKey)
+        }.getOrDefault("")
 
     suspend fun saveAiBubbleEnabled(enabled: Boolean) {
         context.adaptiveDuaDataStore.edit { prefs ->
@@ -718,6 +777,22 @@ class UserPreferencesRepository(
                 prefs[Keys.GAP_BETWEEN_ARABIC_AND_BENGALI_MS] ?: VoiceSettings.DEFAULT_GAP_MS,
             ),
             quranBnTtsHintSeen = prefs[Keys.QURAN_BN_TTS_HINT_SEEN] ?: false,
+        )
+    }
+
+    private fun mapBengaliCloudVoiceSettings(prefs: Preferences): BengaliCloudVoiceSettings {
+        val region = BengaliCloudVoiceSettings.sanitizeRegion(prefs[Keys.BN_CLOUD_REGION])
+            .ifBlank { BengaliCloudVoiceSettings.DEFAULT_REGION }
+        val voice = prefs[Keys.BN_CLOUD_VOICE_NAME]?.takeIf { it.isNotBlank() }
+            ?: BengaliCloudVoiceOption.DEFAULT_VOICE
+        val month = prefs[Keys.BN_CLOUD_USAGE_MONTH].orEmpty()
+        val chars = prefs[Keys.BN_CLOUD_MONTHLY_CHARS] ?: 0L
+        return BengaliCloudVoiceSettings(
+            encryptedApiKey = prefs[Keys.BN_CLOUD_ENCRYPTED_KEY].orEmpty(),
+            region = region,
+            voiceName = voice,
+            monthlyCharsUsed = chars,
+            monthlyUsageMonthKey = month,
         )
     }
 

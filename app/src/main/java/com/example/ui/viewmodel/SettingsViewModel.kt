@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AdaptiveDuaApplication
+import com.example.audio.BengaliVoiceTestState
 import com.example.data.backup.BackupExportResult
 import com.example.data.backup.BackupManager
 import com.example.data.backup.BackupRestoreResult
@@ -16,6 +17,8 @@ import com.example.data.local.db.DuaSyncSourceEntity
 import com.example.data.local.db.PreferenceProfileEntity
 import com.example.data.local.prefs.AiApiSettings
 import com.example.data.local.prefs.AiManagedSettingsMeta
+import com.example.data.local.prefs.BengaliCloudVoiceOption
+import com.example.data.local.prefs.BengaliCloudVoiceSettings
 import com.example.data.local.prefs.SleepScheduleConfig
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.remote.AiConnectionTestResult
@@ -62,6 +65,13 @@ data class SettingsUiState(
     val isSyncingOnline: Boolean = false,
     val statusMessage: String? = null,
     val voiceSettings: com.example.data.local.prefs.VoiceSettings = com.example.data.local.prefs.VoiceSettings(),
+    val cloudVoiceSettings: BengaliCloudVoiceSettings = BengaliCloudVoiceSettings(),
+    val cloudVoiceKeyInput: String = "",
+    val cloudVoiceRegionInput: String = BengaliCloudVoiceSettings.DEFAULT_REGION,
+    val cloudVoiceNameInput: String = BengaliCloudVoiceOption.DEFAULT_VOICE,
+    val availableCloudVoices: List<BengaliCloudVoiceOption> = BengaliCloudVoiceOption.VERIFIED_BN_BD_VOICES,
+    val isFetchingCloudVoices: Boolean = false,
+    val voiceTestState: BengaliVoiceTestState = BengaliVoiceTestState(),
     val audioCacheBytes: Long = 0L,
     val aiBubbleEnabled: Boolean = true,
     val sleepTimerDefaultKey: String = "OFF",
@@ -152,7 +162,126 @@ class SettingsViewModel(
                 _uiState.update { it.copy(sleepTimerDefaultKey = key) }
             }
         }
+        viewModelScope.launch {
+            var initializedCloudInputs = false
+            prefsRepository.bengaliCloudVoiceSettings.collect { cfg ->
+                _uiState.update { state ->
+                    val syncInputs = !initializedCloudInputs
+                    initializedCloudInputs = true
+                    state.copy(
+                        cloudVoiceSettings = cfg,
+                        cloudVoiceRegionInput = if (syncInputs) cfg.region else state.cloudVoiceRegionInput,
+                        cloudVoiceNameInput = if (syncInputs) cfg.voiceName else state.cloudVoiceNameInput,
+                    )
+                }
+            }
+        }
+        val app = appContext as? AdaptiveDuaApplication
+        if (app != null) {
+            viewModelScope.launch {
+                app.playbackManager.voiceTestState.collect { vt ->
+                    _uiState.update { it.copy(voiceTestState = vt) }
+                }
+            }
+        }
         refreshAudioCacheSize()
+    }
+
+    fun updateCloudVoiceFields(
+        keyInput: String = _uiState.value.cloudVoiceKeyInput,
+        regionInput: String = _uiState.value.cloudVoiceRegionInput,
+        voiceName: String = _uiState.value.cloudVoiceNameInput,
+    ) {
+        _uiState.update {
+            it.copy(
+                cloudVoiceKeyInput = keyInput,
+                cloudVoiceRegionInput = regionInput,
+                cloudVoiceNameInput = voiceName,
+            )
+        }
+    }
+
+    fun saveCloudVoiceConfig() {
+        val state = _uiState.value
+        val region = BengaliCloudVoiceSettings.sanitizeRegion(state.cloudVoiceRegionInput)
+        if (region.isBlank()) {
+            _uiState.update { it.copy(statusMessage = "সঠিক Azure রিজিয়ন দিন (যেমন southeastasia)") }
+            return
+        }
+        if (!state.cloudVoiceSettings.isConfigured && state.cloudVoiceKeyInput.isBlank()) {
+            _uiState.update { it.copy(statusMessage = "Azure Speech কী দিন") }
+            return
+        }
+        viewModelScope.launch {
+            prefsRepository.saveBengaliCloudVoiceConfig(
+                region = region,
+                voiceName = state.cloudVoiceNameInput,
+                rawApiKey = state.cloudVoiceKeyInput.ifBlank { null },
+            )
+            _uiState.update {
+                it.copy(
+                    cloudVoiceKeyInput = "",
+                    cloudVoiceRegionInput = region,
+                    statusMessage = "বাংলা ক্লাউড ভয়েস কনফিগারেশন এনক্রিপ্ট করে সংরক্ষিত হয়েছে",
+                )
+            }
+        }
+    }
+
+    fun clearCloudVoiceKey() {
+        viewModelScope.launch {
+            prefsRepository.clearBengaliCloudVoiceKey()
+            _uiState.update {
+                it.copy(
+                    cloudVoiceKeyInput = "",
+                    statusMessage = "ক্লাউড ভয়েস কী মুছে ফেলা হয়েছে",
+                )
+            }
+        }
+    }
+
+    fun verifyCloudVoices() {
+        val app = appContext as? AdaptiveDuaApplication ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isFetchingCloudVoices = true) }
+            val result = app.azureCloudBengaliVoiceProvider.fetchAvailableBnBdVoices()
+            result.onSuccess { list ->
+                _uiState.update { state ->
+                    val nextVoice = if (list.any { it.shortName == state.cloudVoiceNameInput }) {
+                        state.cloudVoiceNameInput
+                    } else {
+                        list.firstOrNull()?.shortName ?: BengaliCloudVoiceOption.DEFAULT_VOICE
+                    }
+                    state.copy(
+                        isFetchingCloudVoices = false,
+                        availableCloudVoices = list,
+                        cloudVoiceNameInput = nextVoice,
+                        statusMessage = "${list.size}টি বাংলা (bn-BD) ক্লাউড ভয়েস যাচাই হয়েছে",
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isFetchingCloudVoices = false,
+                        statusMessage = err.message ?: "ভয়েস তালিকা যাচাই করা যায়নি",
+                    )
+                }
+            }
+        }
+    }
+
+    fun resetCloudVoiceUsage() {
+        viewModelScope.launch {
+            prefsRepository.resetBengaliCloudVoiceUsage(
+                com.example.audio.BengaliVoiceCache.currentMonthKey(),
+            )
+            _uiState.update { it.copy(statusMessage = "মাসিক ব্যবহার কাউন্টার রিসেট হয়েছে") }
+        }
+    }
+
+    fun testBengaliVoice() {
+        val app = appContext as? AdaptiveDuaApplication ?: return
+        app.playbackManager.testBengaliVoice()
     }
 
     fun setSleepTimerDefault(key: String) {

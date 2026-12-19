@@ -366,6 +366,9 @@ fun AdaptiveDuaNavGraph(
                         onDismissBnTtsHint = {
                             scope.launch { app.prefsRepository.saveQuranBnTtsHintSeen(true) }
                         },
+                        onOpenSettings = { navController.navigate(SettingsRoute) },
+                        onDismissNoBnVoiceBanner = { app.playbackManager.dismissNoBengaliVoiceBanner() },
+                        onDownloadBengaliAudio = quranVm::downloadCurrentSurahBengaliAudio,
                         onClearStatus = quranVm::clearReaderStatus,
                     )
                 }
@@ -405,6 +408,12 @@ fun AdaptiveDuaNavGraph(
                         onClearAudioCache = vm::clearAudioCache,
                         onSetAiBubbleEnabled = vm::setAiBubbleEnabled,
                         onSetSleepTimerDefault = vm::setSleepTimerDefault,
+                        onUpdateCloudVoiceFields = vm::updateCloudVoiceFields,
+                        onSaveCloudVoiceConfig = vm::saveCloudVoiceConfig,
+                        onClearCloudVoiceKey = vm::clearCloudVoiceKey,
+                        onVerifyCloudVoices = vm::verifyCloudVoices,
+                        onResetCloudVoiceUsage = vm::resetCloudVoiceUsage,
+                        onTestBengaliVoice = vm::testBengaliVoice,
                     )
                 }
 
@@ -566,6 +575,9 @@ fun AdaptiveDuaNavGraph(
                 },
                 onOpenSleepTimer = { showSleepTimerSheet = true },
                 onDismiss = { showPlayerSettingsSheet = false },
+                currentBengaliLabelBn = playbackState.quranBengaliLabelBn,
+                onTestBengaliVoice = { app.playbackManager.testBengaliVoice() },
+                onOpenCloudVoiceSettings = { navController.navigate(SettingsRoute) },
             )
         }
 

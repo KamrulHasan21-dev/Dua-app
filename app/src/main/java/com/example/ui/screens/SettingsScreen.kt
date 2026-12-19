@@ -43,8 +43,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -108,6 +110,12 @@ fun SettingsScreen(
     onClearAudioCache: () -> Unit = {},
     onSetAiBubbleEnabled: (Boolean) -> Unit = {},
     onSetSleepTimerDefault: (String) -> Unit = {},
+    onUpdateCloudVoiceFields: (keyInput: String, regionInput: String, voiceName: String) -> Unit = { _, _, _ -> },
+    onSaveCloudVoiceConfig: () -> Unit = {},
+    onClearCloudVoiceKey: () -> Unit = {},
+    onVerifyCloudVoices: () -> Unit = {},
+    onResetCloudVoiceUsage: () -> Unit = {},
+    onTestBengaliVoice: () -> Unit = {},
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -755,6 +763,230 @@ fun SettingsScreen(
                                 label = { Text(label) },
                                 modifier = Modifier.testTag("bn_speed_chip_${(bnSpeed * 10).toInt()}"),
                             )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = adaptiveColors.border)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Azure Speech Cloud Bengali Voice subsection
+                    val cloudCfg = state.cloudVoiceSettings
+                    val limit = com.example.data.local.prefs.BengaliCloudVoiceSettings.FREE_MONTHLY_CHAR_LIMIT
+                    val usedFraction = (cloudCfg.monthlyCharsUsed.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
+                    Text(
+                        text = "বাংলা ভয়েস (ক্লাউড)",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Azure Speech neural ভয়েস (bn-BD)। শুধুমাত্র আয়াতের বাংলা টেক্সট পাঠানো হয় — কী Keystore-এ এনক্রিপ্ট করে সংরক্ষিত থাকে।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = state.cloudVoiceKeyInput,
+                        onValueChange = { key ->
+                            onUpdateCloudVoiceFields(key, state.cloudVoiceRegionInput, state.cloudVoiceNameInput)
+                        },
+                        label = {
+                            Text(if (cloudCfg.isConfigured) "Azure Speech কী (সংরক্ষিত — বদলাতে নতুন দিন)" else "Azure Speech কী")
+                        },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cloud_voice_key_input"),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = state.cloudVoiceRegionInput,
+                        onValueChange = { region ->
+                            onUpdateCloudVoiceFields(state.cloudVoiceKeyInput, region, state.cloudVoiceNameInput)
+                        },
+                        label = { Text("Azure রিজিয়ন (যেমন southeastasia)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cloud_voice_region_input"),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("ক্লাউড বাংলা কণ্ঠ", style = MaterialTheme.typography.labelLarge)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        state.availableCloudVoices.forEach { voice ->
+                            FilterChip(
+                                selected = state.cloudVoiceNameInput == voice.shortName,
+                                onClick = {
+                                    onUpdateCloudVoiceFields(
+                                        state.cloudVoiceKeyInput,
+                                        state.cloudVoiceRegionInput,
+                                        voice.shortName,
+                                    )
+                                },
+                                label = { Text(voice.labelBn, maxLines = 1) },
+                                modifier = Modifier.testTag("cloud_voice_chip_${voice.shortName}"),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = onSaveCloudVoiceConfig,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("cloud_voice_save_button"),
+                        ) {
+                            Text("ক্লাউড কী সংরক্ষণ", maxLines = 1)
+                        }
+                        if (cloudCfg.isConfigured) {
+                            OutlinedButton(
+                                onClick = onClearCloudVoiceKey,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("cloud_voice_clear_button"),
+                            ) {
+                                Text("মুছুন")
+                            }
+                        }
+                    }
+                    if (cloudCfg.isConfigured) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = onVerifyCloudVoices,
+                            enabled = !state.isFetchingCloudVoices,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("cloud_voice_verify_list_button"),
+                        ) {
+                            if (state.isFetchingCloudVoices) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text("ভয়েস তালিকা যাচাই করুন")
+                        }
+                    }
+
+                    // Monthly character usage meter
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = when {
+                            cloudCfg.isOverFreeLimit -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                            cloudCfg.isNearFreeLimit -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cloud_voice_usage_card"),
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "মাসিক ব্যবহার: ${cloudCfg.monthlyCharsUsed} / 500,000 অক্ষর",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                if (cloudCfg.monthlyCharsUsed > 0L) {
+                                    TextButton(
+                                        onClick = onResetCloudVoiceUsage,
+                                        modifier = Modifier.testTag("cloud_voice_reset_usage_button"),
+                                    ) {
+                                        Text("রিসেট", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            LinearProgressIndicator(
+                                progress = { usedFraction },
+                                color = when {
+                                    cloudCfg.isOverFreeLimit -> MaterialTheme.colorScheme.error
+                                    cloudCfg.isNearFreeLimit -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (cloudCfg.isOverFreeLimit) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "সতর্কতা: Azure ফ্রি মাসিক সীমা (৫০০,০০০ অক্ষর) অতিক্রম করেছে!",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            } else if (cloudCfg.isNearFreeLimit) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "সতর্কতা: মাসিক ফ্রি সীমার ৮০% ছাড়িয়েছে — বাকি কোটা সতর্কতার সাথে ব্যবহার করুন।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                            }
+                        }
+                    }
+
+                    // Diagnostic test button ("বাংলা ভয়েস পরীক্ষা করুন")
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val vt = state.voiceTestState
+                    OutlinedButton(
+                        onClick = onTestBengaliVoice,
+                        enabled = !vt.isTesting,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("test_bengali_voice_button"),
+                    ) {
+                        if (vt.isTesting) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                        } else {
+                            Icon(Icons.Outlined.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text("বাংলা ভয়েস পরীক্ষা করুন")
+                    }
+                    if (!vt.summaryBn.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = when (vt.succeeded) {
+                                true -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                false -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
+                                null -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("test_bengali_voice_result"),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = vt.summaryBn,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = when (vt.succeeded) {
+                                        true -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        false -> MaterialTheme.colorScheme.onErrorContainer
+                                        null -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                                vt.failureDetails.forEach { detail ->
+                                    Text(
+                                        text = "• $detail",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

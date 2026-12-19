@@ -47,6 +47,10 @@ data class QuranReaderUiState(
     val isDownloadingAudio: Boolean = false,
     val audioDownloadDone: Int = 0,
     val audioDownloadTotal: Int = 0,
+    val isCloudVoiceConfigured: Boolean = false,
+    val isDownloadingBnAudio: Boolean = false,
+    val bnAudioDownloadDone: Int = 0,
+    val bnAudioDownloadTotal: Int = 0,
     val bengaliAttribution: String = "",
     val statusMessage: String? = null,
 )
@@ -99,9 +103,16 @@ class QuranViewModel(
             combine(
                 prefsRepository.quranReaderSettings,
                 prefsRepository.voiceSettings,
-            ) { reader, voice -> reader to voice }
-                .collect { (reader, voice) ->
-                    _readerState.update { it.copy(readerSettings = reader, voiceSettings = voice) }
+                prefsRepository.bengaliCloudVoiceSettings,
+            ) { reader, voice, cloud -> Triple(reader, voice, cloud) }
+                .collect { (reader, voice, cloud) ->
+                    _readerState.update {
+                        it.copy(
+                            readerSettings = reader,
+                            voiceSettings = voice,
+                            isCloudVoiceConfigured = cloud.isConfigured,
+                        )
+                    }
                 }
         }
         observeFullDownloadWork()
@@ -300,6 +311,55 @@ class QuranViewModel(
                 it.copy(
                     isDownloadingAudio = false,
                     statusMessage = if (ok) "সূরার অডিও অফলাইনে সংরক্ষিত হয়েছে" else "অডিও ডাউনলোড আংশিক/ব্যর্থ হয়েছে",
+                )
+            }
+        }
+    }
+
+    fun downloadCurrentSurahBengaliAudio() {
+        val app = appContext as? AdaptiveDuaApplication ?: return
+        val surah = _readerState.value.surah ?: return
+        val ayahs = _readerState.value.ayahs
+        if (ayahs.isEmpty() || _readerState.value.isDownloadingBnAudio) return
+        if (!_readerState.value.isCloudVoiceConfigured) {
+            _readerState.update {
+                it.copy(statusMessage = "সেটিংসে ক্লাউড বাংলা ভয়েস কী ও রিজিয়ন দিন")
+            }
+            return
+        }
+        val speed = _readerState.value.voiceSettings.bengaliVoiceSpeed
+        viewModelScope.launch {
+            _readerState.update {
+                it.copy(
+                    isDownloadingBnAudio = true,
+                    bnAudioDownloadDone = 0,
+                    bnAudioDownloadTotal = ayahs.size,
+                )
+            }
+            var successCount = 0
+            for ((index, ayah) in ayahs.withIndex()) {
+                val res = app.azureCloudBengaliVoiceProvider.audioFor(
+                    surah = surah.number,
+                    ayah = ayah.ayahNumber,
+                    text = ayah.bengaliText,
+                    speed = speed,
+                )
+                if (res != null && res.hasPlayableAudio) {
+                    successCount++
+                }
+                _readerState.update {
+                    it.copy(bnAudioDownloadDone = index + 1)
+                }
+            }
+            _readerState.update {
+                it.copy(
+                    isDownloadingBnAudio = false,
+                    statusMessage = when {
+                        successCount == ayahs.size -> "এই সূরার বাংলা অডিও ডাউনলোড হয়েছে"
+                        successCount > 0 -> "বাংলা অডিও আংশিক সংরক্ষিত ($successCount/${ayahs.size})"
+                        else -> app.azureCloudBengaliVoiceProvider.getLastFailureReason()
+                            .ifBlank { "বাংলা অডিও ডাউনলোড ব্যর্থ হয়েছে" }
+                    },
                 )
             }
         }

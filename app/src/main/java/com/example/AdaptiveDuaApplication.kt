@@ -38,6 +38,20 @@ class AdaptiveDuaApplication : Application() {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    val bengaliVoiceSingleFlight: com.example.audio.BengaliVoiceSingleFlight by lazy {
+        com.example.audio.BengaliVoiceSingleFlight(appScope)
+    }
+
+    val azureCloudBengaliVoiceProvider: com.example.audio.AzureCloudBengaliVoiceProvider by lazy {
+        com.example.audio.AzureCloudBengaliVoiceProvider(
+            cacheDirProvider = { cacheDir },
+            settingsProvider = { prefsRepository.getBengaliCloudVoiceSettingsSnapshot() },
+            keyDecryptor = { settings -> prefsRepository.decryptBengaliCloudVoiceKey(settings) },
+            onCharsUsed = { chars, monthKey -> prefsRepository.recordBengaliCloudVoiceChars(chars, monthKey) },
+            singleFlight = bengaliVoiceSingleFlight,
+        )
+    }
+
     val database: AdaptiveDuaDatabase by lazy {
         AdaptiveDuaDatabase.getInstance(this)
     }

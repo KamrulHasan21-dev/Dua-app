@@ -96,16 +96,103 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
     private var currentQuranRepeatMode: QuranRepeatMode = QuranRepeatMode.NONE
     private val ayahController = AyahPlaybackController()
     private var currentSurahBnAudioUrls: Map<Int, String> = emptyMap()
-    private var currentSurahBnType: DuaAudioType = DuaAudioType.NONE
     private var currentSurahBnAttribution: String = ""
+    private var currentAyahBnVoiceKind: BengaliVoiceKind = BengaliVoiceKind.NONE
+    private var currentAyahBnLabelBn: String = ""
+    private var currentAyahBnAudioType: DuaAudioType = DuaAudioType.NONE
     private var currentSurahMissingBnTtsHint: Boolean = false
+    private var noBnVoiceBannerShownInSession: Boolean = false
+    private var isVoiceTestMode: Boolean = false
     private var activeQuranStepJob: Job? = null
+    private var prefetchJob: Job? = null
     private var progressTickerJob: Job? = null
     private var isGapPaused: Boolean = false
     private var remainingGapMs: Long = 0L
     private var gapStartedAtMs: Long = 0L
     private val pendingSynthDeferreds = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
-    private val synthInProgressFiles = ConcurrentHashMap.newKeySet<String>()
+
+    private val deviceTtsAdapter: DeviceTtsEngineAdapter by lazy {
+        object : DeviceTtsEngineAdapter {
+            override val isReady: Boolean get() = ttsReady && tts != null
+            override val engineName: String get() = tts?.defaultEngine.orEmpty()
+
+            override fun setLanguageCode(languageTag: String): Int {
+                val engine = tts ?: return TextToSpeech.LANG_NOT_SUPPORTED
+                return runCatching {
+                    engine.setLanguage(Locale.forLanguageTag(languageTag))
+                }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+            }
+
+            override suspend fun synthesizeToFile(
+                text: String,
+                languageTag: String,
+                speed: Float,
+                outFile: File,
+            ): Boolean = withContext(Dispatchers.IO) {
+                val engine = tts ?: return@withContext false
+                if (!ttsReady) return@withContext false
+                val utteranceId = "${SYNTH_PREFIX}${outFile.name}_${System.nanoTime()}"
+                val deferred = CompletableDeferred<Boolean>()
+                pendingSynthDeferreds[utteranceId] = deferred
+                try {
+                    val started = withContext(Dispatchers.Main.immediate) {
+                        val langCode = runCatching {
+                            engine.setLanguage(Locale.forLanguageTag(languageTag))
+                        }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+                        if (langCode < TextToSpeech.LANG_AVAILABLE) {
+                            Log.w(TAG, "Device TTS setLanguage($languageTag) rejected code=$langCode")
+                            return@withContext false
+                        }
+                        engine.setSpeechRate(VoiceSettings.sanitizeBengaliSpeed(speed))
+                        val params = Bundle()
+                        engine.synthesizeToFile(text, params, outFile, utteranceId) == TextToSpeech.SUCCESS
+                    }
+                    if (!started) return@withContext false
+                    val ok = withTimeoutOrNull(12_000L) { deferred.await() } ?: false
+                    ok && outFile.exists() && outFile.length() > 0L
+                } finally {
+                    pendingSynthDeferreds.remove(utteranceId)
+                }
+            }
+        }
+    }
+
+    private val deviceTtsProvider: DeviceTtsBengaliVoiceProvider by lazy {
+        DeviceTtsBengaliVoiceProvider(
+            cacheDirProvider = { cacheDir },
+            adapterProvider = { deviceTtsAdapter },
+            singleFlight = app.bengaliVoiceSingleFlight,
+        )
+    }
+
+    private val realApiVoiceProvider: RealApiBengaliVoiceProvider by lazy {
+        RealApiBengaliVoiceProvider(
+            lookupUrl = { surah, ayah ->
+                if (surah == 0) {
+                    null
+                } else {
+                    if (currentQuranSurah?.number == surah) {
+                        currentSurahBnAudioUrls[ayah]
+                    } else {
+                        app.quranBengaliAudioSource.getBengaliAudioUrlsForSurah(surah)[ayah]
+                    }
+                }
+            },
+            verifyHead = { url ->
+                app.quranBengaliAudioSource.verifyAudioUrlReachable(url)
+            },
+        )
+    }
+
+    private val bengaliVoiceChain: BengaliVoiceChain by lazy {
+        BengaliVoiceChain(
+            providers = listOf(
+                realApiVoiceProvider,
+                app.azureCloudBengaliVoiceProvider,
+                deviceTtsProvider,
+            ),
+        )
+    }
 
     // Sleep timer state (no wake locks, no AlarmManager)
     private val sleepTimer = SleepTimerController()
@@ -245,6 +332,10 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
                 val option = SleepTimerOption.fromKey(key)
                 applySleepTimerOption(option, surahNum)
             }
+            ACTION_TEST_BENGALI_VOICE -> {
+                promoteForegroundImmediately("বাংলা ভয়েস পরীক্ষা চলছে…")
+                runBengaliVoiceDiagnosticTest()
+            }
             ACTION_PAUSE -> pauseActivePlayback()
             ACTION_RESUME -> resumeActivePlayback()
             ACTION_STOP -> stopAndShutdown()
@@ -379,7 +470,19 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
             val pending = pendingTtsAction
             pendingTtsAction = null
             pending?.invoke()
+
+            // Probe device Bengali TTS ONCE at service start (setLanguage >= LANG_AVAILABLE + 1s test synthesis)
+            serviceScope.launch(Dispatchers.IO) {
+                val probe = deviceTtsProvider.ensureProbed()
+                runCatching {
+                    Log.d(
+                        TAG,
+                        "Device TTS probe complete: available=${probe.available} locale=${probe.localeTag} reason=${probe.reasonBn}",
+                    )
+                }
+            }
         } else {
+            deviceTtsProvider.resetProbeCache()
             pendingTtsAction = null
         }
     }
@@ -390,12 +493,19 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (isVoiceTestMode) {
+                if (playbackState == Player.STATE_ENDED) {
+                    isVoiceTestMode = false
+                    stopAndShutdown()
+                }
+                return
+            }
             if (isQuranMode) {
                 val surah = currentQuranSurah ?: return
                 val ayah = currentQuranAyahs.getOrNull(ayahController.currentIndex) ?: return
                 val title = "${surah.bengaliName} • আয়াত ${QuranSurahEntity.toBengaliDigits(ayah.ayahNumber)}"
-                val isPlayingBnTts = ayahController.phase == AyahPlaybackPhase.BENGALI &&
-                    currentSurahBnType == DuaAudioType.AI_TTS
+                val isPlayingBnPhase = ayahController.phase == AyahPlaybackPhase.BENGALI
+                val isPlayingBnAi = isPlayingBnPhase && currentAyahBnVoiceKind.isAiVoice
                 when (playbackState) {
                     Player.STATE_BUFFERING -> {
                         app.playbackManager.updateState {
@@ -408,17 +518,28 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
                                 quranSurahNameAr = surah.arabicName,
                                 quranWithBengali = currentVoiceSettings.quranWithBengali,
                                 quranPhase = ayahController.phase,
-                                quranBengaliAudioType = if (currentVoiceSettings.quranWithBengali) currentSurahBnType else DuaAudioType.NONE,
+                                quranBengaliAudioType = if (isPlayingBnPhase) currentAyahBnAudioType else DuaAudioType.NONE,
+                                quranBengaliVoiceKind = if (isPlayingBnPhase) currentAyahBnVoiceKind else BengaliVoiceKind.NONE,
+                                quranBengaliLabelBn = if (isPlayingBnPhase) currentAyahBnLabelBn else "",
                                 quranCurrentBengaliText = ayah.bengaliText,
                                 activeTitleBn = title,
                                 status = PlaybackStatus.BUFFERING,
                                 audioUnavailable = false,
                             )
                         }
-                        showPlaybackNotification(title, isPlaying = true, isTts = isPlayingBnTts)
+                        showPlaybackNotification(title, isPlaying = true, isTts = isPlayingBnAi)
                     }
                     Player.STATE_READY -> {
                         val isPlayingNow = player?.playWhenReady == true
+                        val durMs = player?.duration?.takeIf { it > 0L } ?: 0L
+                        if (isPlayingBnPhase && durMs > 0L) {
+                            runCatching {
+                                Log.d(
+                                    TAG,
+                                    "ayah=${ayah.ayahNumber} bnAudioReady kind=$currentAyahBnVoiceKind durationMs=$durMs",
+                                )
+                            }
+                        }
                         app.playbackManager.updateState {
                             it.copy(
                                 isQuranMode = true,
@@ -429,14 +550,17 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
                                 quranSurahNameAr = surah.arabicName,
                                 quranWithBengali = currentVoiceSettings.quranWithBengali,
                                 quranPhase = ayahController.phase,
-                                quranBengaliAudioType = if (currentVoiceSettings.quranWithBengali) currentSurahBnType else DuaAudioType.NONE,
+                                quranBengaliAudioType = if (isPlayingBnPhase) currentAyahBnAudioType else DuaAudioType.NONE,
+                                quranBengaliVoiceKind = if (isPlayingBnPhase) currentAyahBnVoiceKind else BengaliVoiceKind.NONE,
+                                quranBengaliLabelBn = if (isPlayingBnPhase) currentAyahBnLabelBn else "",
+                                quranBengaliPreparing = false,
                                 quranCurrentBengaliText = ayah.bengaliText,
                                 activeTitleBn = title,
                                 status = if (isPlayingNow) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
                                 audioUnavailable = false,
                             )
                         }
-                        showPlaybackNotification(title, isPlaying = isPlayingNow, isTts = isPlayingBnTts)
+                        showPlaybackNotification(title, isPlaying = isPlayingNow, isTts = isPlayingBnAi)
                         if (isPlayingNow) startProgressTicker() else stopProgressTicker()
                     }
                     Player.STATE_ENDED -> {
@@ -514,7 +638,7 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
                 val ayahNum = ayahController.currentAyahNumber.coerceAtLeast(1)
                 val title = "${surah.bengaliName} • আয়াত ${QuranSurahEntity.toBengaliDigits(ayahNum)}"
                 val isPlayingBnTts = ayahController.phase == AyahPlaybackPhase.BENGALI &&
-                    currentSurahBnType == DuaAudioType.AI_TTS
+                    currentAyahBnVoiceKind.isAiVoice
                 if (isPlaying) {
                     startProgressTicker()
                     app.playbackManager.updateState {
@@ -554,10 +678,26 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (isVoiceTestMode) {
+                isVoiceTestMode = false
+                app.playbackManager.updateVoiceTestState {
+                    it.copy(isTesting = false, succeeded = false, summaryBn = "অডিও প্লেব্যাক ত্রুটি: ${error.message}")
+                }
+                stopAndShutdown()
+                return
+            }
             if (isQuranMode) {
-                // If Bengali translation audio failed, skip cleanly to next ayah Arabic without breaking recitation.
+                // If Bengali audio failed to decode/play, NEVER silently skip — hold highlighted text + banner.
                 if (ayahController.phase == AyahPlaybackPhase.BENGALI) {
-                    executeAyahCommand(ayahController.onBengaliCompleted())
+                    val ayah = currentQuranAyahs.getOrNull(ayahController.currentIndex)
+                    if (ayah != null) {
+                        holdBengaliTextAndAdvance(
+                            ayah = ayah,
+                            reason = "বাংলা অডিও প্লে হয়নি: ${error.message ?: "ত্রুটি"}",
+                        )
+                    } else {
+                        executeAyahCommand(ayahController.onBengaliCompleted())
+                    }
                     return
                 }
                 // CRITICAL: Quran Arabic audio MUST ALWAYS be a real reciter. NEVER fall back to TextToSpeech!
@@ -652,7 +792,7 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
 
             currentQuranSurah = surah
             currentQuranAyahs = ayahs
-            resolveBengaliSourceForSurah(surah.number, ayahs, voiceSettings.quranWithBengali)
+            loadBengaliMetadataForSurah(surah.number, ayahs, voiceSettings.quranWithBengali)
 
             val startIndex = ayahs.indexOfFirst { it.ayahNumber >= startAyahNumber }.coerceIn(0, ayahs.lastIndex)
             val startCmd = ayahController.configure(
@@ -661,21 +801,23 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
                 withBengali = voiceSettings.quranWithBengali,
                 repeatMode = currentQuranRepeatMode,
                 gapMs = voiceSettings.gapBetweenArabicAndBengaliMs,
-                hasBengaliAudioForIndex = { idx -> hasBengaliAudioForIndex(idx) },
+                hasBengaliAudioForIndex = { idx -> currentQuranAyahs.getOrNull(idx)?.bengaliText?.isNotBlank() == true },
             )
             executeAyahCommand(startCmd)
             refreshWidgetsAsync()
         }
     }
 
-    private suspend fun resolveBengaliSourceForSurah(
+    private suspend fun loadBengaliMetadataForSurah(
         surahNumber: Int,
         ayahs: List<QuranAyahEntity>,
         withBengali: Boolean,
     ) {
+        currentAyahBnVoiceKind = BengaliVoiceKind.NONE
+        currentAyahBnLabelBn = ""
+        currentAyahBnAudioType = DuaAudioType.NONE
         if (!withBengali) {
             currentSurahBnAudioUrls = emptyMap()
-            currentSurahBnType = DuaAudioType.NONE
             currentSurahBnAttribution = app.quranRepository.getTranslatorAttribution(surahNumber)
             currentSurahMissingBnTtsHint = false
             return
@@ -694,42 +836,19 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
         currentSurahBnAttribution = bnResult?.attributionLabelBn
             ?: app.quranRepository.getTranslatorAttribution(surahNumber)
 
-        val effectiveAyahs = if (bnResult != null && bnResult.hasAnyText && ayahs.any { it.bengaliText.isBlank() }) {
-            ayahs.map { a ->
+        if (bnResult != null && bnResult.hasAnyText && ayahs.any { it.bengaliText.isBlank() }) {
+            currentQuranAyahs = ayahs.map { a ->
                 val fill = bnResult.textByAyah[a.ayahNumber]
                 if (a.bengaliText.isBlank() && !fill.isNullOrBlank()) a.copy(bengaliText = fill) else a
-            }.also { patched ->
-                currentQuranAyahs = patched
             }
-        } else ayahs
-
-        val sampleAyah = effectiveAyahs.firstOrNull()
-        val decision = AyahPlaybackController.decideBengaliSource(
-            realAudioUrlForAyah = sampleAyah?.let { realMap[it.ayahNumber] } ?: realMap.values.firstOrNull(),
-            hasBengaliText = effectiveAyahs.any { it.bengaliText.isNotBlank() },
-            bengaliTtsAvailable = resolveBengaliTtsLocale() != null,
-        )
-        currentSurahBnType = decision.audioType
-        currentSurahMissingBnTtsHint = decision.missingBengaliTtsHint && !currentVoiceSettings.quranBnTtsHintSeen
+        }
         runCatching {
             Log.d(
-                "DuaPlaybackService",
-                "resolveBengaliSource surah=$surahNumber type=${decision.audioType} " +
-                    "realUrls=${realMap.size} hasText=${effectiveAyahs.any { it.bengaliText.isNotBlank() }} " +
-                    "attr=$currentSurahBnAttribution missingTts=${decision.missingBengaliTtsHint}",
+                TAG,
+                "loadBengaliMetadata surah=$surahNumber candidateRealUrls=${realMap.size} " +
+                    "attr=$currentSurahBnAttribution (actual provider decided per ayah)",
             )
         }
-    }
-
-    private fun hasBengaliAudioForIndex(index: Int): Boolean {
-        val ayah = currentQuranAyahs.getOrNull(index) ?: return false
-        val realUrl = currentSurahBnAudioUrls[ayah.ayahNumber]
-        val decision = AyahPlaybackController.decideBengaliSource(
-            realAudioUrlForAyah = realUrl,
-            hasBengaliText = ayah.bengaliText.isNotBlank(),
-            bengaliTtsAvailable = resolveBengaliTtsLocale() != null,
-        )
-        return decision.audioType != DuaAudioType.NONE
     }
 
     private fun executeAyahCommand(cmd: AyahStepCommand) {
@@ -823,12 +942,11 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
         exo.playWhenReady = true
 
         val tick = sleepTimer.evaluateTick()
-        val hintText = if (currentSurahMissingBnTtsHint) {
-            "বাংলা অর্থ শুনতে ফোনে বাংলা (bn-BD / bn-IN) TTS ভয়েস ইনস্টল করুন"
-        } else {
-            null
-        }
-        app.playbackManager.updateState {
+        // Reset per-ayah Bengali voice label while Arabic plays — NEVER show "বাংলা এআই" before resolution!
+        currentAyahBnVoiceKind = BengaliVoiceKind.NONE
+        currentAyahBnLabelBn = ""
+        currentAyahBnAudioType = DuaAudioType.NONE
+        app.playbackManager.updateState { prev ->
             DuaPlaybackState(
                 isQuranMode = true,
                 quranSurahNumber = surah.number,
@@ -843,13 +961,15 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
                 quranRepeatMode = currentQuranRepeatMode,
                 quranWithBengali = currentVoiceSettings.quranWithBengali,
                 quranPhase = AyahPlaybackPhase.ARABIC,
-                quranBengaliAudioType = if (currentVoiceSettings.quranWithBengali) currentSurahBnType else DuaAudioType.NONE,
+                quranBengaliAudioType = DuaAudioType.NONE,
+                quranBengaliVoiceKind = BengaliVoiceKind.NONE,
+                quranBengaliLabelBn = "",
+                quranBengaliPreparing = false,
+                quranNoBengaliVoiceBanner = prev.quranNoBengaliVoiceBanner,
                 quranBengaliAttribution = currentSurahBnAttribution,
                 quranCurrentBengaliText = ayah.bengaliText,
                 quranProgressFraction = 0f,
                 quranMissingBengaliTtsHint = currentSurahMissingBnTtsHint,
-                statusHint = hintText,
-                isBengaliTtsHint = currentSurahMissingBnTtsHint,
                 audioUnavailable = false,
                 sleepTimerOptionKey = tick.option.key,
                 sleepTimerRemainingMs = tick.remainingMs,
@@ -862,225 +982,247 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
         }
         showPlaybackNotification(title, isPlaying = true, isTts = false)
 
-        // Pre-synthesize the next 2 ayahs ahead when using Bengali TTS
-        if (currentVoiceSettings.quranWithBengali && currentSurahBnType == DuaAudioType.AI_TTS) {
-            prefetchNextBengaliTts(surah.number, index)
+        // Prefetch the next 3 ayahs' Bengali audio while Arabic is reciting (SingleFlight eliminates race!)
+        if (currentVoiceSettings.quranWithBengali) {
+            prefetchNextBengaliAudio(surah.number, index)
         }
     }
 
     private fun playQuranBengaliAyah(surah: QuranSurahEntity, ayah: QuranAyahEntity, index: Int) {
-        val realUrl = currentSurahBnAudioUrls[ayah.ayahNumber]
-        val decision = AyahPlaybackController.decideBengaliSource(
-            realAudioUrlForAyah = realUrl,
-            hasBengaliText = ayah.bengaliText.isNotBlank(),
-            bengaliTtsAvailable = resolveBengaliTtsLocale() != null,
-        )
-        runCatching {
-            Log.d(
-                "DuaPlaybackService",
-                "playQuranBengaliAyah surah=${surah.number} ayah=${ayah.ayahNumber} type=${decision.audioType}",
-            )
-        }
         val title = "${surah.bengaliName} • আয়াত ${QuranSurahEntity.toBengaliDigits(ayah.ayahNumber)}"
-        when (decision.audioType) {
-            DuaAudioType.REAL -> {
-                val url = decision.realAudioUrl ?: run {
-                    holdBengaliTextAndAdvance(ayah, DuaAudioType.NONE)
-                    return
-                }
-                val exo = player ?: return
-                val mediaItem = MediaItem.Builder()
-                    .setUri(url)
-                    .setMediaId("quran:${surah.number}:${ayah.ayahNumber}:bn_real")
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle("$title (বাংলা অনুবাদ)")
-                            .setArtist("বাংলা: আসল অডিও")
-                            .setAlbumTitle(surah.bengaliName)
-                            .build(),
-                    )
-                    .build()
-                exo.volume = sleepTimer.evaluateTick().volumeFactor
-                exo.repeatMode = Player.REPEAT_MODE_OFF
-                exo.playbackParameters = PlaybackParameters(currentVoiceSettings.bengaliVoiceSpeed)
-                exo.setMediaItem(mediaItem)
-                exo.prepare()
-                exo.playWhenReady = true
-                app.playbackManager.updateState {
-                    it.copy(
-                        quranPhase = AyahPlaybackPhase.BENGALI,
-                        quranBengaliAudioType = DuaAudioType.REAL,
-                        quranBengaliAttribution = currentSurahBnAttribution,
-                        quranCurrentBengaliText = ayah.bengaliText,
-                        activeAudioType = DuaAudioType.REAL,
-                        status = PlaybackStatus.BUFFERING,
-                    )
-                }
-                showPlaybackNotification(title, isPlaying = true, isTts = false)
-            }
-            DuaAudioType.AI_TTS -> {
-                activeQuranStepJob = serviceScope.launch {
-                    app.playbackManager.updateState {
-                        it.copy(
-                            quranPhase = AyahPlaybackPhase.BENGALI,
-                            quranBengaliAudioType = DuaAudioType.AI_TTS,
-                            quranBengaliAttribution = currentSurahBnAttribution,
-                            quranCurrentBengaliText = ayah.bengaliText,
-                            activeAudioType = DuaAudioType.AI_TTS,
-                            status = PlaybackStatus.PLAYING,
-                        )
-                    }
-                    // Wait briefly if TextToSpeech engine is still initializing on first play
-                    var waitedMs = 0L
-                    while (!ttsReady && waitedMs < 2000L) {
-                        delay(100L)
-                        waitedMs += 100L
-                    }
-                    val file = synthesizeBengaliAyahToFile(
-                        surahNumber = surah.number,
-                        ayah = ayah,
-                        speed = currentVoiceSettings.bengaliVoiceSpeed,
-                    )
-                    if (file == null || !file.exists() || file.length() == 0L) {
-                        Log.w("DuaPlaybackService", "Bengali TTS synthesis unavailable; holding text for ayah=${ayah.ayahNumber}")
-                        delay(TEXT_ONLY_HOLD_MS)
-                        executeAyahCommand(ayahController.onBengaliCompleted())
-                        return@launch
-                    }
-                    val exo = player ?: return@launch
-                    val mediaItem = MediaItem.Builder()
-                        .setUri(Uri.fromFile(file))
-                        .setMediaId("quran:${surah.number}:${ayah.ayahNumber}:bn_tts")
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle("$title (বাংলা অর্থ)")
-                                .setArtist("বাংলা: এআই ভয়েস")
-                                .setAlbumTitle(surah.bengaliName)
-                                .build(),
-                        )
-                        .build()
-                    exo.volume = sleepTimer.evaluateTick().volumeFactor
-                    exo.repeatMode = Player.REPEAT_MODE_OFF
-                    // Speed is already baked into the synthesized WAV cache key
-                    exo.playbackParameters = PlaybackParameters(1.0f)
-                    exo.setMediaItem(mediaItem)
-                    exo.prepare()
-                    exo.playWhenReady = true
-                    app.playbackManager.updateState {
-                        it.copy(
-                            quranPhase = AyahPlaybackPhase.BENGALI,
-                            quranBengaliAudioType = DuaAudioType.AI_TTS,
-                            quranBengaliAttribution = currentSurahBnAttribution,
-                            quranCurrentBengaliText = ayah.bengaliText,
-                            activeAudioType = DuaAudioType.AI_TTS,
-                            status = PlaybackStatus.BUFFERING,
-                        )
-                    }
-                    showPlaybackNotification(title, isPlaying = true, isTts = true)
-                    prefetchNextBengaliTts(surah.number, index)
-                }
-            }
-            DuaAudioType.NONE -> {
-                // Never skip silently: display & highlight the Bengali meaning line briefly before advancing.
-                holdBengaliTextAndAdvance(ayah, DuaAudioType.NONE)
-            }
-        }
-    }
-
-    private fun holdBengaliTextAndAdvance(ayah: QuranAyahEntity, type: DuaAudioType) {
         activeQuranStepJob = serviceScope.launch {
+            // Show subtle "বাংলা অডিও তৈরি হচ্ছে…" while resolving within 4 s max
             app.playbackManager.updateState {
                 it.copy(
                     quranPhase = AyahPlaybackPhase.BENGALI,
-                    quranBengaliAudioType = type,
-                    quranBengaliAttribution = currentSurahBnAttribution,
+                    quranBengaliPreparing = true,
                     quranCurrentBengaliText = ayah.bengaliText,
-                    activeAudioType = type,
-                    status = PlaybackStatus.PLAYING,
-                    quranMissingBengaliTtsHint = currentSurahMissingBnTtsHint,
+                    quranBengaliAttribution = currentSurahBnAttribution,
+                    status = PlaybackStatus.BUFFERING,
                 )
             }
-            delay(TEXT_ONLY_HOLD_MS)
+
+            // Wait briefly if TTS is still initializing AND no cloud key/real URL is configured
+            var waitedForTtsMs = 0L
+            while (!ttsReady && waitedForTtsMs < 1_000L && !app.prefsRepository.getBengaliCloudVoiceSettingsSnapshot().isConfigured) {
+                delay(100L)
+                waitedForTtsMs += 100L
+            }
+
+            val resolved = withTimeoutOrNull(BENGALI_WAIT_TIMEOUT_MS) {
+                bengaliVoiceChain.resolveForAyah(
+                    surah = surah.number,
+                    ayah = ayah.ayahNumber,
+                    text = ayah.bengaliText,
+                    speed = currentVoiceSettings.bengaliVoiceSpeed,
+                )
+            } ?: BengaliVoiceAudioResult(
+                kind = BengaliVoiceKind.NONE,
+                providerId = "timeout",
+                reason = "৪ সেকেন্ডের মধ্যে বাংলা অডিও প্রস্তুত হয়নি",
+            )
+
+            runCatching {
+                Log.d(
+                    TAG,
+                    "Bengali resolved surah=${surah.number} ayah=${ayah.ayahNumber} " +
+                        "kind=${resolved.kind} provider=${resolved.providerId} voice=${resolved.voiceName} " +
+                        "size=${resolved.sizeBytes}B reason=${resolved.reason}",
+                )
+            }
+
+            if (!resolved.hasPlayableAudio || resolved.kind == BengaliVoiceKind.NONE) {
+                holdBengaliTextAndAdvance(ayah = ayah, reason = resolved.reason)
+                return@launch
+            }
+
+            val mappedType = when (resolved.kind) {
+                BengaliVoiceKind.REAL -> DuaAudioType.REAL
+                BengaliVoiceKind.CLOUD_TTS, BengaliVoiceKind.DEVICE_TTS -> DuaAudioType.AI_TTS
+                BengaliVoiceKind.NONE -> DuaAudioType.NONE
+            }
+            currentAyahBnVoiceKind = resolved.kind
+            currentAyahBnLabelBn = resolved.kind.labelBn
+            currentAyahBnAudioType = mappedType
+            currentSurahMissingBnTtsHint = false
+
+            val exo = player ?: return@launch
+            val mediaUri = when {
+                resolved.file != null -> Uri.fromFile(resolved.file)
+                !resolved.uri.isNullOrBlank() -> Uri.parse(resolved.uri)
+                else -> {
+                    holdBengaliTextAndAdvance(ayah = ayah, reason = "অডিও পাথ পাওয়া যায়নি")
+                    return@launch
+                }
+            }
+            val mediaItem = MediaItem.Builder()
+                .setUri(mediaUri)
+                .setMediaId("quran:${surah.number}:${ayah.ayahNumber}:bn_${resolved.providerId}")
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle("$title (বাংলা অর্থ)")
+                        .setArtist(resolved.kind.labelBn)
+                        .setAlbumTitle(surah.bengaliName)
+                        .build(),
+                )
+                .build()
+
+            exo.volume = sleepTimer.evaluateTick().volumeFactor
+            exo.repeatMode = Player.REPEAT_MODE_OFF
+            // Speed is baked into synthesized MP3/WAV; apply speed only to real API audio
+            exo.playbackParameters = PlaybackParameters(
+                if (resolved.kind == BengaliVoiceKind.REAL) currentVoiceSettings.bengaliVoiceSpeed else 1.0f,
+            )
+            exo.setMediaItem(mediaItem)
+            exo.prepare()
+            exo.playWhenReady = true
+
+            app.playbackManager.updateState {
+                it.copy(
+                    quranPhase = AyahPlaybackPhase.BENGALI,
+                    quranBengaliPreparing = false,
+                    quranBengaliVoiceKind = resolved.kind,
+                    quranBengaliLabelBn = resolved.kind.labelBn,
+                    quranBengaliAudioType = mappedType,
+                    quranBengaliProviderReason = resolved.reason,
+                    quranBengaliAttribution = currentSurahBnAttribution,
+                    quranCurrentBengaliText = ayah.bengaliText,
+                    activeAudioType = mappedType,
+                    status = PlaybackStatus.BUFFERING,
+                )
+            }
+            showPlaybackNotification(title, isPlaying = true, isTts = resolved.kind.isAiVoice)
+            prefetchNextBengaliAudio(surah.number, index)
+        }
+    }
+
+    private fun holdBengaliTextAndAdvance(ayah: QuranAyahEntity, reason: String) {
+        val holdMs = AyahPlaybackController.computeTextHoldDurationMs(ayah.bengaliText)
+        val shouldShowBanner = !noBnVoiceBannerShownInSession
+        if (shouldShowBanner) {
+            noBnVoiceBannerShownInSession = true
+        }
+        currentAyahBnVoiceKind = BengaliVoiceKind.NONE
+        currentAyahBnLabelBn = ""
+        currentAyahBnAudioType = DuaAudioType.NONE
+        currentSurahMissingBnTtsHint = true
+
+        runCatching {
+            Log.w(
+                TAG,
+                "Bengali NONE fallback ayah=${ayah.ayahNumber} holdMs=$holdMs showBanner=$shouldShowBanner reason=$reason",
+            )
+        }
+
+        activeQuranStepJob = serviceScope.launch {
+            app.playbackManager.updateState { prev ->
+                prev.copy(
+                    quranPhase = AyahPlaybackPhase.BENGALI,
+                    quranBengaliPreparing = false,
+                    quranBengaliVoiceKind = BengaliVoiceKind.NONE,
+                    quranBengaliLabelBn = "",
+                    quranBengaliAudioType = DuaAudioType.NONE,
+                    quranBengaliProviderReason = reason,
+                    quranBengaliAttribution = currentSurahBnAttribution,
+                    quranCurrentBengaliText = ayah.bengaliText,
+                    activeAudioType = DuaAudioType.NONE,
+                    status = PlaybackStatus.PLAYING,
+                    quranMissingBengaliTtsHint = true,
+                    quranNoBengaliVoiceBanner = if (shouldShowBanner) true else prev.quranNoBengaliVoiceBanner,
+                    statusHint = if (shouldShowBanner) NO_BENGALI_VOICE_BANNER_BN else prev.statusHint,
+                    isBengaliTtsHint = shouldShowBanner,
+                )
+            }
+            delay(holdMs)
             executeAyahCommand(ayahController.onBengaliCompleted())
         }
     }
 
-    private fun prefetchNextBengaliTts(surahNumber: Int, currentIndex: Int) {
+    private fun prefetchNextBengaliAudio(surahNumber: Int, currentIndex: Int) {
+        prefetchJob?.cancel()
         val nextIndices = AyahPlaybackController.nextLookaheadIndices(
             currentIndex = currentIndex,
             totalCount = currentQuranAyahs.size,
-            aheadCount = 2,
+            aheadCount = AyahPlaybackController.DEFAULT_PREFETCH_AHEAD,
         )
+        if (nextIndices.isEmpty()) return
         val speed = currentVoiceSettings.bengaliVoiceSpeed
-        serviceScope.launch(Dispatchers.IO) {
+        prefetchJob = serviceScope.launch(Dispatchers.IO) {
             for (idx in nextIndices) {
                 val ayah = currentQuranAyahs.getOrNull(idx) ?: continue
                 if (ayah.bengaliText.isNotBlank()) {
-                    synthesizeBengaliAyahToFile(surahNumber, ayah, speed)
+                    bengaliVoiceChain.resolveForAyah(
+                        surah = surahNumber,
+                        ayah = ayah.ayahNumber,
+                        text = ayah.bengaliText,
+                        speed = speed,
+                    )
                 }
             }
         }
     }
 
-    private suspend fun synthesizeBengaliAyahToFile(
-        surahNumber: Int,
-        ayah: QuranAyahEntity,
-        speed: Float,
-    ): File? = withContext(Dispatchers.IO) {
-        val text = ayah.bengaliText.trim()
-        if (text.isBlank()) return@withContext null
-        val locale = resolveBengaliTtsLocale() ?: return@withContext null
-        val engine = tts ?: return@withContext null
-        if (!ttsReady) return@withContext null
+    private fun cancelPrefetch() {
+        prefetchJob?.cancel()
+        prefetchJob = null
+    }
 
-        val dir = File(cacheDir, "quran_bn_tts")
-        if (!dir.exists()) dir.mkdirs()
-        val voiceKey = "${locale.toLanguageTag()}_${engine.defaultEngine.orEmpty()}"
-        val fileName = AyahPlaybackController.buildBengaliTtsCacheFileName(
-            surahNumber = surahNumber,
-            ayahNumber = ayah.ayahNumber,
-            voiceKey = voiceKey,
-            speed = speed,
-        )
-        val outFile = File(dir, fileName)
-        if (outFile.exists() && outFile.length() > 0L) return@withContext outFile
-        if (!synthInProgressFiles.add(fileName)) {
-            // Brief wait if another lookahead coroutine is synthesizing the same file
-            delay(180L)
-            return@withContext if (outFile.exists() && outFile.length() > 0L) outFile else null
-        }
-
-        val utteranceId = "${SYNTH_PREFIX}${fileName}_${System.nanoTime()}"
-        val deferred = CompletableDeferred<Boolean>()
-        pendingSynthDeferreds[utteranceId] = deferred
-        try {
-            val started = withContext(Dispatchers.Main.immediate) {
-                engine.language = locale
-                engine.setSpeechRate(VoiceSettings.sanitizeBengaliSpeed(speed))
-                val params = Bundle()
-                engine.synthesizeToFile(text, params, outFile, utteranceId) == TextToSpeech.SUCCESS
+    private fun runBengaliVoiceDiagnosticTest() {
+        serviceScope.launch {
+            stopActiveMediaOnly()
+            isQuranMode = false
+            isVoiceTestMode = true
+            // Wait briefly for TTS init if still starting
+            var waited = 0L
+            while (!ttsReady && waited < 2_000L) {
+                delay(100L)
+                waited += 100L
             }
-            if (!started) return@withContext null
-            val ok = withTimeoutOrNull(12_000L) { deferred.await() } ?: false
-            if (ok && outFile.exists() && outFile.length() > 0L) outFile else null
-        } finally {
-            pendingSynthDeferreds.remove(utteranceId)
-            synthInProgressFiles.remove(fileName)
+            val probe = bengaliVoiceChain.probeChain(
+                sampleText = BengaliVoiceChain.TEST_SAMPLE_BN,
+                speed = app.prefsRepository.getVoiceSettingsSnapshot().bengaliVoiceSpeed,
+            )
+            app.playbackManager.updateVoiceTestState {
+                BengaliVoiceTestState(
+                    isTesting = false,
+                    succeeded = probe.ok,
+                    summaryBn = probe.summaryBn,
+                    failureDetails = probe.failureDetails,
+                )
+            }
+            if (!probe.ok) {
+                isVoiceTestMode = false
+                stopAndShutdown()
+                return@launch
+            }
+            val exo = player ?: run {
+                isVoiceTestMode = false
+                return@launch
+            }
+            val mediaUri = when {
+                probe.file != null -> Uri.fromFile(probe.file)
+                !probe.uri.isNullOrBlank() -> Uri.parse(probe.uri)
+                else -> {
+                    isVoiceTestMode = false
+                    stopAndShutdown()
+                    return@launch
+                }
+            }
+            exo.volume = 1.0f
+            exo.repeatMode = Player.REPEAT_MODE_OFF
+            exo.playbackParameters = PlaybackParameters(1.0f)
+            exo.setMediaItem(MediaItem.fromUri(mediaUri))
+            exo.prepare()
+            exo.playWhenReady = true
+            showPlaybackNotification("বাংলা ভয়েস পরীক্ষা: ${probe.kind.labelBn}", isPlaying = true, isTts = probe.kind.isAiVoice)
         }
     }
 
     private fun resolveBengaliTtsLocale(): Locale? {
-        val engine = tts ?: return null
-        if (!ttsReady) return Locale.forLanguageTag("bn-BD")
-        val bd = Locale.forLanguageTag("bn-BD")
-        if (runCatching { engine.isLanguageAvailable(bd) }.getOrDefault(TextToSpeech.LANG_MISSING_DATA) >= TextToSpeech.LANG_AVAILABLE) {
-            return bd
-        }
-        val india = Locale.forLanguageTag("bn-IN")
-        if (runCatching { engine.isLanguageAvailable(india) }.getOrDefault(TextToSpeech.LANG_MISSING_DATA) >= TextToSpeech.LANG_AVAILABLE) {
-            return india
-        }
-        return null
+        val probe = deviceTtsProvider.getCachedProbe() ?: return null
+        return if (probe.available && probe.localeTag.isNotBlank()) {
+            Locale.forLanguageTag(probe.localeTag)
+        } else null
     }
 
     private fun reloadLiveSettings(reciterChanged: Boolean) {
@@ -1090,31 +1232,30 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
             currentVoiceSettings = next
             if (isQuranMode) {
                 val surah = currentQuranSurah ?: return@launch
-                resolveBengaliSourceForSurah(surah.number, currentQuranAyahs, next.quranWithBengali)
+                loadBengaliMetadataForSurah(surah.number, currentQuranAyahs, next.quranWithBengali)
                 ayahController.updateSettings(
                     withBengali = next.quranWithBengali,
                     repeatMode = currentQuranRepeatMode,
                     gapMs = next.gapBetweenArabicAndBengaliMs,
-                    hasBengaliAudioForIndex = { idx -> hasBengaliAudioForIndex(idx) },
+                    hasBengaliAudioForIndex = { idx -> currentQuranAyahs.getOrNull(idx)?.bengaliText?.isNotBlank() == true },
                 )
                 app.playbackManager.updateState {
-                    it.copy(
-                        quranWithBengali = next.quranWithBengali,
-                        quranBengaliAudioType = if (next.quranWithBengali) currentSurahBnType else DuaAudioType.NONE,
-                        quranMissingBengaliTtsHint = currentSurahMissingBnTtsHint,
-                    )
+                    it.copy(quranWithBengali = next.quranWithBengali)
                 }
                 val newReciter = next.quranReciter.ifBlank { next.reciterId }
                 if (reciterChanged || newReciter != prevReciter) {
+                    cancelPrefetch()
                     executeAyahCommand(ayahController.jumpToIndex(ayahController.currentIndex))
                 } else {
                     val speed = when (ayahController.phase) {
-                        AyahPlaybackPhase.BENGALI -> if (currentSurahBnType == DuaAudioType.REAL) next.bengaliVoiceSpeed else 1.0f
+                        AyahPlaybackPhase.BENGALI -> if (currentAyahBnVoiceKind == BengaliVoiceKind.REAL) next.bengaliVoiceSpeed else 1.0f
                         else -> next.playbackSpeed
                     }
                     player?.playbackParameters = PlaybackParameters(speed)
-                    if (next.quranWithBengali && currentSurahBnType == DuaAudioType.AI_TTS) {
-                        prefetchNextBengaliTts(surah.number, ayahController.currentIndex)
+                    if (next.quranWithBengali) {
+                        prefetchNextBengaliAudio(surah.number, ayahController.currentIndex)
+                    } else {
+                        cancelPrefetch()
                     }
                 }
             } else if (currentPlan != null && !isTtsSpeaking) {
@@ -1148,6 +1289,7 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
     private fun skipToAyahInQueue(ayahNumber: Int) {
         val idx = currentQuranAyahs.indexOfFirst { it.ayahNumber == ayahNumber }
         if (idx >= 0) {
+            cancelPrefetch()
             executeAyahCommand(ayahController.jumpToIndex(idx))
         }
     }
@@ -1366,7 +1508,7 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
                 handleTtsFailure()
             } else {
                 val locale = Locale.forLanguageTag(step.languageTag)
-                val avail = engine.isLanguageAvailable(locale)
+                val avail = engine.setLanguage(locale)
                 if (avail < TextToSpeech.LANG_AVAILABLE) {
                     if (step.kind == AudioStepKind.BENGALI_MEANING_TTS) {
                         stopAndShutdown(
@@ -1379,7 +1521,6 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
                         )
                     }
                 } else {
-                    engine.language = locale
                     engine.setSpeechRate(currentVoiceSettings.playbackSpeed)
                     val params = Bundle().apply {
                         putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
@@ -1476,11 +1617,13 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
     private fun stopActiveMediaOnly() {
         stopSleepTimerJob()
         stopProgressTicker()
+        cancelPrefetch()
         activeQuranStepJob?.cancel()
         activeQuranStepJob = null
         isGapPaused = false
         remainingGapMs = 0L
         pendingTtsAction = null
+        isVoiceTestMode = false
         player?.volume = 1.0f
         player?.stop()
         tts?.stop()
@@ -1497,7 +1640,9 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
         currentQuranSurah = null
         currentQuranAyahs = emptyList()
         currentSurahBnAudioUrls = emptyMap()
-        currentSurahBnType = DuaAudioType.NONE
+        currentAyahBnVoiceKind = BengaliVoiceKind.NONE
+        currentAyahBnLabelBn = ""
+        currentAyahBnAudioType = DuaAudioType.NONE
         currentSurahMissingBnTtsHint = false
         ayahController.reset()
         app.playbackManager.updateState {
@@ -1608,10 +1753,8 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
         )
 
         val subtitle = when {
-            isQuranMode && ayahController.phase == AyahPlaybackPhase.BENGALI && currentSurahBnType == DuaAudioType.AI_TTS ->
-                "কুরআন • বাংলা: এআই ভয়েস"
-            isQuranMode && ayahController.phase == AyahPlaybackPhase.BENGALI && currentSurahBnType == DuaAudioType.REAL ->
-                "কুরআন • বাংলা: আসল অডিও"
+            isQuranMode && ayahController.phase == AyahPlaybackPhase.BENGALI && currentAyahBnLabelBn.isNotBlank() ->
+                "কুরআন • $currentAyahBnLabelBn"
             isQuranMode && isPlaying -> "কুরআন • ${DuaAudioType.REAL.labelBn} চলছে"
             isQuranMode -> "কুরআন • ${DuaAudioType.REAL.labelBn} বিরতিতে"
             isTts && isPlayingMeaning -> "${DuaAudioType.AI_TTS.labelBn} • বাংলা অর্থ পাঠ চলছে"
@@ -1724,6 +1867,7 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
         const val ACTION_RELOAD_SETTINGS = "com.example.audio.action.RELOAD_SETTINGS"
         const val ACTION_SET_QURAN_REPEAT = "com.example.audio.action.SET_QURAN_REPEAT"
         const val ACTION_SET_SLEEP_TIMER = "com.example.audio.action.SET_SLEEP_TIMER"
+        const val ACTION_TEST_BENGALI_VOICE = "com.example.audio.action.TEST_BENGALI_VOICE"
         const val ACTION_PAUSE = "com.example.audio.action.PAUSE"
         const val ACTION_RESUME = "com.example.audio.action.RESUME"
         const val ACTION_STOP = "com.example.audio.action.STOP"
@@ -1736,8 +1880,11 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
         const val EXTRA_SLEEP_TIMER_KEY = "extra_sleep_timer_key"
         const val EXTRA_RECITER_CHANGED = "extra_reciter_changed"
 
+        const val TAG = "DuaPlaybackService"
         const val SYNTH_PREFIX = "bn_synth_"
-        const val TEXT_ONLY_HOLD_MS = 2200L
+        const val BENGALI_WAIT_TIMEOUT_MS = 4_000L
+        const val NO_BENGALI_VOICE_BANNER_BN =
+            "বাংলা ভয়েস নেই — সেটিংসে ক্লাউড ভয়েস কী দিন অথবা ফোনে বাংলা টিটিএস ইনস্টল করুন"
         const val CHANNEL_ID = "dua_playback_channel"
         const val NOTIFICATION_ID = 4107
     }

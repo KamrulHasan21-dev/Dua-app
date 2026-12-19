@@ -16,12 +16,18 @@ data class BengaliAudioSourceDecision(
     val audioType: DuaAudioType,
     val realAudioUrl: String?,
     val missingBengaliTtsHint: Boolean,
+    val voiceKind: BengaliVoiceKind = when (audioType) {
+        DuaAudioType.REAL -> BengaliVoiceKind.REAL
+        DuaAudioType.AI_TTS -> BengaliVoiceKind.DEVICE_TTS
+        DuaAudioType.NONE -> BengaliVoiceKind.NONE
+    },
 ) {
     val labelBn: String
-        get() = when (audioType) {
-            DuaAudioType.REAL -> "বাংলা: আসল অডিও"
-            DuaAudioType.AI_TTS -> "বাংলা: এআই ভয়েস"
-            DuaAudioType.NONE -> ""
+        get() = when (voiceKind) {
+            BengaliVoiceKind.REAL -> "বাংলা: আসল অডিও"
+            BengaliVoiceKind.CLOUD_TTS -> "বাংলা: এআই ভয়েস (ক্লাউড)"
+            BengaliVoiceKind.DEVICE_TTS -> if (audioType == DuaAudioType.AI_TTS) "বাংলা: এআই ভয়েস" else ""
+            BengaliVoiceKind.NONE -> ""
         }
 }
 
@@ -199,39 +205,56 @@ class AyahPlaybackController {
 
     companion object {
         /**
-         * Plain if/else Bengali audio source decision (cached per surah at runtime):
-         *  1. If a REAL Bengali translation audio URL exists -> REAL
-         *  2. Else if Bengali text exists and Bengali TTS (bn-BD / bn-IN) is installed -> AI_TTS
-         *  3. Else -> NONE (Arabic-only, flag missingBengaliTtsHint when text exists)
+         * Per-ayah Bengali voice decision with full 4-tier priority:
+         *  1. Verified REAL API audio URL (HEAD confirmed)
+         *  2. Cloud neural TTS (Azure Speech bn-BD)
+         *  3. Verified device TTS (setLanguage >= LANG_AVAILABLE AND test synthesis succeeded)
+         *  4. NONE (proportional text hold + one-time banner)
          */
         fun decideBengaliSource(
             realAudioUrlForAyah: String?,
             hasBengaliText: Boolean,
             bengaliTtsAvailable: Boolean,
+            cloudVoiceAvailable: Boolean = false,
+            realAudioVerified: Boolean = true,
         ): BengaliAudioSourceDecision {
-            val normalizedUrl = realAudioUrlForAyah
-                ?.takeIf { it.isNotBlank() }
-                ?.let { DuaAudioResolver.normalizeAudioUrl(it) }
-            return if (normalizedUrl != null) {
-                BengaliAudioSourceDecision(
+            val normalizedUrl = if (realAudioVerified) {
+                realAudioUrlForAyah
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { DuaAudioResolver.normalizeAudioUrl(it) }
+            } else {
+                null
+            }
+            return when {
+                normalizedUrl != null -> BengaliAudioSourceDecision(
                     audioType = DuaAudioType.REAL,
                     realAudioUrl = normalizedUrl,
                     missingBengaliTtsHint = false,
+                    voiceKind = BengaliVoiceKind.REAL,
                 )
-            } else if (hasBengaliText && bengaliTtsAvailable) {
-                BengaliAudioSourceDecision(
+                hasBengaliText && cloudVoiceAvailable -> BengaliAudioSourceDecision(
                     audioType = DuaAudioType.AI_TTS,
                     realAudioUrl = null,
                     missingBengaliTtsHint = false,
+                    voiceKind = BengaliVoiceKind.CLOUD_TTS,
                 )
-            } else {
-                BengaliAudioSourceDecision(
+                hasBengaliText && bengaliTtsAvailable -> BengaliAudioSourceDecision(
+                    audioType = DuaAudioType.AI_TTS,
+                    realAudioUrl = null,
+                    missingBengaliTtsHint = false,
+                    voiceKind = BengaliVoiceKind.DEVICE_TTS,
+                )
+                else -> BengaliAudioSourceDecision(
                     audioType = DuaAudioType.NONE,
                     realAudioUrl = null,
-                    missingBengaliTtsHint = hasBengaliText && !bengaliTtsAvailable,
+                    missingBengaliTtsHint = hasBengaliText && !cloudVoiceAvailable && !bengaliTtsAvailable,
+                    voiceKind = BengaliVoiceKind.NONE,
                 )
             }
         }
+
+        fun computeTextHoldDurationMs(text: String): Long =
+            BengaliVoiceCache.computeTextHoldDurationMs(text)
 
         fun buildBengaliTtsCacheFileName(
             surahNumber: Int,
@@ -244,7 +267,13 @@ class AyahPlaybackController {
             return "bn_s${surahNumber}_a${ayahNumber}_${safeVoice}_$speedTag.wav"
         }
 
-        fun nextLookaheadIndices(currentIndex: Int, totalCount: Int, aheadCount: Int = 2): List<Int> {
+        const val DEFAULT_PREFETCH_AHEAD = 3
+
+        fun nextLookaheadIndices(
+            currentIndex: Int,
+            totalCount: Int,
+            aheadCount: Int = DEFAULT_PREFETCH_AHEAD,
+        ): List<Int> {
             if (totalCount <= 0 || aheadCount <= 0) return emptyList()
             return (1..aheadCount)
                 .map { currentIndex + it }

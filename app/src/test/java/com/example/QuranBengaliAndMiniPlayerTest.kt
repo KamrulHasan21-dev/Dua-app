@@ -565,6 +565,11 @@ class QuranBengaliAndMiniPlayerTest {
                         quranWithBengali = true,
                         quranPhase = AyahPlaybackPhase.BENGALI,
                         quranBengaliAudioType = if (isAiTts) DuaAudioType.AI_TTS else DuaAudioType.REAL,
+                        quranBengaliVoiceKind = if (isAiTts) {
+                            com.example.audio.BengaliVoiceKind.CLOUD_TTS
+                        } else {
+                            com.example.audio.BengaliVoiceKind.REAL
+                        },
                     ),
                     initialEdgeRight = false,
                     initialYFraction = 0.6f,

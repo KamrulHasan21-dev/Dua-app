@@ -59,6 +59,9 @@ fun PlayerSettingsModalSheet(
     onUpdateVoiceSettings: (VoiceSettings, reciterChanged: Boolean) -> Unit,
     onOpenSleepTimer: () -> Unit,
     onDismiss: () -> Unit,
+    currentBengaliLabelBn: String = "",
+    onTestBengaliVoice: (() -> Unit)? = null,
+    onOpenCloudVoiceSettings: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val timerLabel = SleepTimerController.formatRemainingBn(
@@ -138,6 +141,50 @@ fun PlayerSettingsModalSheet(
                             .semantics { contentDescription = "বাংলা অর্থসহ শুনুন" }
                             .testTag("sheet_switch_quran_with_bengali"),
                     )
+                }
+            }
+
+            if (currentBengaliLabelBn.isNotBlank()) {
+                Text(
+                    text = "বর্তমান উৎস: $currentBengaliLabelBn",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("sheet_current_bengali_label"),
+                )
+            }
+
+            if (onTestBengaliVoice != null || onOpenCloudVoiceSettings != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (onTestBengaliVoice != null) {
+                        OutlinedButton(
+                            onClick = onTestBengaliVoice,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("sheet_test_bengali_voice_button"),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Text("ভয়েস পরীক্ষা", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    if (onOpenCloudVoiceSettings != null) {
+                        OutlinedButton(
+                            onClick = {
+                                onDismiss()
+                                onOpenCloudVoiceSettings()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("sheet_open_cloud_voice_settings_button"),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Text("ক্লাউড ভয়েস", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
             }
 

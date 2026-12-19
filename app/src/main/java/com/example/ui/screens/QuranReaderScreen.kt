@@ -80,7 +80,6 @@ import com.example.audio.AyahPlaybackPhase
 import com.example.audio.DuaPlaybackState
 import com.example.audio.PlaybackStatus
 import com.example.audio.SleepTimerController
-import com.example.data.local.db.DuaAudioType
 import com.example.data.local.db.QuranAyahEntity
 import com.example.data.local.db.QuranSurahEntity
 import com.example.data.local.prefs.QuranReaderSettings
@@ -110,6 +109,9 @@ fun QuranReaderScreen(
     onSelectReciter: (String) -> Unit,
     onDownloadAudioOffline: () -> Unit,
     onDismissBnTtsHint: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onDismissNoBnVoiceBanner: () -> Unit = {},
+    onDownloadBengaliAudio: () -> Unit = {},
     onClearStatus: () -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
@@ -246,6 +248,48 @@ fun QuranReaderScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                    if (state.isCloudVoiceConfigured && state.ayahs.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            if (state.isDownloadingBnAudio && state.bnAudioDownloadTotal > 0) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "বাংলা অডিও ডাউনলোড: ${state.bnAudioDownloadDone}/${state.bnAudioDownloadTotal}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    LinearProgressIndicator(
+                                        progress = {
+                                            (state.bnAudioDownloadDone.toFloat() / state.bnAudioDownloadTotal.toFloat()).coerceIn(0f, 1f)
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            } else {
+                                TextButton(
+                                    onClick = onDownloadBengaliAudio,
+                                    modifier = Modifier.testTag("download_surah_bn_audio_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CloudDownload,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "এই সূরার বাংলা অডিও ডাউনলোড",
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                        }
+                    }
                     HorizontalDivider(color = adaptiveColors.border)
                 }
             }
@@ -259,7 +303,8 @@ fun QuranReaderScreen(
                 repeatMode = playbackState.quranRepeatMode.takeIf { isThisSurahPlaying } ?: state.readerSettings.repeatMode,
                 audioUnavailable = showAudioError,
                 quranWithBengali = if (isThisSurahPlaying) playbackState.quranWithBengali else state.voiceSettings.quranWithBengali,
-                bengaliAudioType = if (isThisSurahPlaying) playbackState.quranBengaliAudioType else DuaAudioType.NONE,
+                bengaliLabelBn = if (isThisSurahPlaying) playbackState.quranBengaliLabelBn else "",
+                isBengaliPreparing = isThisSurahPlaying && playbackState.quranBengaliPreparing,
                 isBengaliSpeaking = isBengaliSpeaking,
                 sleepTimerText = SleepTimerController.formatRemainingBn(
                     remainingMs = playbackState.sleepTimerRemainingMs,
@@ -324,36 +369,47 @@ fun QuranReaderScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (isThisSurahPlaying && playbackState.quranMissingBengaliTtsHint && !state.voiceSettings.quranBnTtsHintSeen) {
-                            item(key = "bn_tts_install_hint") {
+                        if (isThisSurahPlaying && playbackState.quranNoBengaliVoiceBanner) {
+                            item(key = "no_bn_voice_banner") {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = MaterialTheme.colorScheme.secondaryContainer,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("no_bengali_voice_banner"),
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
+                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                         Text(
-                                            text = "বাংলা অর্থ শুনতে ফোনে বাংলা (bn-BD / bn-IN) ভয়েস ইনস্টল করুন।",
+                                            text = "বাংলা ভয়েস নেই — সেটিংসে ক্লাউড ভয়েস কী দিন অথবা ফোনে বাংলা টিটিএস ইনস্টল করুন",
                                             style = MaterialTheme.typography.bodySmall,
-                                            modifier = Modifier.weight(1f),
                                         )
-                                        TextButton(
-                                            onClick = {
-                                                onDismissBnTtsHint()
-                                                runCatching {
-                                                    context.startActivity(
-                                                        Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
-                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                                    )
-                                                }
-                                            },
-                                            modifier = Modifier.testTag("install_bn_tts_button"),
-                                        ) {
-                                            Text("ভয়েস ইনস্টল করুন")
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            TextButton(
+                                                onClick = {
+                                                    onDismissNoBnVoiceBanner()
+                                                    onOpenSettings()
+                                                },
+                                                modifier = Modifier.testTag("banner_open_settings_button"),
+                                            ) {
+                                                Text("সেটিংস")
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    onDismissNoBnVoiceBanner()
+                                                    onDismissBnTtsHint()
+                                                    val install = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    val fallback = Intent("com.android.settings.TTS_SETTINGS")
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    runCatching { context.startActivity(install) }
+                                                        .onFailure { runCatching { context.startActivity(fallback) } }
+                                                },
+                                                modifier = Modifier.testTag("install_bn_tts_button"),
+                                            ) {
+                                                Text("টিটিএস ইনস্টল")
+                                            }
                                         }
                                     }
                                 }
@@ -368,8 +424,9 @@ fun QuranReaderScreen(
                                 ayah = ayah,
                                 isActive = isActive,
                                 isBengaliSpeaking = isActive && isBengaliSpeaking,
+                                isBengaliPreparing = isActive && playbackState.quranBengaliPreparing,
                                 forceShowBengali = withBengaliActive,
-                                bengaliAudioType = if (isActive) playbackState.quranBengaliAudioType else DuaAudioType.NONE,
+                                bengaliLabelBn = if (isActive) playbackState.quranBengaliLabelBn else "",
                                 readerSettings = state.readerSettings,
                                 onTapPlay = {
                                     onSaveLastRead(ayah.ayahNumber)
@@ -403,8 +460,9 @@ private fun AyahCard(
     ayah: QuranAyahEntity,
     isActive: Boolean,
     isBengaliSpeaking: Boolean,
+    isBengaliPreparing: Boolean,
     forceShowBengali: Boolean,
-    bengaliAudioType: DuaAudioType,
+    bengaliLabelBn: String,
     readerSettings: QuranReaderSettings,
     onTapPlay: () -> Unit,
     onToggleBookmark: () -> Unit,
@@ -490,9 +548,17 @@ private fun AyahCard(
                         .testTag("quran_ayah_bn_${ayah.ayahNumber}"),
                 ) {
                     Column(modifier = if (isBengaliSpeaking) Modifier.padding(8.dp) else Modifier) {
-                        if (isBengaliSpeaking && bengaliAudioType != DuaAudioType.NONE) {
+                        if (isBengaliSpeaking && isBengaliPreparing) {
                             Text(
-                                text = if (bengaliAudioType == DuaAudioType.REAL) "বাংলা: আসল অডিও" else "বাংলা: এআই ভয়েস",
+                                text = "বাংলা অডিও তৈরি হচ্ছে…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                        } else if (isBengaliSpeaking && bengaliLabelBn.isNotBlank()) {
+                            Text(
+                                text = bengaliLabelBn,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold,
@@ -537,7 +603,8 @@ private fun SurahPlayerBottomBar(
     repeatMode: QuranRepeatMode,
     audioUnavailable: Boolean,
     quranWithBengali: Boolean,
-    bengaliAudioType: DuaAudioType,
+    bengaliLabelBn: String,
+    isBengaliPreparing: Boolean,
     isBengaliSpeaking: Boolean,
     sleepTimerText: String,
     isSleepTimerActive: Boolean,
@@ -613,10 +680,10 @@ private fun SurahPlayerBottomBar(
                     )
                     Text(
                         text = when {
-                            isBengaliSpeaking && bengaliAudioType == DuaAudioType.AI_TTS ->
-                                "আয়াত ${QuranSurahEntity.toBengaliDigits(activeAyah)} • বাংলা: এআই ভয়েস"
-                            isBengaliSpeaking && bengaliAudioType == DuaAudioType.REAL ->
-                                "আয়াত ${QuranSurahEntity.toBengaliDigits(activeAyah)} • বাংলা: আসল অডিও"
+                            isBengaliSpeaking && isBengaliPreparing ->
+                                "আয়াত ${QuranSurahEntity.toBengaliDigits(activeAyah)} • বাংলা অডিও তৈরি হচ্ছে…"
+                            isBengaliSpeaking && bengaliLabelBn.isNotBlank() ->
+                                "আয়াত ${QuranSurahEntity.toBengaliDigits(activeAyah)} • $bengaliLabelBn"
                             activeAyah > 0 && sleepTimerText.isNotBlank() ->
                                 "আয়াত ${QuranSurahEntity.toBengaliDigits(activeAyah)} • $sleepTimerText"
                             activeAyah > 0 ->

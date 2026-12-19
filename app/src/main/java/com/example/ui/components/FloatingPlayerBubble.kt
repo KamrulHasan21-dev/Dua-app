@@ -158,7 +158,7 @@ fun FloatingPlayerBubbleOverlay(
     val isAiVoiceActive = when {
         isQuran && playbackState.quranWithBengali &&
             playbackState.quranPhase == AyahPlaybackPhase.BENGALI &&
-            playbackState.quranBengaliAudioType == DuaAudioType.AI_TTS -> true
+            playbackState.quranBengaliVoiceKind.isAiVoice -> true
         !isQuran && playbackState.activeAudioType == DuaAudioType.AI_TTS -> true
         else -> false
     }

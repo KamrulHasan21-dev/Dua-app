@@ -20,6 +20,14 @@ enum class PlaybackStatus {
 }
 
 @Immutable
+data class BengaliVoiceTestState(
+    val isTesting: Boolean = false,
+    val succeeded: Boolean? = null,
+    val summaryBn: String? = null,
+    val failureDetails: List<String> = emptyList(),
+)
+
+@Immutable
 data class DuaPlaybackState(
     val activeDuaId: String? = null,
     val activeTitleBn: String = "",
@@ -41,6 +49,11 @@ data class DuaPlaybackState(
     val quranWithBengali: Boolean = false,
     val quranPhase: AyahPlaybackPhase = AyahPlaybackPhase.IDLE,
     val quranBengaliAudioType: DuaAudioType = DuaAudioType.NONE,
+    val quranBengaliVoiceKind: BengaliVoiceKind = BengaliVoiceKind.NONE,
+    val quranBengaliLabelBn: String = "",
+    val quranBengaliPreparing: Boolean = false,
+    val quranBengaliProviderReason: String? = null,
+    val quranNoBengaliVoiceBanner: Boolean = false,
     val quranBengaliAttribution: String = "",
     val quranCurrentBengaliText: String = "",
     val quranProgressFraction: Float = 0f,
@@ -81,12 +94,31 @@ class DuaPlaybackManager(private val appContext: Context) {
     private val _state = MutableStateFlow(DuaPlaybackState())
     val state: StateFlow<DuaPlaybackState> = _state.asStateFlow()
 
+    private val _voiceTestState = MutableStateFlow(BengaliVoiceTestState())
+    val voiceTestState: StateFlow<BengaliVoiceTestState> = _voiceTestState.asStateFlow()
+
     fun updateState(transform: (DuaPlaybackState) -> DuaPlaybackState) {
         _state.update(transform)
     }
 
+    fun updateVoiceTestState(transform: (BengaliVoiceTestState) -> BengaliVoiceTestState) {
+        _voiceTestState.update(transform)
+    }
+
+    fun dismissNoBengaliVoiceBanner() {
+        _state.update { it.copy(quranNoBengaliVoiceBanner = false) }
+    }
+
     fun clearHint() {
         _state.update { it.copy(statusHint = null, isBengaliTtsHint = false) }
+    }
+
+    fun testBengaliVoice() {
+        _voiceTestState.value = BengaliVoiceTestState(isTesting = true, summaryBn = "বাংলা ভয়েস পরীক্ষা চলছে…")
+        val intent = Intent(appContext, DuaPlaybackService::class.java).apply {
+            action = DuaPlaybackService.ACTION_TEST_BENGALI_VOICE
+        }
+        startPlaybackService(intent)
     }
 
     fun playDua(duaId: String, fromWidget: Boolean = false) {

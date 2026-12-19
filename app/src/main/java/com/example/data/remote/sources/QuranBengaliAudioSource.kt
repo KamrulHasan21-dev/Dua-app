@@ -8,7 +8,9 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 @JsonClass(generateAdapter = true)
 internal data class AlQuranEditionListEnvelope(
@@ -105,6 +107,15 @@ class QuranBengaliAudioSource(
     private var quranComChecked: Boolean = false
 
     private val surahAudioCache = ConcurrentHashMap<Int, Map<Int, String>>()
+    private val verifiedHeadCache = ConcurrentHashMap<String, Boolean>()
+
+    private val headClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
 
     fun clearCache() {
         alQuranEditionChecked = false
@@ -112,6 +123,32 @@ class QuranBengaliAudioSource(
         quranComChecked = false
         discoveredQuranComBnRecitationId = null
         surahAudioCache.clear()
+        verifiedHeadCache.clear()
+    }
+
+    /**
+     * Verifies a Bengali audio URL with an HTTP HEAD request before choosing it.
+     * Cached in memory per URL. Rejects 4xx/5xx or text/html error pages.
+     */
+    suspend fun verifyAudioUrlReachable(url: String): Boolean = withContext(Dispatchers.IO) {
+        val clean = DuaAudioResolver.normalizeAudioUrl(url) ?: return@withContext false
+        verifiedHeadCache[clean]?.let { return@withContext it }
+        val ok = runCatching {
+            val req = Request.Builder()
+                .url(clean)
+                .head()
+                .build()
+            headClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use false
+                val contentType = resp.header("Content-Type").orEmpty().lowercase()
+                contentType.isBlank() ||
+                    contentType.startsWith("audio/") ||
+                    contentType.contains("octet-stream") ||
+                    contentType.contains("mpeg")
+            }
+        }.getOrDefault(false)
+        verifiedHeadCache[clean] = ok
+        ok
     }
 
     /**

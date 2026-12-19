@@ -267,6 +267,50 @@ data class BengaliTranslatorOption(
 }
 
 @Serializable
+data class BengaliCloudVoiceOption(
+    val shortName: String,
+    val labelBn: String,
+    val gender: String,
+) {
+    companion object {
+        const val DEFAULT_VOICE = "bn-BD-NabanitaNeural"
+        val VERIFIED_BN_BD_VOICES: List<BengaliCloudVoiceOption> = listOf(
+            BengaliCloudVoiceOption("bn-BD-NabanitaNeural", "নবনিতা (নারী)", "Female"),
+            BengaliCloudVoiceOption("bn-BD-PradeepNeural", "প্রদ্বীপ (পুরুষ)", "Male"),
+        )
+    }
+}
+
+@Serializable
+data class BengaliCloudVoiceSettings(
+    val encryptedApiKey: String = "",
+    val region: String = DEFAULT_REGION,
+    val voiceName: String = BengaliCloudVoiceOption.DEFAULT_VOICE,
+    val monthlyCharsUsed: Long = 0L,
+    val monthlyUsageMonthKey: String = "",
+) {
+    val isConfigured: Boolean
+        get() = encryptedApiKey.isNotBlank() && sanitizeRegion(region).isNotBlank()
+
+    val isNearFreeLimit: Boolean
+        get() = monthlyCharsUsed >= (FREE_MONTHLY_CHAR_LIMIT * WARNING_THRESHOLD_FRACTION).toLong()
+
+    val isOverFreeLimit: Boolean
+        get() = monthlyCharsUsed >= FREE_MONTHLY_CHAR_LIMIT
+
+    companion object {
+        const val DEFAULT_REGION = "southeastasia"
+        const val FREE_MONTHLY_CHAR_LIMIT = 500_000L
+        const val WARNING_THRESHOLD_FRACTION = 0.80f
+
+        fun sanitizeRegion(raw: String?): String {
+            val clean = raw.orEmpty().trim().lowercase()
+            return if (clean.matches(Regex("^[a-z0-9-]+$"))) clean else ""
+        }
+    }
+}
+
+@Serializable
 data class VoiceSettings(
     val reciterId: String = ReciterOption.DEFAULT_EDITION_ID,
     val playbackSpeed: Float = 1.0f,
