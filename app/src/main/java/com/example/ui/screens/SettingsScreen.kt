@@ -721,6 +721,25 @@ fun SettingsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
+                    Text("বাংলা অনুবাদক", style = MaterialTheme.typography.labelLarge)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        com.example.data.local.prefs.BengaliTranslatorOption.DEFAULTS.forEach { translator ->
+                            FilterChip(
+                                selected = vs.bengaliTranslatorId == translator.id,
+                                onClick = {
+                                    onUpdateVoiceSettings { it.copy(bengaliTranslatorId = translator.id) }
+                                },
+                                label = { Text("${translator.labelBn} (${translator.providerName})", maxLines = 1) },
+                                modifier = Modifier.testTag("bn_translator_chip_${translator.id}"),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
                     Text("বাংলা ভয়েস গতি", style = MaterialTheme.typography.labelLarge)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

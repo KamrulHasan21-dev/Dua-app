@@ -32,6 +32,7 @@ internal data class AlQuranCloudEditionMeta(
     @Json(name = "identifier") val identifier: String? = null,
     @Json(name = "language") val language: String? = null,
     @Json(name = "format") val format: String? = null,
+    @Json(name = "englishName") val englishName: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

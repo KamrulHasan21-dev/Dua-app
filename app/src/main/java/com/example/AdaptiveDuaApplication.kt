@@ -65,16 +65,29 @@ class AdaptiveDuaApplication : Application() {
         com.example.audio.DuaPlaybackManager(applicationContext)
     }
 
+    val quranBengaliAudioSource: com.example.data.remote.sources.QuranBengaliAudioSource by lazy {
+        com.example.data.remote.sources.QuranBengaliAudioSource()
+    }
+
+    val bengaliMeaningSourceChain: com.example.data.remote.sources.BengaliMeaningSourceChain by lazy {
+        com.example.data.remote.sources.BengaliMeaningSourceChain(
+            sources = listOf(
+                com.example.data.remote.sources.AlQuranCloudBengaliMeaningSource(
+                    audioSource = quranBengaliAudioSource,
+                ),
+                com.example.data.remote.sources.QuranComBengaliMeaningSource(),
+                com.example.data.remote.sources.FawazAhmedBengaliMeaningSource(),
+            ),
+        )
+    }
+
     val quranRepository: com.example.data.repository.QuranRepository by lazy {
         com.example.data.repository.QuranRepository(
             context = this,
             quranDao = database.quranDao(),
             prefsRepo = prefsRepository,
+            bengaliSourceChain = bengaliMeaningSourceChain,
         )
-    }
-
-    val quranBengaliAudioSource: com.example.data.remote.sources.QuranBengaliAudioSource by lazy {
-        com.example.data.remote.sources.QuranBengaliAudioSource()
     }
 
     val duaRepository: DuaRepository by lazy {

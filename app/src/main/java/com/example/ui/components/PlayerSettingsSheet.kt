@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.audio.SleepTimerController
+import com.example.data.local.prefs.BengaliTranslatorOption
 import com.example.data.local.prefs.ReciterOption
 import com.example.data.local.prefs.VoiceSettings
 
@@ -186,6 +187,52 @@ fun PlayerSettingsModalSheet(
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("sheet_reciter_chip_${reciter.editionId}"),
+                        )
+                    }
+                }
+            }
+
+            // Bengali translator picker ("বাংলা অনুবাদক")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "বাংলা অনুবাদক",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    BengaliTranslatorOption.DEFAULTS.forEach { translator ->
+                        val selected = voiceSettings.bengaliTranslatorId == translator.id
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                if (!selected) {
+                                    onUpdateVoiceSettings(
+                                        voiceSettings.copy(bengaliTranslatorId = translator.id),
+                                        false,
+                                    )
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = translator.labelBn,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            },
+                            leadingIcon = if (selected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else null,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("sheet_bn_translator_${translator.id}"),
                         )
                     }
                 }

@@ -10,10 +10,11 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.example.AdaptiveDuaApplication
+import com.example.data.repository.QuranRepository
 
 /**
- * Resumable WorkManager worker that downloads all missing Quran surahs on unmetered networks.
- * Emits progress via setProgress() for the Quran tab UI.
+ * Resumable WorkManager worker that downloads all missing Quran surahs (Arabic + Bengali + English).
+ * Emits actual completed count via setProgress() and Result.success().
  */
 class QuranDownloadWorker(
     appContext: Context,
@@ -23,13 +24,13 @@ class QuranDownloadWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as? AdaptiveDuaApplication ?: return Result.failure()
         return try {
-            app.quranRepository.downloadMissingSurahs(
+            val (completed, total) = app.quranRepository.downloadMissingSurahs(
                 shouldStop = { isStopped },
-                onProgress = { completed, total, currentSurah ->
+                onProgress = { done, tot, currentSurah ->
                     setProgress(
                         workDataOf(
-                            KEY_COMPLETED to completed,
-                            KEY_TOTAL to total,
+                            KEY_COMPLETED to done,
+                            KEY_TOTAL to tot,
                             KEY_CURRENT_SURAH to currentSurah,
                         ),
                     )
@@ -37,8 +38,8 @@ class QuranDownloadWorker(
             )
             Result.success(
                 workDataOf(
-                    KEY_COMPLETED to com.example.data.repository.QuranRepository.TOTAL_SURAHS,
-                    KEY_TOTAL to com.example.data.repository.QuranRepository.TOTAL_SURAHS,
+                    KEY_COMPLETED to completed,
+                    KEY_TOTAL to total,
                 ),
             )
         } catch (e: Exception) {
@@ -57,7 +58,7 @@ class QuranDownloadWorker(
 
         fun enqueue(context: Context) {
             val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.UNMETERED)
+                .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
             val request = OneTimeWorkRequestBuilder<QuranDownloadWorker>()
                 .setConstraints(constraints)

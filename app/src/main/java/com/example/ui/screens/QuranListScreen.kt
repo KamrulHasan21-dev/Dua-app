@@ -200,14 +200,14 @@ fun QuranListScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "অগ্রগতি: ${QuranSurahEntity.toBengaliDigits(state.fullDownloadCompleted)}/${QuranSurahEntity.toBengaliDigits(state.fullDownloadTotal)} সূরা (Wi-Fi)",
+                                    text = "অগ্রগতি: ${QuranSurahEntity.toBengaliDigits(state.fullDownloadCompleted)}/${QuranSurahEntity.toBengaliDigits(state.fullDownloadTotal)} সূরা (আরবি + বাংলা)",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             } else if (!allDone) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Wi-Fi সংযোগে ধাপে ধাপে ডাউনলোড হবে। যেকোনো সূরা ট্যাপ করলে সেটিও সাথে সাথে সেভ হয়।",
+                                    text = "সব ১১৪ সূরার আরবি ও বাংলা অর্থ ধাপে ধাপে অফলাইনে সেভ হবে।",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

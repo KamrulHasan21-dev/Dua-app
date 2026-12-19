@@ -133,7 +133,10 @@ class AyahPlaybackController {
 
     fun onArabicCompleted(): AyahStepCommand {
         if (ayahNumbers.isEmpty()) return AyahStepCommand.Idle
-        if (quranWithBengali && hasBengaliAudioForIndex(currentIndex)) {
+        // ROOT CAUSE FIX: When quranWithBengali = true, NEVER silently skip the Bengali step
+        // (even on the first/last ayah or when real audio / TTS is unavailable).
+        // If no audio exists, DuaPlaybackService displays & highlights the Bengali text briefly before advancing.
+        if (quranWithBengali) {
             return if (gapMs > 0L) {
                 phase = AyahPlaybackPhase.GAP
                 AyahStepCommand.WaitGap(currentIndex, currentAyahNumber, gapMs)
@@ -147,7 +150,7 @@ class AyahPlaybackController {
 
     fun onGapCompleted(): AyahStepCommand {
         if (ayahNumbers.isEmpty()) return AyahStepCommand.Idle
-        if (!quranWithBengali || !hasBengaliAudioForIndex(currentIndex)) {
+        if (!quranWithBengali) {
             return advanceAfterAyahFinished()
         }
         phase = AyahPlaybackPhase.BENGALI

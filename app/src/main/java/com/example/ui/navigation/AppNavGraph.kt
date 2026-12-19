@@ -1,15 +1,10 @@
 package com.example.ui.navigation
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,9 +30,9 @@ import com.example.AdaptiveDuaApplication
 import com.example.ui.components.AiChatModalSheet
 import com.example.ui.components.AppBottomNavBar
 import com.example.ui.components.FloatingAiBubbleOverlay
+import com.example.ui.components.FloatingPlayerBubbleOverlay
 import com.example.ui.components.MainNavTab
 import com.example.ui.components.PlayerSettingsModalSheet
-import com.example.ui.components.QuranMiniPlayer
 import com.example.ui.components.SleepTimerModalSheet
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.DuaCollectionScreen
@@ -98,6 +93,9 @@ fun AdaptiveDuaNavGraph(
     )
     val bubbleSettings by app.prefsRepository.aiBubbleSettings.collectAsStateWithLifecycle(
         initialValue = com.example.data.local.prefs.AiBubbleSettings(),
+    )
+    val playerBubbleSettings by app.prefsRepository.playerBubbleSettings.collectAsStateWithLifecycle(
+        initialValue = com.example.data.local.prefs.PlayerBubbleSettings(),
     )
     val sleepTimerLastChosenKey by app.prefsRepository.sleepTimerLastChosenKey.collectAsStateWithLifecycle(
         initialValue = "OFF",
@@ -438,60 +436,6 @@ fun AdaptiveDuaNavGraph(
                 }
             }
 
-            // Floating mini-player docked above bottom nav (covers both Quran non-reader & active Dua playback)
-            AnimatedVisibility(
-                visible = !isQuranReaderScreen && (playbackState.isActive || playbackState.audioUnavailable),
-                enter = if (animationsEnabled) {
-                    slideInVertically(
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
-                        initialOffsetY = { it / 2 },
-                    ) + fadeIn(tween(220, easing = FastOutSlowInEasing))
-                } else {
-                    EnterTransition.None
-                },
-                exit = if (animationsEnabled) {
-                    slideOutVertically(
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
-                        targetOffsetY = { it / 2 },
-                    ) + fadeOut(tween(220, easing = FastOutSlowInEasing))
-                } else {
-                    ExitTransition.None
-                },
-            ) {
-                QuranMiniPlayer(
-                    playbackState = playbackState,
-                    onOpenReader = { surah, ayah ->
-                        navController.navigate(QuranReaderRoute(surahNumber = surah, startAyah = ayah))
-                    },
-                    onOpenDua = {
-                        navController.navigate(HomeRoute) {
-                            popUpTo(HomeRoute) { inclusive = false }
-                            launchSingleTop = true
-                        }
-                    },
-                    onTogglePlayPause = {
-                        if (playbackState.isQuranMode) {
-                            app.playbackManager.toggleQuranSurahPlayPause(
-                                playbackState.quranSurahNumber.coerceIn(1, 114),
-                                playbackState.quranAyahNumber.coerceAtLeast(1),
-                            )
-                        } else {
-                            val duaId = playbackState.activeDuaId
-                            if (!duaId.isNullOrBlank()) {
-                                app.playbackManager.togglePlayPause(duaId)
-                            }
-                        }
-                    },
-                    onPrevious = { app.playbackManager.skipPrevious() },
-                    onNext = { app.playbackManager.skipNext() },
-                    onOpenSettings = { showPlayerSettingsSheet = true },
-                    onStop = { app.playbackManager.stop() },
-                    onRetry = { app.playbackManager.retryCurrentQuranAudio() },
-                    onOpenSleepTimer = { showSleepTimerSheet = true },
-                    applyNavBarPadding = !isTopLevelTab,
-                )
-            }
-
             // Bottom Navigation Bar (হোম, দোয়া, কুরআন)
             if (isTopLevelTab) {
                 AppBottomNavBar(
@@ -531,8 +475,9 @@ fun AdaptiveDuaNavGraph(
         }
 
         // In-app floating AI bubble overlay (shown ONLY on Home and Library, hidden when chat sheet is open)
+        val aiBubbleVisible = bubbleSettings.enabled && !bubbleHiddenForSession && isBubbleScreen && !showChatSheet
         FloatingAiBubbleOverlay(
-            visible = bubbleSettings.enabled && !bubbleHiddenForSession && isBubbleScreen && !showChatSheet,
+            visible = aiBubbleVisible,
             initialEdgeRight = bubbleSettings.edgeRight,
             initialYFraction = bubbleSettings.yFraction,
             hasNewSuggestion = hasNewSuggestion,
@@ -548,6 +493,40 @@ fun AdaptiveDuaNavGraph(
                     app.prefsRepository.saveAiBubblePosition(edgeRight, yFraction)
                 }
             },
+        )
+
+        // Floating Bubble Player overlay (replaces card/bar mini-player completely; no band/scrim behind it)
+        FloatingPlayerBubbleOverlay(
+            playbackState = playbackState,
+            initialEdgeRight = playerBubbleSettings.edgeRight,
+            initialYFraction = playerBubbleSettings.yFraction,
+            aiBubbleVisible = aiBubbleVisible,
+            aiEdgeRight = bubbleSettings.edgeRight,
+            aiYFraction = bubbleSettings.yFraction,
+            onTogglePlayPause = {
+                if (playbackState.isQuranMode) {
+                    app.playbackManager.toggleQuranSurahPlayPause(
+                        playbackState.quranSurahNumber.coerceIn(1, 114),
+                        playbackState.quranAyahNumber.coerceAtLeast(1),
+                    )
+                } else {
+                    val duaId = playbackState.activeDuaId
+                    if (!duaId.isNullOrBlank()) {
+                        app.playbackManager.togglePlayPause(duaId)
+                    }
+                }
+            },
+            onPrevious = { app.playbackManager.skipPrevious() },
+            onNext = { app.playbackManager.skipNext() },
+            onOpenSettings = { showPlayerSettingsSheet = true },
+            onRetry = { app.playbackManager.retryCurrentQuranAudio() },
+            onStop = { app.playbackManager.stop() },
+            onPositionCommitted = { edgeRight, yFraction ->
+                scope.launch {
+                    app.prefsRepository.savePlayerBubblePosition(edgeRight, yFraction)
+                }
+            },
+            overrideVisible = !isQuranReaderScreen && (playbackState.isActive || playbackState.audioUnavailable),
         )
 
         if (showChatSheet) {
@@ -576,8 +555,12 @@ fun AdaptiveDuaNavGraph(
                 sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
                 sleepTimerSurahsRemaining = playbackState.sleepTimerSurahsRemaining,
                 onUpdateVoiceSettings = { updated, reciterChanged ->
+                    val translatorChanged = updated.bengaliTranslatorId != voiceSettings.bengaliTranslatorId
                     scope.launch {
                         app.prefsRepository.saveVoiceSettings(updated)
+                        if (translatorChanged) {
+                            quranVm.selectBengaliTranslator(updated.bengaliTranslatorId)
+                        }
                         app.playbackManager.reloadSettings(reciterChanged = reciterChanged)
                     }
                 },

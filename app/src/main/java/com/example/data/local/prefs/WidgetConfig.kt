@@ -207,6 +207,66 @@ data class ReciterOption(
 }
 
 @Serializable
+data class BengaliTranslatorOption(
+    val id: String,
+    val labelBn: String,
+    val providerName: String,
+    val editionKey: String,
+) {
+    companion object {
+        const val DEFAULT_ID = "bn.bengali"
+
+        val DEFAULTS: List<BengaliTranslatorOption> = listOf(
+            BengaliTranslatorOption(
+                id = "bn.bengali",
+                labelBn = "মুহিউদ্দীন খান",
+                providerName = "Al Quran Cloud",
+                editionKey = "bn.bengali",
+            ),
+            BengaliTranslatorOption(
+                id = "bn.hoque",
+                labelBn = "জহুরুল হক",
+                providerName = "Al Quran Cloud",
+                editionKey = "bn.hoque",
+            ),
+            BengaliTranslatorOption(
+                id = "qc:161",
+                labelBn = "তাইসীরুল কুরআন",
+                providerName = "Quran.com",
+                editionKey = "161",
+            ),
+            BengaliTranslatorOption(
+                id = "qc:162",
+                labelBn = "রাওয়াই আল-বায়ান",
+                providerName = "Quran.com",
+                editionKey = "162",
+            ),
+            BengaliTranslatorOption(
+                id = "qc:163",
+                labelBn = "আবু বকর যাকারিয়া",
+                providerName = "Quran.com",
+                editionKey = "163",
+            ),
+            BengaliTranslatorOption(
+                id = "fw:ben-muhiuddinkhan",
+                labelBn = "মুহিউদ্দীন খান (jsDelivr)",
+                providerName = "fawazahmed0",
+                editionKey = "ben-muhiuddinkhan",
+            ),
+            BengaliTranslatorOption(
+                id = "fw:ben-zohurulhoque",
+                labelBn = "জহুরুল হক (jsDelivr)",
+                providerName = "fawazahmed0",
+                editionKey = "ben-zohurulhoque",
+            ),
+        )
+
+        fun byId(id: String?): BengaliTranslatorOption =
+            DEFAULTS.firstOrNull { it.id == id } ?: DEFAULTS.first()
+    }
+}
+
+@Serializable
 data class VoiceSettings(
     val reciterId: String = ReciterOption.DEFAULT_EDITION_ID,
     val playbackSpeed: Float = 1.0f,
@@ -218,6 +278,7 @@ data class VoiceSettings(
     // Quran Bengali meaning listening settings (single source of truth for Settings & Mini-Player sheet)
     val quranWithBengali: Boolean = false,
     val quranReciter: String = ReciterOption.DEFAULT_EDITION_ID,
+    val bengaliTranslatorId: String = BengaliTranslatorOption.DEFAULT_ID,
     val bengaliVoiceSpeed: Float = 1.0f,
     val gapBetweenArabicAndBengaliMs: Long = DEFAULT_GAP_MS,
     val quranBnTtsHintSeen: Boolean = false,
@@ -245,6 +306,12 @@ data class VoiceSettings(
 data class AiBubbleSettings(
     val enabled: Boolean = true,
     val edgeRight: Boolean = true,
+    val yFraction: Float = 0.72f,
+)
+
+@Serializable
+data class PlayerBubbleSettings(
+    val edgeRight: Boolean = false,
     val yFraction: Float = 0.72f,
 )
 

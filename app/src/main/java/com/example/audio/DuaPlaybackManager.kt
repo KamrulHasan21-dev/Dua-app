@@ -41,6 +41,7 @@ data class DuaPlaybackState(
     val quranWithBengali: Boolean = false,
     val quranPhase: AyahPlaybackPhase = AyahPlaybackPhase.IDLE,
     val quranBengaliAudioType: DuaAudioType = DuaAudioType.NONE,
+    val quranBengaliAttribution: String = "",
     val quranCurrentBengaliText: String = "",
     val quranProgressFraction: Float = 0f,
     val quranMissingBengaliTtsHint: Boolean = false,

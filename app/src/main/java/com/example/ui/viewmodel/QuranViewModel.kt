@@ -47,6 +47,7 @@ data class QuranReaderUiState(
     val isDownloadingAudio: Boolean = false,
     val audioDownloadDone: Int = 0,
     val audioDownloadTotal: Int = 0,
+    val bengaliAttribution: String = "",
     val statusMessage: String? = null,
 )
 
@@ -164,7 +165,7 @@ class QuranViewModel(
         _listState.update {
             it.copy(
                 isFullDownloading = true,
-                statusMessage = "Wi-Fi সংযোগে সম্পূর্ণ কুরআন ডাউনলোড শুরু হয়েছে",
+                statusMessage = "সম্পূর্ণ কুরআন (আরবি + বাংলা) ডাউনলোড শুরু হয়েছে",
             )
         }
     }
@@ -195,8 +196,20 @@ class QuranViewModel(
         viewModelScope.launch {
             _readerState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
-                quranRepository.ensureSurahLoaded(surahNumber, forceRefresh = forceRefresh)
-                _readerState.update { it.copy(isLoading = false, errorMessage = null) }
+                val chosenEdition = _readerState.value.voiceSettings.bengaliTranslatorId
+                quranRepository.ensureSurahLoaded(
+                    surahNumber = surahNumber,
+                    forceRefresh = forceRefresh,
+                    preferredBengaliEditionId = chosenEdition,
+                )
+                val attr = quranRepository.getTranslatorAttribution(surahNumber)
+                _readerState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = null,
+                        bengaliAttribution = attr,
+                    )
+                }
             } catch (e: Exception) {
                 _readerState.update {
                     it.copy(
@@ -242,6 +255,23 @@ class QuranViewModel(
             prefsRepository.saveVoiceSettings(next)
             val app = appContext as? AdaptiveDuaApplication
             app?.playbackManager?.reloadSettings(reciterChanged = true)
+        }
+    }
+
+    fun selectBengaliTranslator(translatorId: String) {
+        val next = _readerState.value.voiceSettings.copy(bengaliTranslatorId = translatorId)
+        _readerState.update { it.copy(voiceSettings = next) }
+        viewModelScope.launch {
+            prefsRepository.saveVoiceSettings(next)
+            if (activeSurahNumber in 1..114) {
+                runCatching {
+                    quranRepository.refreshBengaliTextForSurah(activeSurahNumber, translatorId)
+                }
+                val attr = quranRepository.getTranslatorAttribution(activeSurahNumber)
+                _readerState.update { it.copy(bengaliAttribution = attr) }
+            }
+            val app = appContext as? AdaptiveDuaApplication
+            app?.playbackManager?.reloadSettings(reciterChanged = false)
         }
     }
 

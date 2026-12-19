@@ -114,14 +114,17 @@ class UserPreferencesRepository(
         val VOICE_AI_NOTE_SEEN = booleanPreferencesKey("voice_ai_note_seen")
         val QURAN_WITH_BENGALI = booleanPreferencesKey("quran_with_bengali")
         val QURAN_RECITER = stringPreferencesKey("quran_reciter")
+        val BENGALI_TRANSLATOR_ID = stringPreferencesKey("bengali_translator_id")
         val BENGALI_VOICE_SPEED = floatPreferencesKey("bengali_voice_speed")
         val GAP_BETWEEN_ARABIC_AND_BENGALI_MS = longPreferencesKey("gap_between_arabic_and_bengali_ms")
         val QURAN_BN_TTS_HINT_SEEN = booleanPreferencesKey("quran_bn_tts_hint_seen")
 
-        // Floating AI bubble settings
+        // Floating AI bubble & player bubble settings
         val AI_BUBBLE_ENABLED = booleanPreferencesKey("ai_bubble_enabled")
         val AI_BUBBLE_EDGE_RIGHT = booleanPreferencesKey("ai_bubble_edge_right")
         val AI_BUBBLE_Y_FRACTION = floatPreferencesKey("ai_bubble_y_fraction")
+        val PLAYER_BUBBLE_EDGE_RIGHT = booleanPreferencesKey("player_bubble_edge_right")
+        val PLAYER_BUBBLE_Y_FRACTION = floatPreferencesKey("player_bubble_y_fraction")
 
         // Quran reader settings & last read
         val QURAN_SHOW_BENGALI = booleanPreferencesKey("q_show_bengali")
@@ -198,6 +201,10 @@ class UserPreferencesRepository(
 
     val aiBubbleSettings: Flow<AiBubbleSettings> = context.adaptiveDuaDataStore.data.map { prefs ->
         mapAiBubbleSettings(prefs)
+    }
+
+    val playerBubbleSettings: Flow<PlayerBubbleSettings> = context.adaptiveDuaDataStore.data.map { prefs ->
+        mapPlayerBubbleSettings(prefs)
     }
 
     val quranReaderSettings: Flow<QuranReaderSettings> = context.adaptiveDuaDataStore.data.map { prefs ->
@@ -294,6 +301,7 @@ class UserPreferencesRepository(
             prefs[Keys.VOICE_AI_NOTE_SEEN] = settings.aiVoiceNoteSeen
             prefs[Keys.QURAN_WITH_BENGALI] = settings.quranWithBengali
             prefs[Keys.QURAN_RECITER] = safeReciter
+            prefs[Keys.BENGALI_TRANSLATOR_ID] = settings.bengaliTranslatorId.ifBlank { BengaliTranslatorOption.DEFAULT_ID }
             prefs[Keys.BENGALI_VOICE_SPEED] = VoiceSettings.sanitizeBengaliSpeed(settings.bengaliVoiceSpeed)
             prefs[Keys.GAP_BETWEEN_ARABIC_AND_BENGALI_MS] =
                 VoiceSettings.sanitizeGapMs(settings.gapBetweenArabicAndBengaliMs)
@@ -323,6 +331,13 @@ class UserPreferencesRepository(
         context.adaptiveDuaDataStore.edit { prefs ->
             prefs[Keys.AI_BUBBLE_EDGE_RIGHT] = edgeRight
             prefs[Keys.AI_BUBBLE_Y_FRACTION] = yFraction.coerceIn(0.08f, 0.90f)
+        }
+    }
+
+    suspend fun savePlayerBubblePosition(edgeRight: Boolean, yFraction: Float) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.PLAYER_BUBBLE_EDGE_RIGHT] = edgeRight
+            prefs[Keys.PLAYER_BUBBLE_Y_FRACTION] = yFraction.coerceIn(0.08f, 0.90f)
         }
     }
 
@@ -696,6 +711,8 @@ class UserPreferencesRepository(
             aiVoiceNoteSeen = prefs[Keys.VOICE_AI_NOTE_SEEN] ?: false,
             quranWithBengali = prefs[Keys.QURAN_WITH_BENGALI] ?: false,
             quranReciter = quranReciter,
+            bengaliTranslatorId = prefs[Keys.BENGALI_TRANSLATOR_ID]?.takeIf { it.isNotBlank() }
+                ?: BengaliTranslatorOption.DEFAULT_ID,
             bengaliVoiceSpeed = VoiceSettings.sanitizeBengaliSpeed(prefs[Keys.BENGALI_VOICE_SPEED] ?: 1.0f),
             gapBetweenArabicAndBengaliMs = VoiceSettings.sanitizeGapMs(
                 prefs[Keys.GAP_BETWEEN_ARABIC_AND_BENGALI_MS] ?: VoiceSettings.DEFAULT_GAP_MS,
@@ -708,6 +725,11 @@ class UserPreferencesRepository(
         enabled = prefs[Keys.AI_BUBBLE_ENABLED] ?: true,
         edgeRight = prefs[Keys.AI_BUBBLE_EDGE_RIGHT] ?: true,
         yFraction = (prefs[Keys.AI_BUBBLE_Y_FRACTION] ?: 0.72f).coerceIn(0.08f, 0.90f),
+    )
+
+    private fun mapPlayerBubbleSettings(prefs: Preferences): PlayerBubbleSettings = PlayerBubbleSettings(
+        edgeRight = prefs[Keys.PLAYER_BUBBLE_EDGE_RIGHT] ?: false,
+        yFraction = (prefs[Keys.PLAYER_BUBBLE_Y_FRACTION] ?: 0.72f).coerceIn(0.08f, 0.90f),
     )
 
     private fun mapQuranReaderSettings(prefs: Preferences): QuranReaderSettings = QuranReaderSettings(

@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
@@ -96,6 +97,7 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
     private val ayahController = AyahPlaybackController()
     private var currentSurahBnAudioUrls: Map<Int, String> = emptyMap()
     private var currentSurahBnType: DuaAudioType = DuaAudioType.NONE
+    private var currentSurahBnAttribution: String = ""
     private var currentSurahMissingBnTtsHint: Boolean = false
     private var activeQuranStepJob: Job? = null
     private var progressTickerJob: Job? = null
@@ -624,7 +626,12 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
             }
 
             val surah = app.quranRepository.getSurahByNumber(surahNumber)
-            val ayahs = runCatching { app.quranRepository.ensureSurahLoaded(surahNumber) }.getOrNull().orEmpty()
+            val ayahs = runCatching {
+                app.quranRepository.ensureSurahLoaded(
+                    surahNumber = surahNumber,
+                    preferredBengaliEditionId = voiceSettings.bengaliTranslatorId,
+                )
+            }.getOrNull().orEmpty()
             if (surah == null || ayahs.isEmpty()) {
                 app.playbackManager.updateState {
                     it.copy(
@@ -669,21 +676,49 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
         if (!withBengali) {
             currentSurahBnAudioUrls = emptyMap()
             currentSurahBnType = DuaAudioType.NONE
+            currentSurahBnAttribution = app.quranRepository.getTranslatorAttribution(surahNumber)
             currentSurahMissingBnTtsHint = false
             return
         }
-        val realMap = runCatching {
+        val bnResult = runCatching {
+            app.bengaliMeaningSourceChain.fetchBestForSurah(
+                surahNumber = surahNumber,
+                preferredEditionId = currentVoiceSettings.bengaliTranslatorId,
+            )
+        }.getOrNull()
+
+        val realMap = bnResult?.audioUrlByAyah ?: runCatching {
             app.quranBengaliAudioSource.getBengaliAudioUrlsForSurah(surahNumber)
         }.getOrDefault(emptyMap())
         currentSurahBnAudioUrls = realMap
-        val sampleAyah = ayahs.firstOrNull()
+        currentSurahBnAttribution = bnResult?.attributionLabelBn
+            ?: app.quranRepository.getTranslatorAttribution(surahNumber)
+
+        val effectiveAyahs = if (bnResult != null && bnResult.hasAnyText && ayahs.any { it.bengaliText.isBlank() }) {
+            ayahs.map { a ->
+                val fill = bnResult.textByAyah[a.ayahNumber]
+                if (a.bengaliText.isBlank() && !fill.isNullOrBlank()) a.copy(bengaliText = fill) else a
+            }.also { patched ->
+                currentQuranAyahs = patched
+            }
+        } else ayahs
+
+        val sampleAyah = effectiveAyahs.firstOrNull()
         val decision = AyahPlaybackController.decideBengaliSource(
-            realAudioUrlForAyah = sampleAyah?.let { realMap[it.ayahNumber] },
-            hasBengaliText = ayahs.any { it.bengaliText.isNotBlank() },
+            realAudioUrlForAyah = sampleAyah?.let { realMap[it.ayahNumber] } ?: realMap.values.firstOrNull(),
+            hasBengaliText = effectiveAyahs.any { it.bengaliText.isNotBlank() },
             bengaliTtsAvailable = resolveBengaliTtsLocale() != null,
         )
         currentSurahBnType = decision.audioType
         currentSurahMissingBnTtsHint = decision.missingBengaliTtsHint && !currentVoiceSettings.quranBnTtsHintSeen
+        runCatching {
+            Log.d(
+                "DuaPlaybackService",
+                "resolveBengaliSource surah=$surahNumber type=${decision.audioType} " +
+                    "realUrls=${realMap.size} hasText=${effectiveAyahs.any { it.bengaliText.isNotBlank() }} " +
+                    "attr=$currentSurahBnAttribution missingTts=${decision.missingBengaliTtsHint}",
+            )
+        }
     }
 
     private fun hasBengaliAudioForIndex(index: Int): Boolean {
@@ -809,6 +844,7 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
                 quranWithBengali = currentVoiceSettings.quranWithBengali,
                 quranPhase = AyahPlaybackPhase.ARABIC,
                 quranBengaliAudioType = if (currentVoiceSettings.quranWithBengali) currentSurahBnType else DuaAudioType.NONE,
+                quranBengaliAttribution = currentSurahBnAttribution,
                 quranCurrentBengaliText = ayah.bengaliText,
                 quranProgressFraction = 0f,
                 quranMissingBengaliTtsHint = currentSurahMissingBnTtsHint,
@@ -839,11 +875,17 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
             hasBengaliText = ayah.bengaliText.isNotBlank(),
             bengaliTtsAvailable = resolveBengaliTtsLocale() != null,
         )
+        runCatching {
+            Log.d(
+                "DuaPlaybackService",
+                "playQuranBengaliAyah surah=${surah.number} ayah=${ayah.ayahNumber} type=${decision.audioType}",
+            )
+        }
         val title = "${surah.bengaliName} • আয়াত ${QuranSurahEntity.toBengaliDigits(ayah.ayahNumber)}"
         when (decision.audioType) {
             DuaAudioType.REAL -> {
                 val url = decision.realAudioUrl ?: run {
-                    executeAyahCommand(ayahController.onBengaliCompleted())
+                    holdBengaliTextAndAdvance(ayah, DuaAudioType.NONE)
                     return
                 }
                 val exo = player ?: return
@@ -868,6 +910,7 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
                     it.copy(
                         quranPhase = AyahPlaybackPhase.BENGALI,
                         quranBengaliAudioType = DuaAudioType.REAL,
+                        quranBengaliAttribution = currentSurahBnAttribution,
                         quranCurrentBengaliText = ayah.bengaliText,
                         activeAudioType = DuaAudioType.REAL,
                         status = PlaybackStatus.BUFFERING,
@@ -877,12 +920,30 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
             }
             DuaAudioType.AI_TTS -> {
                 activeQuranStepJob = serviceScope.launch {
+                    app.playbackManager.updateState {
+                        it.copy(
+                            quranPhase = AyahPlaybackPhase.BENGALI,
+                            quranBengaliAudioType = DuaAudioType.AI_TTS,
+                            quranBengaliAttribution = currentSurahBnAttribution,
+                            quranCurrentBengaliText = ayah.bengaliText,
+                            activeAudioType = DuaAudioType.AI_TTS,
+                            status = PlaybackStatus.PLAYING,
+                        )
+                    }
+                    // Wait briefly if TextToSpeech engine is still initializing on first play
+                    var waitedMs = 0L
+                    while (!ttsReady && waitedMs < 2000L) {
+                        delay(100L)
+                        waitedMs += 100L
+                    }
                     val file = synthesizeBengaliAyahToFile(
                         surahNumber = surah.number,
                         ayah = ayah,
                         speed = currentVoiceSettings.bengaliVoiceSpeed,
                     )
                     if (file == null || !file.exists() || file.length() == 0L) {
+                        Log.w("DuaPlaybackService", "Bengali TTS synthesis unavailable; holding text for ayah=${ayah.ayahNumber}")
+                        delay(TEXT_ONLY_HOLD_MS)
                         executeAyahCommand(ayahController.onBengaliCompleted())
                         return@launch
                     }
@@ -909,6 +970,7 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
                         it.copy(
                             quranPhase = AyahPlaybackPhase.BENGALI,
                             quranBengaliAudioType = DuaAudioType.AI_TTS,
+                            quranBengaliAttribution = currentSurahBnAttribution,
                             quranCurrentBengaliText = ayah.bengaliText,
                             activeAudioType = DuaAudioType.AI_TTS,
                             status = PlaybackStatus.BUFFERING,
@@ -919,8 +981,27 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
                 }
             }
             DuaAudioType.NONE -> {
-                executeAyahCommand(ayahController.onBengaliCompleted())
+                // Never skip silently: display & highlight the Bengali meaning line briefly before advancing.
+                holdBengaliTextAndAdvance(ayah, DuaAudioType.NONE)
             }
+        }
+    }
+
+    private fun holdBengaliTextAndAdvance(ayah: QuranAyahEntity, type: DuaAudioType) {
+        activeQuranStepJob = serviceScope.launch {
+            app.playbackManager.updateState {
+                it.copy(
+                    quranPhase = AyahPlaybackPhase.BENGALI,
+                    quranBengaliAudioType = type,
+                    quranBengaliAttribution = currentSurahBnAttribution,
+                    quranCurrentBengaliText = ayah.bengaliText,
+                    activeAudioType = type,
+                    status = PlaybackStatus.PLAYING,
+                    quranMissingBengaliTtsHint = currentSurahMissingBnTtsHint,
+                )
+            }
+            delay(TEXT_ONLY_HOLD_MS)
+            executeAyahCommand(ayahController.onBengaliCompleted())
         }
     }
 
@@ -1656,6 +1737,7 @@ class DuaPlaybackService : MediaSessionService(), TextToSpeech.OnInitListener {
         const val EXTRA_RECITER_CHANGED = "extra_reciter_changed"
 
         const val SYNTH_PREFIX = "bn_synth_"
+        const val TEXT_ONLY_HOLD_MS = 2200L
         const val CHANNEL_ID = "dua_playback_channel"
         const val NOTIFICATION_ID = 4107
     }

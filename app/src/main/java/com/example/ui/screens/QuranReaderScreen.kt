@@ -120,7 +120,15 @@ fun QuranReaderScreen(
 
     val isThisSurahPlaying = playbackState.isQuranMode && playbackState.quranSurahNumber == surahNumber
     val activePlayingAyah = if (isThisSurahPlaying) playbackState.quranAyahNumber else -1
-    val isBengaliSpeaking = isThisSurahPlaying && playbackState.quranPhase == AyahPlaybackPhase.BENGALI
+    val isBengaliSpeaking = isThisSurahPlaying &&
+        (playbackState.quranPhase == AyahPlaybackPhase.BENGALI || playbackState.quranPhase == AyahPlaybackPhase.GAP)
+    val withBengaliActive = if (isThisSurahPlaying) playbackState.quranWithBengali else state.voiceSettings.quranWithBengali
+    val translatorAttribution = when {
+        isThisSurahPlaying && playbackState.quranBengaliAttribution.isNotBlank() -> playbackState.quranBengaliAttribution
+        state.bengaliAttribution.isNotBlank() -> state.bengaliAttribution
+        else -> com.example.data.local.prefs.BengaliTranslatorOption.byId(state.voiceSettings.bengaliTranslatorId)
+            .let { "${it.labelBn} (${it.providerName})" }
+    }
     val showAudioError = isThisSurahPlaying && playbackState.audioUnavailable
 
     LaunchedEffect(state.statusMessage) {
@@ -194,6 +202,16 @@ fun QuranReaderScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
+                                )
+                            }
+                            if (state.readerSettings.showBengali || withBengaliActive) {
+                                Text(
+                                    text = "অনুবাদ: $translatorAttribution",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("quran_translator_attribution"),
                                 )
                             }
                         }
@@ -350,6 +368,7 @@ fun QuranReaderScreen(
                                 ayah = ayah,
                                 isActive = isActive,
                                 isBengaliSpeaking = isActive && isBengaliSpeaking,
+                                forceShowBengali = withBengaliActive,
                                 bengaliAudioType = if (isActive) playbackState.quranBengaliAudioType else DuaAudioType.NONE,
                                 readerSettings = state.readerSettings,
                                 onTapPlay = {
@@ -384,6 +403,7 @@ private fun AyahCard(
     ayah: QuranAyahEntity,
     isActive: Boolean,
     isBengaliSpeaking: Boolean,
+    forceShowBengali: Boolean,
     bengaliAudioType: DuaAudioType,
     readerSettings: QuranReaderSettings,
     onTapPlay: () -> Unit,
@@ -459,13 +479,15 @@ private fun AyahCard(
                 )
             }
 
-            if ((readerSettings.showBengali || isBengaliSpeaking) && ayah.bengaliText.isNotBlank()) {
+            if (readerSettings.showBengali || forceShowBengali || isBengaliSpeaking) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = if (isBengaliSpeaking) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
                     else androidx.compose.ui.graphics.Color.Transparent,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quran_ayah_bn_${ayah.ayahNumber}"),
                 ) {
                     Column(modifier = if (isBengaliSpeaking) Modifier.padding(8.dp) else Modifier) {
                         if (isBengaliSpeaking && bengaliAudioType != DuaAudioType.NONE) {
@@ -478,11 +500,15 @@ private fun AyahCard(
                             Spacer(modifier = Modifier.height(2.dp))
                         }
                         Text(
-                            text = ayah.bengaliText,
-                            fontSize = readerSettings.translationFontSizeSp.sp,
+                            text = ayah.bengaliText.ifBlank { "বাংলা অনুবাদ লোড হচ্ছে…" },
+                            fontSize = (readerSettings.translationFontSizeSp - 0.5f).coerceAtLeast(12f).sp,
                             lineHeight = (readerSettings.translationFontSizeSp * 1.45f).sp,
                             fontWeight = if (isBengaliSpeaking) FontWeight.Medium else FontWeight.Normal,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isBengaliSpeaking) 1f else 0.88f),
+                            color = if (isBengaliSpeaking) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                 }

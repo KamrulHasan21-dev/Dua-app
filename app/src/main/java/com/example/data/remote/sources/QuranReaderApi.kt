@@ -67,11 +67,29 @@ class QuranReaderApi(
     private val surahEnvelopeAdapter = moshi.adapter(AlQuranSurahEnvelope::class.java)
     private val quranComAdapter = moshi.adapter(QuranComChapterEnvelope::class.java)
 
-    suspend fun fetchSurah(surahNumber: Int): List<QuranAyahEntity> = withContext(Dispatchers.IO) {
+    suspend fun fetchSurah(
+        surahNumber: Int,
+        preferredBengaliEditionId: String = "bn.bengali",
+    ): List<QuranAyahEntity> = withContext(Dispatchers.IO) {
         require(surahNumber in 1..114) { "Invalid surah number: $surahNumber" }
+        val alQuranBnEdition = if (!preferredBengaliEditionId.startsWith("qc:") &&
+            !preferredBengaliEditionId.startsWith("fw:") &&
+            preferredBengaliEditionId.isNotBlank()
+        ) {
+            preferredBengaliEditionId
+        } else {
+            "bn.bengali"
+        }
+        val qcBnId = if (preferredBengaliEditionId.startsWith("qc:")) {
+            preferredBengaliEditionId.removePrefix("qc:").toIntOrNull() ?: 161
+        } else {
+            161
+        }
+
         var primaryError: Exception? = null
         try {
-            val url = "${alQuranBaseUrl.trimEnd('/')}/surah/$surahNumber/editions/$AL_QURAN_EDITIONS"
+            val editionsParam = "quran-uthmani,$alQuranBnEdition,en.sahih"
+            val url = "${alQuranBaseUrl.trimEnd('/')}/surah/$surahNumber/editions/$editionsParam"
             val raw = SourceHttpHelper.getStringWithRetry(client, url, maxAttempts = 2)
             val parsed = parseAlQuranCloudSurahResponse(raw, surahNumber)
             if (parsed.isNotEmpty()) return@withContext parsed
@@ -81,9 +99,9 @@ class QuranReaderApi(
 
         try {
             val fallbackUrl = "${quranComBaseUrl.trimEnd('/')}/verses/by_chapter/$surahNumber" +
-                "?language=en&words=false&translations=161,20&fields=text_uthmani,juz_number,page_number&per_page=300"
+                "?language=bn&words=false&translations=$qcBnId,20&fields=text_uthmani,juz_number,page_number&per_page=300"
             val raw = SourceHttpHelper.getStringWithRetry(client, fallbackUrl, maxAttempts = 2)
-            val parsed = parseQuranComChapterResponse(raw, surahNumber)
+            val parsed = parseQuranComChapterResponse(raw, surahNumber, bengaliResourceId = qcBnId)
             if (parsed.isNotEmpty()) return@withContext parsed
         } catch (e: Exception) {
             throw IOException(
@@ -149,7 +167,11 @@ class QuranReaderApi(
         }.sortedBy { it.ayahNumber }
     }
 
-    internal fun parseQuranComChapterResponse(rawJson: String, surahNumber: Int): List<QuranAyahEntity> {
+    internal fun parseQuranComChapterResponse(
+        rawJson: String,
+        surahNumber: Int,
+        bengaliResourceId: Int = 161,
+    ): List<QuranAyahEntity> {
         val envelope = runCatching {
             quranComAdapter.fromJson(rawJson.removePrefix("\uFEFF"))
         }.getOrNull() ?: return emptyList()
@@ -163,7 +185,7 @@ class QuranReaderApi(
             verse.translations.orEmpty().forEach { tr ->
                 val cleaned = stripHtmlFootnotes(tr.text.orEmpty())
                 when (tr.resourceId) {
-                    161 -> if (bnText.isBlank()) bnText = cleaned
+                    bengaliResourceId, 161, 162, 163 -> if (bnText.isBlank()) bnText = cleaned
                     20 -> if (enText.isBlank()) enText = cleaned
                 }
             }

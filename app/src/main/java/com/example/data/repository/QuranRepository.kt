@@ -12,9 +12,13 @@ import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.QuranAyahEntity
 import com.example.data.local.db.QuranDao
 import com.example.data.local.db.QuranSurahEntity
+import android.util.Log
+import com.example.data.local.prefs.BengaliTranslatorOption
 import com.example.data.local.prefs.QuranLastRead
 import com.example.data.local.prefs.UserPreferencesRepository
+import com.example.data.remote.sources.BengaliMeaningSourceChain
 import com.example.data.remote.sources.QuranReaderApi
+import java.util.concurrent.ConcurrentHashMap
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -45,8 +49,17 @@ class QuranRepository(
     private val quranDao: QuranDao,
     private val prefsRepo: UserPreferencesRepository,
     private val api: QuranReaderApi = QuranReaderApi(),
+    private val bengaliSourceChain: BengaliMeaningSourceChain = BengaliMeaningSourceChain(),
     private val moshi: Moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build(),
 ) {
+    private val attributionBySurah = ConcurrentHashMap<Int, String>()
+
+    fun getTranslatorAttribution(surahNumber: Int): String =
+        attributionBySurah[surahNumber]
+            ?: BengaliTranslatorOption.DEFAULTS.first().let { "${it.labelBn} (${it.providerName})" }
+
+    suspend fun listAvailableBengaliTranslators(): List<BengaliTranslatorOption> =
+        bengaliSourceChain.listAllAvailableEditions()
     val allSurahs: Flow<List<QuranSurahEntity>> = quranDao.observeAllSurahs()
     val downloadedSurahCount: Flow<Int> = quranDao.observeDownloadedSurahCount()
     val lastRead: Flow<QuranLastRead> = prefsRepo.quranLastRead
@@ -93,50 +106,167 @@ class QuranRepository(
 
     /**
      * Loads a surah from local Room cache; downloads once on demand if missing.
+     * ROOT CAUSE FIX: Never silently return Arabic-only cached rows when bengaliText is blank —
+     * automatically backfill Bengali meaning from the BengaliMeaningSourceChain.
      */
-    suspend fun ensureSurahLoaded(surahNumber: Int, forceRefresh: Boolean = false): List<QuranAyahEntity> =
-        withContext(Dispatchers.IO) {
-            ensureSurahsSeeded()
-            if (!forceRefresh) {
-                val cached = quranDao.getAyahsForSurah(surahNumber)
-                val expected = quranDao.getSurahByNumber(surahNumber)?.ayahCount ?: 0
-                if (cached.isNotEmpty() && (expected == 0 || cached.size >= expected)) {
-                    return@withContext cached
-                }
+    suspend fun ensureSurahLoaded(
+        surahNumber: Int,
+        forceRefresh: Boolean = false,
+        preferredBengaliEditionId: String? = null,
+    ): List<QuranAyahEntity> = withContext(Dispatchers.IO) {
+        ensureSurahsSeeded()
+        val chosenEdition = preferredBengaliEditionId?.takeIf { it.isNotBlank() }
+            ?: runCatching { prefsRepo.getVoiceSettingsSnapshot().bengaliTranslatorId }.getOrNull()
+            ?: BengaliTranslatorOption.DEFAULT_ID
+
+        if (!forceRefresh) {
+            val cached = quranDao.getAyahsForSurah(surahNumber)
+            val expected = quranDao.getSurahByNumber(surahNumber)?.ayahCount ?: 0
+            val completeCount = cached.isNotEmpty() && (expected == 0 || cached.size >= expected)
+            val missingBengali = cached.any { it.bengaliText.isBlank() }
+            if (completeCount && !missingBengali) {
+                return@withContext cached
             }
-            val fetched = api.fetchSurah(surahNumber)
-            quranDao.saveSurahAyahsPreservingBookmarks(
-                surahNumber = surahNumber,
-                ayahs = fetched,
-                downloadedAt = System.currentTimeMillis(),
-            )
-            quranDao.getAyahsForSurah(surahNumber)
+            if (completeCount && missingBengali) {
+                Log.d(TAG, "Surah $surahNumber cached but missing Bengali text — backfilling via chain")
+                val patched = enrichWithBengaliChain(surahNumber, cached, chosenEdition)
+                quranDao.saveSurahAyahsPreservingBookmarks(
+                    surahNumber = surahNumber,
+                    ayahs = patched,
+                    downloadedAt = System.currentTimeMillis(),
+                )
+                return@withContext quranDao.getAyahsForSurah(surahNumber)
+            }
         }
 
+        val fetched = api.fetchSurah(surahNumber, preferredBengaliEditionId = chosenEdition)
+        val enriched = if (fetched.any { it.bengaliText.isBlank() } ||
+            chosenEdition.startsWith("qc:") ||
+            chosenEdition.startsWith("fw:")
+        ) {
+            enrichWithBengaliChain(surahNumber, fetched, chosenEdition)
+        } else {
+            val opt = BengaliTranslatorOption.byId(chosenEdition)
+            attributionBySurah[surahNumber] = "${opt.labelBn} (${opt.providerName})"
+            fetched
+        }
+        quranDao.saveSurahAyahsPreservingBookmarks(
+            surahNumber = surahNumber,
+            ayahs = enriched,
+            downloadedAt = System.currentTimeMillis(),
+        )
+        quranDao.getAyahsForSurah(surahNumber)
+    }
+
     /**
-     * Resumable download of all 114 surahs into Room. Skips surahs already marked downloaded.
+     * Explicitly updates a cached surah's Bengali translation when the user picks a new translator.
+     */
+    suspend fun refreshBengaliTextForSurah(
+        surahNumber: Int,
+        preferredEditionId: String,
+    ): List<QuranAyahEntity> = withContext(Dispatchers.IO) {
+        val current = quranDao.getAyahsForSurah(surahNumber)
+        if (current.isEmpty()) {
+            return@withContext ensureSurahLoaded(
+                surahNumber = surahNumber,
+                forceRefresh = true,
+                preferredBengaliEditionId = preferredEditionId,
+            )
+        }
+        val bnResult = bengaliSourceChain.fetchBestForSurah(surahNumber, preferredEditionId)
+            ?: return@withContext current
+        attributionBySurah[surahNumber] = bnResult.attributionLabelBn
+        val updated = current.map { ayah ->
+            val newText = bnResult.textByAyah[ayah.ayahNumber]?.takeIf { it.isNotBlank() }
+            if (newText != null) {
+                ayah.copy(
+                    bengaliText = newText,
+                    sourceName = bnResult.attributionLabelBn,
+                )
+            } else ayah
+        }
+        quranDao.saveSurahAyahsPreservingBookmarks(
+            surahNumber = surahNumber,
+            ayahs = updated,
+            downloadedAt = System.currentTimeMillis(),
+        )
+        quranDao.getAyahsForSurah(surahNumber)
+    }
+
+    private suspend fun enrichWithBengaliChain(
+        surahNumber: Int,
+        ayahs: List<QuranAyahEntity>,
+        preferredEditionId: String,
+    ): List<QuranAyahEntity> {
+        val bnResult = runCatching {
+            bengaliSourceChain.fetchBestForSurah(surahNumber, preferredEditionId)
+        }.getOrNull() ?: return ayahs
+        if (bnResult.hasAnyText) {
+            attributionBySurah[surahNumber] = bnResult.attributionLabelBn
+        }
+        return ayahs.map { ayah ->
+            val apiBn = bnResult.textByAyah[ayah.ayahNumber]?.takeIf { it.isNotBlank() }
+            when {
+                ayah.bengaliText.isBlank() && apiBn != null -> ayah.copy(
+                    bengaliText = apiBn,
+                    sourceName = bnResult.attributionLabelBn,
+                )
+                (preferredEditionId.startsWith("qc:") || preferredEditionId.startsWith("fw:")) && apiBn != null -> ayah.copy(
+                    bengaliText = apiBn,
+                    sourceName = bnResult.attributionLabelBn,
+                )
+                else -> ayah
+            }
+        }
+    }
+
+    /**
+     * Resumable download of all 114 surahs (Arabic + Bengali + English) into Room.
+     * Re-fetches any previously cached surah whose Bengali text is missing.
+     * Returns actual (completed, total).
      */
     suspend fun downloadMissingSurahs(
+        preferredBengaliEditionId: String? = null,
         shouldStop: () -> Boolean = { false },
         onProgress: suspend (completed: Int, total: Int, currentSurah: Int) -> Unit = { _, _, _ -> },
     ): Pair<Int, Int> = withContext(Dispatchers.IO) {
         ensureSurahsSeeded()
-        val alreadyDone = quranDao.getDownloadedSurahNumbers().toMutableSet()
-        var completed = alreadyDone.size
+        val chosenEdition = preferredBengaliEditionId?.takeIf { it.isNotBlank() }
+            ?: runCatching { prefsRepo.getVoiceSettingsSnapshot().bengaliTranslatorId }.getOrNull()
+            ?: BengaliTranslatorOption.DEFAULT_ID
+
+        val alreadyDownloaded = quranDao.getDownloadedSurahNumbers().toMutableSet()
+        // Verify already downloaded surahs actually contain Bengali text
+        val trulyComplete = mutableSetOf<Int>()
+        for (surah in alreadyDownloaded) {
+            val cached = quranDao.getAyahsForSurah(surah)
+            if (cached.isNotEmpty() && cached.none { it.bengaliText.isBlank() }) {
+                trulyComplete.add(surah)
+            }
+        }
+
+        var completed = trulyComplete.size
         onProgress(completed, TOTAL_SURAHS, 0)
 
         for (surah in 1..TOTAL_SURAHS) {
             if (shouldStop()) break
-            if (surah in alreadyDone) continue
-            val fetched = api.fetchSurah(surah)
-            quranDao.saveSurahAyahsPreservingBookmarks(
-                surahNumber = surah,
-                ayahs = fetched,
-                downloadedAt = System.currentTimeMillis(),
-            )
-            alreadyDone.add(surah)
-            completed = alreadyDone.size
-            onProgress(completed, TOTAL_SURAHS, surah)
+            if (surah in trulyComplete) continue
+            try {
+                ensureSurahLoaded(
+                    surahNumber = surah,
+                    forceRefresh = false,
+                    preferredBengaliEditionId = chosenEdition,
+                )
+                val verified = quranDao.getAyahsForSurah(surah)
+                if (verified.isNotEmpty()) {
+                    trulyComplete.add(surah)
+                    completed = trulyComplete.size
+                    onProgress(completed, TOTAL_SURAHS, surah)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed downloading surah $surah: ${e.message}")
+                // Continue resumable progress; do not abort the entire 114-surah batch on one hiccup
+            }
         }
         completed to TOTAL_SURAHS
     }
@@ -196,6 +326,7 @@ class QuranRepository(
     }
 
     companion object {
+        private const val TAG = "QuranRepository"
         const val TOTAL_SURAHS = 114
         const val TOTAL_AYAHS = 6236
         const val SURAHS_ASSET_PATH = "quran_surahs.json"
