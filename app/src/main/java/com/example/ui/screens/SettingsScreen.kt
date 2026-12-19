@@ -107,6 +107,7 @@ fun SettingsScreen(
     onUpdateVoiceSettings: ((com.example.data.local.prefs.VoiceSettings) -> com.example.data.local.prefs.VoiceSettings) -> Unit = {},
     onClearAudioCache: () -> Unit = {},
     onSetAiBubbleEnabled: (Boolean) -> Unit = {},
+    onSetSleepTimerDefault: (String) -> Unit = {},
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -669,6 +670,40 @@ fun SettingsScreen(
                             onCheckedChange = onSetAiBubbleEnabled,
                             modifier = Modifier.testTag("switch_ai_bubble_enabled"),
                         )
+                    }
+                }
+
+                // 3d. Quran Sleep Timer Default
+                SettingsSectionCard(
+                    icon = Icons.Outlined.Schedule,
+                    title = "ঘুমের টাইমার ডিফল্ট",
+                ) {
+                    Text(
+                        text = "সূরা শোনা শুরু করলে এই টাইমার স্বয়ংক্রিয়ভাবে চালু হবে।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val defaultOptions = listOf(
+                        com.example.audio.SleepTimerOption.Off,
+                        com.example.audio.SleepTimerOption.DurationMinutes(15),
+                        com.example.audio.SleepTimerOption.DurationMinutes(30),
+                        com.example.audio.SleepTimerOption.DurationMinutes(45),
+                        com.example.audio.SleepTimerOption.DurationMinutes(60),
+                        com.example.audio.SleepTimerOption.EndOfSurah,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        defaultOptions.forEach { option ->
+                            FilterChip(
+                                selected = state.sleepTimerDefaultKey == option.key,
+                                onClick = { onSetSleepTimerDefault(option.key) },
+                                label = { Text(option.labelBn()) },
+                                modifier = Modifier.testTag("sleep_default_chip_${option.key}"),
+                            )
+                        }
                     }
                 }
 

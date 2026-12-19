@@ -233,3 +233,49 @@ data class AiBubbleSettings(
     val yFraction: Float = 0.72f,
 )
 
+@Serializable
+enum class QuranRepeatMode(val key: String, val labelBn: String) {
+    NONE("none", "একবার"),
+    AYAH("ayah", "আয়াত রিপিট"),
+    SURAH("surah", "সূরা রিপিট");
+
+    fun next(): QuranRepeatMode = when (this) {
+        NONE -> AYAH
+        AYAH -> SURAH
+        SURAH -> NONE
+    }
+
+    companion object {
+        fun fromKey(key: String?): QuranRepeatMode =
+            entries.firstOrNull { it.key == key } ?: NONE
+    }
+}
+
+@Serializable
+data class QuranReaderSettings(
+    val showBengali: Boolean = true,
+    val showEnglish: Boolean = false,
+    val arabicFontSizeSp: Float = 24f,
+    val translationFontSizeSp: Float = 15f,
+    val repeatMode: QuranRepeatMode = QuranRepeatMode.NONE,
+)
+
+@Serializable
+data class QuranLastRead(
+    val surahNumber: Int = 0,
+    val ayahNumber: Int = 1,
+    val surahNameBn: String = "",
+    val updatedAt: Long = 0L,
+) {
+    val hasPosition: Boolean
+        get() = surahNumber in 1..114 && ayahNumber >= 1
+}
+
+@Serializable
+data class SleepTimerPersistedState(
+    val optionKey: String = "OFF",
+    val endTimeEpochMs: Long = 0L,
+    val pausedRemainingMs: Long = 0L,
+    val surahsRemaining: Int = 0,
+    val targetSurahNumber: Int = 0,
+)

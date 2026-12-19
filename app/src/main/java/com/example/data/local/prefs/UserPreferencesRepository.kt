@@ -115,6 +115,26 @@ class UserPreferencesRepository(
         val AI_BUBBLE_ENABLED = booleanPreferencesKey("ai_bubble_enabled")
         val AI_BUBBLE_EDGE_RIGHT = booleanPreferencesKey("ai_bubble_edge_right")
         val AI_BUBBLE_Y_FRACTION = floatPreferencesKey("ai_bubble_y_fraction")
+
+        // Quran reader settings & last read
+        val QURAN_SHOW_BENGALI = booleanPreferencesKey("q_show_bengali")
+        val QURAN_SHOW_ENGLISH = booleanPreferencesKey("q_show_english")
+        val QURAN_ARABIC_FONT_SP = floatPreferencesKey("q_arabic_font_sp")
+        val QURAN_TRANS_FONT_SP = floatPreferencesKey("q_trans_font_sp")
+        val QURAN_REPEAT_MODE = stringPreferencesKey("q_repeat_mode")
+        val QURAN_LAST_READ_SURAH = intPreferencesKey("q_last_read_surah")
+        val QURAN_LAST_READ_AYAH = intPreferencesKey("q_last_read_ayah")
+        val QURAN_LAST_READ_NAME_BN = stringPreferencesKey("q_last_read_name_bn")
+        val QURAN_LAST_READ_AT = longPreferencesKey("q_last_read_at")
+
+        // Sleep timer default, last chosen option, and active persisted snapshot
+        val SLEEP_TIMER_DEFAULT_KEY = stringPreferencesKey("q_sleep_timer_default_key")
+        val SLEEP_TIMER_LAST_CHOSEN_KEY = stringPreferencesKey("q_sleep_timer_last_chosen_key")
+        val SLEEP_TIMER_ACTIVE_KEY = stringPreferencesKey("q_sleep_timer_active_key")
+        val SLEEP_TIMER_ACTIVE_END_MS = longPreferencesKey("q_sleep_timer_active_end_ms")
+        val SLEEP_TIMER_PAUSED_REM_MS = longPreferencesKey("q_sleep_timer_paused_rem_ms")
+        val SLEEP_TIMER_SURAHS_REM = intPreferencesKey("q_sleep_timer_surahs_rem")
+        val SLEEP_TIMER_TARGET_SURAH = intPreferencesKey("q_sleep_timer_target_surah")
     }
 
     val themeMode: Flow<AppThemeMode> = context.adaptiveDuaDataStore.data.map { prefs ->
@@ -171,6 +191,26 @@ class UserPreferencesRepository(
 
     val aiBubbleSettings: Flow<AiBubbleSettings> = context.adaptiveDuaDataStore.data.map { prefs ->
         mapAiBubbleSettings(prefs)
+    }
+
+    val quranReaderSettings: Flow<QuranReaderSettings> = context.adaptiveDuaDataStore.data.map { prefs ->
+        mapQuranReaderSettings(prefs)
+    }
+
+    val quranLastRead: Flow<QuranLastRead> = context.adaptiveDuaDataStore.data.map { prefs ->
+        mapQuranLastRead(prefs)
+    }
+
+    val sleepTimerDefaultKey: Flow<String> = context.adaptiveDuaDataStore.data.map { prefs ->
+        prefs[Keys.SLEEP_TIMER_DEFAULT_KEY] ?: "OFF"
+    }
+
+    val sleepTimerLastChosenKey: Flow<String> = context.adaptiveDuaDataStore.data.map { prefs ->
+        prefs[Keys.SLEEP_TIMER_LAST_CHOSEN_KEY] ?: (prefs[Keys.SLEEP_TIMER_DEFAULT_KEY] ?: "OFF")
+    }
+
+    val activeSleepTimer: Flow<SleepTimerPersistedState> = context.adaptiveDuaDataStore.data.map { prefs ->
+        mapSleepTimerPersisted(prefs)
     }
 
     suspend fun isSeedInitialized(): Boolean =
@@ -256,6 +296,64 @@ class UserPreferencesRepository(
             prefs[Keys.AI_BUBBLE_EDGE_RIGHT] = edgeRight
             prefs[Keys.AI_BUBBLE_Y_FRACTION] = yFraction.coerceIn(0.08f, 0.90f)
         }
+    }
+
+    suspend fun getQuranReaderSettingsSnapshot(): QuranReaderSettings =
+        mapQuranReaderSettings(context.adaptiveDuaDataStore.data.first())
+
+    suspend fun saveQuranReaderSettings(settings: QuranReaderSettings) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.QURAN_SHOW_BENGALI] = settings.showBengali
+            prefs[Keys.QURAN_SHOW_ENGLISH] = settings.showEnglish
+            prefs[Keys.QURAN_ARABIC_FONT_SP] = settings.arabicFontSizeSp.coerceIn(18f, 40f)
+            prefs[Keys.QURAN_TRANS_FONT_SP] = settings.translationFontSizeSp.coerceIn(12f, 24f)
+            prefs[Keys.QURAN_REPEAT_MODE] = settings.repeatMode.key
+        }
+    }
+
+    suspend fun getQuranLastReadSnapshot(): QuranLastRead =
+        mapQuranLastRead(context.adaptiveDuaDataStore.data.first())
+
+    suspend fun saveQuranLastRead(surahNumber: Int, ayahNumber: Int, surahNameBn: String, updatedAt: Long = System.currentTimeMillis()) {
+        if (surahNumber !in 1..114 || ayahNumber < 1) return
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.QURAN_LAST_READ_SURAH] = surahNumber
+            prefs[Keys.QURAN_LAST_READ_AYAH] = ayahNumber
+            prefs[Keys.QURAN_LAST_READ_NAME_BN] = surahNameBn
+            prefs[Keys.QURAN_LAST_READ_AT] = updatedAt
+        }
+    }
+
+    suspend fun getSleepTimerDefaultKeySnapshot(): String =
+        context.adaptiveDuaDataStore.data.first()[Keys.SLEEP_TIMER_DEFAULT_KEY] ?: "OFF"
+
+    suspend fun saveSleepTimerDefaultKey(key: String) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.SLEEP_TIMER_DEFAULT_KEY] = key
+        }
+    }
+
+    suspend fun saveSleepTimerLastChosenKey(key: String) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.SLEEP_TIMER_LAST_CHOSEN_KEY] = key
+        }
+    }
+
+    suspend fun getActiveSleepTimerSnapshot(): SleepTimerPersistedState =
+        mapSleepTimerPersisted(context.adaptiveDuaDataStore.data.first())
+
+    suspend fun saveActiveSleepTimer(state: SleepTimerPersistedState) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.SLEEP_TIMER_ACTIVE_KEY] = state.optionKey
+            prefs[Keys.SLEEP_TIMER_ACTIVE_END_MS] = state.endTimeEpochMs
+            prefs[Keys.SLEEP_TIMER_PAUSED_REM_MS] = state.pausedRemainingMs
+            prefs[Keys.SLEEP_TIMER_SURAHS_REM] = state.surahsRemaining
+            prefs[Keys.SLEEP_TIMER_TARGET_SURAH] = state.targetSurahNumber
+        }
+    }
+
+    suspend fun clearActiveSleepTimer() {
+        saveActiveSleepTimer(SleepTimerPersistedState())
     }
 
     suspend fun saveLastRotationAt(timestampMs: Long) {
@@ -569,5 +667,28 @@ class UserPreferencesRepository(
         enabled = prefs[Keys.AI_BUBBLE_ENABLED] ?: true,
         edgeRight = prefs[Keys.AI_BUBBLE_EDGE_RIGHT] ?: true,
         yFraction = (prefs[Keys.AI_BUBBLE_Y_FRACTION] ?: 0.72f).coerceIn(0.08f, 0.90f),
+    )
+
+    private fun mapQuranReaderSettings(prefs: Preferences): QuranReaderSettings = QuranReaderSettings(
+        showBengali = prefs[Keys.QURAN_SHOW_BENGALI] ?: true,
+        showEnglish = prefs[Keys.QURAN_SHOW_ENGLISH] ?: false,
+        arabicFontSizeSp = (prefs[Keys.QURAN_ARABIC_FONT_SP] ?: 24f).coerceIn(18f, 40f),
+        translationFontSizeSp = (prefs[Keys.QURAN_TRANS_FONT_SP] ?: 15f).coerceIn(12f, 24f),
+        repeatMode = QuranRepeatMode.fromKey(prefs[Keys.QURAN_REPEAT_MODE]),
+    )
+
+    private fun mapQuranLastRead(prefs: Preferences): QuranLastRead = QuranLastRead(
+        surahNumber = prefs[Keys.QURAN_LAST_READ_SURAH] ?: 0,
+        ayahNumber = (prefs[Keys.QURAN_LAST_READ_AYAH] ?: 1).coerceAtLeast(1),
+        surahNameBn = prefs[Keys.QURAN_LAST_READ_NAME_BN] ?: "",
+        updatedAt = prefs[Keys.QURAN_LAST_READ_AT] ?: 0L,
+    )
+
+    private fun mapSleepTimerPersisted(prefs: Preferences): SleepTimerPersistedState = SleepTimerPersistedState(
+        optionKey = prefs[Keys.SLEEP_TIMER_ACTIVE_KEY] ?: "OFF",
+        endTimeEpochMs = prefs[Keys.SLEEP_TIMER_ACTIVE_END_MS] ?: 0L,
+        pausedRemainingMs = prefs[Keys.SLEEP_TIMER_PAUSED_REM_MS] ?: 0L,
+        surahsRemaining = prefs[Keys.SLEEP_TIMER_SURAHS_REM] ?: 0,
+        targetSurahNumber = prefs[Keys.SLEEP_TIMER_TARGET_SURAH] ?: 0,
     )
 }

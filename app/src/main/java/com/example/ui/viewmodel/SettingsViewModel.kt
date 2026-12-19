@@ -62,6 +62,7 @@ data class SettingsUiState(
     val voiceSettings: com.example.data.local.prefs.VoiceSettings = com.example.data.local.prefs.VoiceSettings(),
     val audioCacheBytes: Long = 0L,
     val aiBubbleEnabled: Boolean = true,
+    val sleepTimerDefaultKey: String = "OFF",
 )
 
 class SettingsViewModel(
@@ -144,7 +145,24 @@ class SettingsViewModel(
                 _uiState.update { it.copy(aiBubbleEnabled = bs.enabled) }
             }
         }
+        viewModelScope.launch {
+            prefsRepository.sleepTimerDefaultKey.collect { key ->
+                _uiState.update { it.copy(sleepTimerDefaultKey = key) }
+            }
+        }
         refreshAudioCacheSize()
+    }
+
+    fun setSleepTimerDefault(key: String) {
+        viewModelScope.launch {
+            prefsRepository.saveSleepTimerDefaultKey(key)
+            _uiState.update {
+                it.copy(
+                    sleepTimerDefaultKey = key,
+                    statusMessage = "ঘুমের টাইমার ডিফল্ট সংরক্ষিত হয়েছে",
+                )
+            }
+        }
     }
 
     fun updateVoiceSettings(transform: (com.example.data.local.prefs.VoiceSettings) -> com.example.data.local.prefs.VoiceSettings) {

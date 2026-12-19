@@ -21,8 +21,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         UserMemoryEntity::class,
         AiChatMessageEntity::class,
         AgentActionLogEntity::class,
+        QuranSurahEntity::class,
+        QuranAyahEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class AdaptiveDuaDatabase : RoomDatabase() {
@@ -34,6 +36,7 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
     abstract fun userMemoryDao(): UserMemoryDao
     abstract fun aiChatDao(): AiChatDao
     abstract fun agentActionLogDao(): AgentActionLogDao
+    abstract fun quranDao(): QuranDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -246,6 +249,54 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS quran_surah (
+                        number INTEGER NOT NULL PRIMARY KEY,
+                        arabicName TEXT NOT NULL,
+                        bengaliName TEXT NOT NULL,
+                        englishName TEXT NOT NULL,
+                        englishNameTranslation TEXT NOT NULL,
+                        ayahCount INTEGER NOT NULL,
+                        revelationType TEXT NOT NULL,
+                        startJuz INTEGER NOT NULL,
+                        isDownloaded INTEGER NOT NULL,
+                        downloadedAt INTEGER NOT NULL,
+                        audioDownloaded INTEGER NOT NULL,
+                        searchBlob TEXT NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_quran_surah_startJuz ON quran_surah(startJuz)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_quran_surah_revelationType ON quran_surah(revelationType)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS quran_ayah (
+                        surahNumber INTEGER NOT NULL,
+                        ayahNumber INTEGER NOT NULL,
+                        globalNumber INTEGER NOT NULL,
+                        arabicText TEXT NOT NULL,
+                        bengaliText TEXT NOT NULL,
+                        englishText TEXT NOT NULL,
+                        juz INTEGER NOT NULL,
+                        page INTEGER NOT NULL,
+                        audioUrl TEXT NOT NULL,
+                        isBookmarked INTEGER NOT NULL,
+                        sourceName TEXT NOT NULL,
+                        PRIMARY KEY(surahNumber, ayahNumber)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_quran_ayah_surahNumber ON quran_ayah(surahNumber)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_quran_ayah_juz ON quran_ayah(juz)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_quran_ayah_page ON quran_ayah(page)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_quran_ayah_isBookmarked ON quran_ayah(isBookmarked)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AdaptiveDuaDatabase? = null
 
@@ -263,6 +314,7 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
+                        MIGRATION_7_8,
                     )
                     .build()
                     .also { INSTANCE = it }

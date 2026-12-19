@@ -63,6 +63,14 @@ class AdaptiveDuaApplication : Application() {
         com.example.audio.DuaPlaybackManager(applicationContext)
     }
 
+    val quranRepository: com.example.data.repository.QuranRepository by lazy {
+        com.example.data.repository.QuranRepository(
+            context = this,
+            quranDao = database.quranDao(),
+            prefsRepo = prefsRepository,
+        )
+    }
+
     val duaRepository: DuaRepository by lazy {
         DuaRepository(
             duaDao = database.duaDao(),

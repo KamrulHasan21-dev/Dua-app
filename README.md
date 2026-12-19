@@ -25,10 +25,11 @@
 17. [Primary Islamic API (UmmahAPI), Sync & Caching](#primary-islamic-api-ummahapi-sync--caching)
 18. [Voice & Audio Playback (Media3)](#voice--audio-playback-media3)
 19. [Floating AI Bubble & Modal Chat Sheet](#floating-ai-bubble--modal-chat-sheet)
-20. [Build Instructions](#build-instructions)
-21. [Testing](#testing)
-22. [GitHub Actions](#github-actions)
-23. [Changelog](#changelog)
+20. [Quran Reader & Sleep Timer](#quran-reader--sleep-timer)
+21. [Build Instructions](#build-instructions)
+22. [Testing](#testing)
+23. [GitHub Actions](#github-actions)
+24. [Changelog](#changelog)
 
 ---
 
@@ -49,8 +50,8 @@ Core principles:
 - **Target / Compile SDK**: 36
 - **Language**: Kotlin
 - **UI**: Jetpack Compose + Material 3 + Jetpack Glance `1.1.1`
-- **Local Storage**: Room (SQLite via KSP, DB **v7** with `MIGRATION_1_2` -> `MIGRATION_6_7`, no destructive migration) + Preferences DataStore
-- **Background Work**: WorkManager (`WidgetUpdateWorker` `"dua_rotation"` via `RotationScheduler`, `UmmahApiSyncWorker`, & weekly unmetered `CatalogSyncWorker`)
+- **Local Storage**: Room (SQLite via KSP, DB **v8** with `MIGRATION_1_2` -> `MIGRATION_7_8`, no destructive migration) + Preferences DataStore
+- **Background Work**: WorkManager (`WidgetUpdateWorker` `"dua_rotation"` via `RotationScheduler`, `UmmahApiSyncWorker`, weekly unmetered `CatalogSyncWorker`, & unmetered resumable `QuranDownloadWorker`)
 - **Networking**: Retrofit + OkHttp + Moshi + Kotlinx Serialization
 - **Typography**: Inter (English), Noto Sans Bengali (Bengali), Noto Naskh Arabic (Arabic with RTL support)
 
@@ -147,8 +148,12 @@ app/src/main/java/com/example/
    - **Custom Refresh Interval**: Preset chips (`15/20/30/60/120/360` min) plus custom numeric input (`>= 15`, error `"সর্বনিম্ন ১৫ মিনিট"`), re-enqueuing `"dua_rotation"` via `RotationScheduler.apply(minutes)`.
    - **Voice & Audio (`"ভয়েস ও অডিও প্লেব্যাক"`)**: Reciter selector (Al Quran Cloud editions, default `ar.alafasy`), speed (`0.75/1/1.25`), repeat (`1/3/7`), **`"অর্থ শুনুন"`** (Bengali TTS), **`"অটো-প্লে"`** (default OFF), and **`"অডিও ক্যাশ মুছুন"`**.
    - **Floating AI Bubble (`"ভাসমান AI বাবল"`)**: Toggle to enable or disable the in-app floating AI bubble.
+   - **Sleep Timer Default (`"ঘুমের টাইমার ডিফল্ট"`)**: Default Quran sleep timer (`বন্ধ`, `১৫/৩০/৪৫/৬০ মিনিট`, `এই সূরা শেষে`).
    - **Read-Only `"AI সেট করা সেটিংস"` Card**: Shows AI-applied refresh interval / sleep schedule with edit and reset controls.
    - **AI API Configuration**, **Theme Settings**, **Encrypted Backup & Restore (`.adbak`)**, **Learned Preferences & Reset**, and **Catalog Sync & Import (`"দোয়া সংগ্রহ"`)**.
+6. **Quran Tab (`QuranListScreen` & `QuranReaderScreen`)**:
+   - Bottom-nav tab **`"কুরআন"`** alongside **`"হোম"`** and **`"দোয়া"`**. Shows all 114 surahs with Arabic/Bengali/English names, ayah count, মাক্কী/মাদানী badge, normalized multilingual search, Juz 1–30 jump chips, **`"সম্পূর্ণ কুরআন ডাউনলোড"`** progress card, and **`"পড়া চালিয়ে যান"`** resume card.
+   - Reader displays large RTL Arabic (`Noto Naskh Arabic`), Bengali/English translation toggles, font-size stepper, ayah bookmarks, auto-scrolling Media3 playlist playback, repeat (`একবার` / `আয়াত রিপিট` / `সূরা রিপিট`), offline surah audio caching, and sleep timer sheet.
 
 ---
 
@@ -255,11 +260,12 @@ Implemented via `BackupManager` and `BackupModels` (`.adbak` archive with `PBKDF
 
 ## Database Schema
 
-Room Database (`adaptive_dua.db`, **version 7**, `MIGRATION_1_2` -> `MIGRATION_6_7`, no destructive migration):
+Room Database (`adaptive_dua.db`, **version 8**, `MIGRATION_1_2` -> `MIGRATION_7_8`, no destructive migration):
 - `duas` (including `searchBlob` in v5, AI translation columns in v4, and `quranRef`, `audioUrl`, `audioSource`, `sourceName`, indexed `quranRef`, SHA-256 `contentHash` in v7)
 - `feedback_events`, `recommendation_history`, `preference_profile`
 - `backgrounds`, `usage_events`, `dua_sync_sources`, `ummah_categories`
 - **v6**: `ai_search_cache` (7-day TTL), `user_memory` (local-only AI preferences/feedback), `ai_chat_messages` (latest 200), and `agent_action_log` (audit & undo snapshots)
+- **v8 (Isolated Quran Tables)**: `quran_surah` (114 rows) and `quran_ayah` (6236 rows). Strictly separated from `duas` — never included in widgets, dua search, AI recommendations, or the Dua Library.
 
 ---
 
@@ -316,6 +322,25 @@ All free Islamic data sources implement `DuaSource { suspend fun fetch(): List<D
 
 ---
 
+## Quran Reader & Sleep Timer
+
+- **App-Only & Isolated**: Stored in separate Room v8 tables (`quran_surah` 114, `quran_ayah` 6236) — never mixed into `duas`, widgets, dua search, or AI recommendations. Widget code remains completely untouched.
+- **Data Sources & Offline Caching (`QuranReaderApi`, `QuranRepository`, `QuranDownloadWorker`)**:
+  - Primary: Al Quran Cloud (`https://api.alquran.cloud/v1/surah/{n}/editions/quran-uthmani,bn.bengali,en.sahih`) downloaded once per surah on demand and cached in Room.
+  - Fallback: Quran.com API v4 (`/verses/by_chapter/{n}`). Arabic text is never AI-generated or edited.
+  - Resumable **`"সম্পূর্ণ কুরআন ডাউনলোড"`** button runs via WorkManager (`NetworkType.UNMETERED`) with progress reporting.
+- **Bottom-Nav `"কুরআন"` Tab & Reader**:
+  - 3-tab M3 `NavigationBar` (`হোম`, `দোয়া`, `কুরআন`) with persistent **`QuranMiniPlayer`**.
+  - Bundled `assets/quran_surahs.json` provides all 114 surahs immediately offline, with Bengali/English/Arabic/number normalized search, Juz 1–30 jump chips, and **`"পড়া চালিয়ে যান"`** last-read resume card.
+  - `QuranReaderScreen` uses a stable-keyed `LazyColumn`, large RTL Arabic, Bengali/English toggles, font-size stepper, ayah bookmarks, auto-scroll to active ayah, tap-to-play from any ayah, and optional offline surah audio caching via the existing 100 MB `SimpleCache`.
+- **Real-Reciter-Only Audio**: Always uses a real reciter (default `ar.alafasy`, selectable from the existing reciter list). **Never** uses `TextToSpeech` for Quran ayahs; if audio fails, shows **`"অডিও পাওয়া যায়নি"`** with a retry button.
+- **Surah Sleep Timer (`SleepTimerController`)**:
+  - Options: `15/30/45/60` minutes, **`"এই সূরা শেষে"`**, **`"n সূরা পরে"`**, and **`"বন্ধ"`**, showing remaining time in both the surah player and mini-player.
+  - Pure clock-injectable state machine with **no wake locks and no AlarmManager**; stores absolute `endTimeEpochMs` in DataStore so timers survive process restarts and pause automatically when audio pauses.
+  - When time ends: fades volume smoothly to `0` over **20 seconds**, pauses, releases audio focus, and stops the foreground service. Remembers last chosen option and adds **`"ঘুমের টাইমার ডিফল্ট"`** in Settings.
+
+---
+
 ## Build Instructions
 
 ```bash
@@ -331,7 +356,7 @@ All free Islamic data sources implement `DuaSource { suspend fun fetch(): List<D
 Unit & Robolectric tests (`@Config(sdk = [36])`):
 - **`UmmahApiAndArchitectureTest`**: 3 widget provider metadata & multi-provider `WidgetPinHelper.getActiveWidgetCount`, `WidgetRefreshScheduler` (`"dua_rotation"` 20m/5m battery-not-low no-network), `WidgetUpdateWorker.executeRotation` (0 widgets, manual lock, 19m throttle, last-5 history avoidance, category weighting), normalized Bengali/English/Arabic `DuaRepository` search, `WidgetTextFitter`, UmmahAPI client/repository, AI keep/translate, and reactions.
 - **`BackupAndRestoreRobolectricTest`**: Encrypted `.adbak` export/restore, conflict strategies, Keystore encryption, offline background fallback, pagination, and `MIGRATION_1_2` -> `MIGRATION_4_5` `searchBlob` backfill.
-- **`CoreFeaturesUnitTest`**, **`RecommendationEngineTest`**, **`VerifiedDuaImporterTest`**, **`OpenAiCompatibleProviderTest`**, **`MultiSourceCatalogSyncTest`**, **`VoiceAndAiBubbleTest`**, **`ExampleRobolectricTest`**.
+- **`CoreFeaturesUnitTest`**, **`RecommendationEngineTest`**, **`VerifiedDuaImporterTest`**, **`OpenAiCompatibleProviderTest`**, **`MultiSourceCatalogSyncTest`**, **`VoiceAndAiBubbleTest`**, **`QuranAndSleepTimerTest`**, **`ExampleRobolectricTest`**.
 
 ---
 
@@ -369,3 +394,10 @@ Workflow `.github/workflows/android-build.yml` runs JDK 21 + API 36 unit/Robolec
 - **Floating In-App AI Bubble (`FloatingAiBubbleOverlay`)**: Replaced Home's inline `"AI চ্যাট"` banner with a draggable, edge-snapping `56dp` green gradient bubble (NO `SYSTEM_ALERT_WINDOW`), persisted edge/height position, long-press `"লুকান"`, Settings toggle, idle breathing scale (respecting animation scale), and suggestion dot.
 - **Modal AI Chat Sheet (`AiChatModalSheet`)**: Opened from the bubble as a full-height swipeable `ModalBottomSheet` with quick chips (`"আজকের দোয়া সুপারিশ"`, `"ঘুমের দোয়া"`, `"রিফ্রেশ ৩০ মিনিট"`), typing indicator, multiline input, undo confirmation cards, and overflow menu (`শেখা তথ্য`, `অ্যাকশন লগ`, `চ্যাট মুছুন`).
 - **Tests (`VoiceAndAiBubbleTest`)**: Added unit tests for audio fallback order, widget audio visibility, manifest permission safety, bubble edge-snapping, and Compose UI tests for drag-snap, hide menu, and chat sheet open/close.
+
+### v1.9.0 (Full Quran Reader, Real-Reciter Audio Queue & Surah Sleep Timer)
+- **Isolated Room v8 Quran Tables (`MIGRATION_7_8`)**: Added `quran_surah` (114) and `quran_ayah` (6236), completely separate from `duas` and widget rotation. Bundled `assets/quran_surahs.json` (verified 114 surahs / 6236 ayahs).
+- **On-Demand & Resumable Full Download**: Added `QuranReaderApi` (Al Quran Cloud primary + Quran.com API v4 fallback), `QuranRepository` (preserving bookmarks on re-save), and unmetered `QuranDownloadWorker` with progress reporting.
+- **`"কুরআন"` Bottom-Nav Tab & Surah Reader**: Added 3-tab M3 `NavigationBar` (`হোম`, `দোয়া`, `কুরআন`), normalized Bengali/English/Arabic/number search, Juz 1–30 jump chips, `"পড়া চালিয়ে যান"` last-read card, stable-keyed `LazyColumn`, translation toggles, font-size stepper, ayah bookmarks, and optional offline `SimpleCache` surah audio caching.
+- **Media3 Real-Reciter Queue & Sleep Timer**: Added whole-surah Media3 playlist playback (auto-scroll, tap-to-play, repeat ayah/surah, NEVER TTS — shows `"অডিও পাওয়া যায়নি"` + retry on error), persistent `QuranMiniPlayer`, pure `SleepTimerController` with 20s volume fade and persisted `endTimeEpochMs`, `SleepTimerModalSheet` (`15/30/45/60` min, `"এই সূরা শেষে"`, `"n সূরা পরে"`, `"বন্ধ"`), and `"ঘুমের টাইমার ডিফল্ট"` in Settings.
+- **Tests (`QuranAndSleepTimerTest`)**: Added tests for 114-surah/6236-ayah metadata, normalized multilingual search, Al Quran Cloud & Quran.com parsing, `MIGRATION_7_8`, bookmark preservation, last-read persistence, and pure sleep timer logic.

@@ -3,6 +3,7 @@ package com.example.audio
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import com.example.data.local.prefs.QuranRepeatMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,19 +26,42 @@ data class DuaPlaybackState(
     val totalRepeats: Int = 1,
     val statusHint: String? = null,
     val isBengaliTtsHint: Boolean = false,
+    // Quran listening queue & sleep timer fields
+    val isQuranMode: Boolean = false,
+    val quranSurahNumber: Int = 0,
+    val quranAyahNumber: Int = 0,
+    val quranAyahCount: Int = 0,
+    val quranSurahNameBn: String = "",
+    val quranRepeatMode: QuranRepeatMode = QuranRepeatMode.NONE,
+    val audioUnavailable: Boolean = false,
+    val sleepTimerOptionKey: String = "OFF",
+    val sleepTimerRemainingMs: Long = 0L,
+    val sleepTimerIsFading: Boolean = false,
+    val sleepTimerSurahsRemaining: Int = 0,
 ) {
     val isActive: Boolean
         get() = status == PlaybackStatus.BUFFERING || status == PlaybackStatus.PLAYING || status == PlaybackStatus.PAUSED
 
+    val isSleepTimerActive: Boolean
+        get() = sleepTimerOptionKey != "OFF"
+
     fun isPlayingDua(duaId: String): Boolean =
-        activeDuaId == duaId && (status == PlaybackStatus.PLAYING || status == PlaybackStatus.BUFFERING)
+        !isQuranMode && activeDuaId == duaId && (status == PlaybackStatus.PLAYING || status == PlaybackStatus.BUFFERING)
 
     fun isPausedDua(duaId: String): Boolean =
-        activeDuaId == duaId && status == PlaybackStatus.PAUSED
+        !isQuranMode && activeDuaId == duaId && status == PlaybackStatus.PAUSED
+
+    fun isPlayingQuranAyah(surahNumber: Int, ayahNumber: Int): Boolean =
+        isQuranMode && quranSurahNumber == surahNumber && quranAyahNumber == ayahNumber &&
+            (status == PlaybackStatus.PLAYING || status == PlaybackStatus.BUFFERING)
+
+    fun isPlayingQuranSurah(surahNumber: Int): Boolean =
+        isQuranMode && quranSurahNumber == surahNumber &&
+            (status == PlaybackStatus.PLAYING || status == PlaybackStatus.BUFFERING)
 }
 
 /**
- * Single source of truth for dua audio playback state across Compose screens and Glance widgets.
+ * Single source of truth for dua and Quran audio playback state across Compose screens and Glance widgets.
  * Playback itself always runs inside DuaPlaybackService (MediaSessionService).
  */
 class DuaPlaybackManager(private val appContext: Context) {
@@ -65,7 +89,7 @@ class DuaPlaybackManager(private val appContext: Context) {
 
     fun togglePlayPause(duaId: String, fromWidget: Boolean = false) {
         val current = _state.value
-        if (current.activeDuaId == duaId) {
+        if (!current.isQuranMode && current.activeDuaId == duaId) {
             when (current.status) {
                 PlaybackStatus.PLAYING, PlaybackStatus.BUFFERING -> {
                     if (fromWidget) stop() else pause()
@@ -79,6 +103,89 @@ class DuaPlaybackManager(private val appContext: Context) {
             }
         }
         playDua(duaId, fromWidget = fromWidget)
+    }
+
+    fun playQuranSurah(surahNumber: Int, startAyahNumber: Int = 1) {
+        if (surahNumber !in 1..114) return
+        val intent = Intent(appContext, DuaPlaybackService::class.java).apply {
+            action = DuaPlaybackService.ACTION_PLAY_QURAN_SURAH
+            putExtra(DuaPlaybackService.EXTRA_SURAH_NUMBER, surahNumber)
+            putExtra(DuaPlaybackService.EXTRA_AYAH_NUMBER, startAyahNumber.coerceAtLeast(1))
+        }
+        startPlaybackService(intent)
+    }
+
+    fun toggleQuranSurahPlayPause(surahNumber: Int, startAyahNumber: Int = 1) {
+        val current = _state.value
+        if (current.isQuranMode && current.quranSurahNumber == surahNumber) {
+            when (current.status) {
+                PlaybackStatus.PLAYING, PlaybackStatus.BUFFERING -> {
+                    pause()
+                    return
+                }
+                PlaybackStatus.PAUSED -> {
+                    resume()
+                    return
+                }
+                else -> Unit
+            }
+        }
+        playQuranSurah(surahNumber, startAyahNumber)
+    }
+
+    fun skipToQuranAyah(surahNumber: Int, ayahNumber: Int) {
+        val current = _state.value
+        if (current.isQuranMode && current.quranSurahNumber == surahNumber && current.isActive) {
+            val intent = Intent(appContext, DuaPlaybackService::class.java).apply {
+                action = DuaPlaybackService.ACTION_SKIP_QURAN_AYAH
+                putExtra(DuaPlaybackService.EXTRA_AYAH_NUMBER, ayahNumber.coerceAtLeast(1))
+            }
+            runCatching { appContext.startService(intent) }
+        } else {
+            playQuranSurah(surahNumber, ayahNumber)
+        }
+    }
+
+    fun retryCurrentQuranAudio() {
+        val current = _state.value
+        if (current.quranSurahNumber in 1..114) {
+            playQuranSurah(current.quranSurahNumber, current.quranAyahNumber.coerceAtLeast(1))
+        }
+    }
+
+    fun setQuranRepeatMode(mode: QuranRepeatMode) {
+        _state.update { it.copy(quranRepeatMode = mode) }
+        val intent = Intent(appContext, DuaPlaybackService::class.java).apply {
+            action = DuaPlaybackService.ACTION_SET_QURAN_REPEAT
+            putExtra(DuaPlaybackService.EXTRA_REPEAT_MODE, mode.key)
+        }
+        runCatching { appContext.startService(intent) }
+    }
+
+    fun setSleepTimer(option: SleepTimerOption) {
+        val current = _state.value
+        val intent = Intent(appContext, DuaPlaybackService::class.java).apply {
+            action = DuaPlaybackService.ACTION_SET_SLEEP_TIMER
+            putExtra(DuaPlaybackService.EXTRA_SLEEP_TIMER_KEY, option.key)
+            putExtra(DuaPlaybackService.EXTRA_SURAH_NUMBER, current.quranSurahNumber)
+        }
+        runCatching { appContext.startService(intent) }
+        _state.update {
+            it.copy(
+                sleepTimerOptionKey = option.key,
+                sleepTimerRemainingMs = if (option is SleepTimerOption.DurationMinutes) option.minutes * 60_000L else 0L,
+                sleepTimerSurahsRemaining = when (option) {
+                    SleepTimerOption.EndOfSurah -> 1
+                    is SleepTimerOption.AfterNSurahs -> option.count
+                    else -> 0
+                },
+                sleepTimerIsFading = false,
+            )
+        }
+    }
+
+    fun cancelSleepTimer() {
+        setSleepTimer(SleepTimerOption.Off)
     }
 
     fun pause() {
