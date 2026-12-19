@@ -287,7 +287,7 @@ class UmmahApiAndArchitectureTest {
         var quranicCount = 0
         val sampler = Random(99)
         repeat(100) {
-            if (WidgetUpdateWorker.pickNextLocalDua(listOf(duaA, duaB), profiles, sampler).id == duaA.id) {
+            if (WidgetUpdateWorker.pickNextLocalDua(listOf(duaA, duaB), profiles, random = sampler).id == duaA.id) {
                 quranicCount++
             }
         }

@@ -26,6 +26,7 @@ class RecommendationRepository(
     private val prefsRepo: UserPreferencesRepository,
     private val localEngine: RecommendationEngine,
     private val aiProvider: AIProvider,
+    private val memoryRepository: AiMemoryRepository? = null,
 ) {
     /**
      * Resolves the active Dua for display on Home and Widget.
@@ -171,7 +172,8 @@ class RecommendationRepository(
             }
         }
 
-        // 4. Local deterministic adaptive decision
+        // 4. Local deterministic adaptive decision (includes local user_memory scoring)
+        val userMemories = memoryRepository?.getAllMemories().orEmpty()
         val decision = localEngine.evaluateAdaptiveDecision(
             verifiedDuas = verifiedDuas,
             context = context,
@@ -184,6 +186,7 @@ class RecommendationRepository(
             currentActiveDuaId = currentActiveId,
             userInitiatedRefresh = forceRefresh,
             recentUsageEvents = recentUsage,
+            userMemories = userMemories,
         ) ?: return null
 
         val result = decision.selectedResult

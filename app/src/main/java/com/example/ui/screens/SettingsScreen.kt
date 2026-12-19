@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.backup.RestoreConflictStrategy
@@ -69,12 +73,18 @@ import com.example.ui.theme.LocalAdaptiveColors
 import com.example.ui.theme.pressScale
 import com.example.ui.theme.rememberAnimationsEnabled
 import com.example.ui.viewmodel.SettingsUiState
+import com.example.worker.RotationScheduler
 
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
     onBack: () -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
+    onApplyRefreshInterval: (Int) -> Unit = {},
+    onClearIntervalError: () -> Unit = {},
+    onResetIntervalDefault: () -> Unit = {},
+    onUpdateSleepSchedule: (Boolean, String, String) -> Unit = { _, _, _ -> },
+    onResetSleepSchedule: () -> Unit = {},
     onUpdateApiFields: (baseUrl: String, modelName: String, apiKeyInput: String, protocol: String) -> Unit,
     onStartEditingApi: () -> Unit,
     onSaveApi: () -> Unit,
@@ -99,6 +109,10 @@ fun SettingsScreen(
     var showRestoreDialog by remember { mutableStateOf(false) }
     var showSyncDialog by remember { mutableStateOf(false) }
     var showAddUserDialog by remember { mutableStateOf(false) }
+    var showSleepEditDialog by remember { mutableStateOf(false) }
+    var customIntervalText by remember(state.refreshIntervalMinutes) {
+        mutableStateOf(state.refreshIntervalMinutes.toString())
+    }
     var pendingExportPassphrase by remember { mutableStateOf("") }
     var pendingExportIncludeApi by remember { mutableStateOf(false) }
     var pendingImportPassphrase by remember { mutableStateOf("") }
@@ -195,10 +209,60 @@ fun SettingsScreen(
                     title = "উইজেট স্বয়ংক্রিয় পরিবর্তন",
                 ) {
                     Text(
-                        text = "প্রতি ~২০ মিনিটে দোয়া পরিবর্তন হয় (সিস্টেম সময় একটু আগে-পরে করতে পারে)",
+                        text = "প্রতি ~${state.refreshIntervalMinutes} মিনিটে দোয়া পরিবর্তন হয় (সিস্টেম সময় একটু আগে-পরে করতে পারে)",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RotationScheduler.PRESET_INTERVALS_MINUTES.forEach { preset ->
+                            FilterChip(
+                                selected = state.refreshIntervalMinutes == preset,
+                                onClick = {
+                                    customIntervalText = preset.toString()
+                                    onApplyRefreshInterval(preset)
+                                },
+                                label = { Text("${preset}মি") },
+                                modifier = Modifier.testTag("interval_preset_$preset"),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = customIntervalText,
+                            onValueChange = { raw ->
+                                customIntervalText = raw.filter { it.isDigit() }.take(4)
+                                onClearIntervalError()
+                            },
+                            label = { Text("কাস্টম মিনিট (১৫–১৪৪০)") },
+                            singleLine = true,
+                            isError = state.refreshIntervalError != null,
+                            supportingText = state.refreshIntervalError?.let { err -> { Text(err) } },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("custom_interval_input"),
+                        )
+                        Button(
+                            onClick = {
+                                val parsed = customIntervalText.toIntOrNull() ?: 0
+                                onApplyRefreshInterval(parsed)
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("custom_interval_apply_button"),
+                        ) {
+                            Text("প্রয়োগ")
+                        }
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "শুধুমাত্র ব্যাটারি লো না থাকলে অফলাইন যাচাইকৃত দোয়া থেকে স্বয়ংক্রিয়ভাবে পরিবর্তন চলে — এতে নেটওয়ার্ক বা অতিরিক্ত ব্যাটারি খরচ হয় না।",
@@ -227,6 +291,63 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                    }
+                }
+
+                // 1b. Read-only AI-managed settings summary (interval, sleep schedule)
+                if (state.aiManagedMeta.intervalSetByAi || state.aiManagedMeta.sleepSetByAi || state.sleepSchedule.enabled) {
+                    SettingsSectionCard(
+                        icon = Icons.Outlined.AutoAwesome,
+                        title = "AI সেট করা সেটিংস",
+                    ) {
+                        if (state.aiManagedMeta.intervalSetByAi) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "রিফ্রেশ ইন্টারভাল: ${state.refreshIntervalMinutes} মিনিট",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = onResetIntervalDefault,
+                                    modifier = Modifier.height(48.dp).testTag("ai_reset_interval_button"),
+                                ) {
+                                    Text("রিসেট")
+                                }
+                            }
+                        }
+                        if (state.aiManagedMeta.sleepSetByAi || state.sleepSchedule.enabled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = if (state.sleepSchedule.enabled) {
+                                        "ঘুমের সময়: ${state.sleepSchedule.startHHmm}–${state.sleepSchedule.endHHmm}"
+                                    } else {
+                                        "ঘুমের সময়: বন্ধ"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = { showSleepEditDialog = true },
+                                    modifier = Modifier.height(48.dp).testTag("ai_edit_sleep_button"),
+                                ) {
+                                    Text("সম্পাদনা")
+                                }
+                                TextButton(
+                                    onClick = onResetSleepSchedule,
+                                    modifier = Modifier.height(48.dp).testTag("ai_reset_sleep_button"),
+                                ) {
+                                    Text("রিসেট")
+                                }
+                            }
                         }
                     }
                 }
@@ -549,6 +670,46 @@ fun SettingsScreen(
             validation = valid,
             onDismiss = onDismissRestoreConfirmation,
             onConfirmRestore = onConfirmRestoreBackup,
+        )
+    }
+
+    if (showSleepEditDialog) {
+        var startText by remember { mutableStateOf(state.sleepSchedule.startHHmm) }
+        var endText by remember { mutableStateOf(state.sleepSchedule.endHHmm) }
+        AlertDialog(
+            onDismissRequest = { showSleepEditDialog = false },
+            title = { Text("ঘুমের সময় সম্পাদনা") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = startText,
+                        onValueChange = { startText = it.take(5) },
+                        label = { Text("শুরু (HH:mm)") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = endText,
+                        onValueChange = { endText = it.take(5) },
+                        label = { Text("শেষ (HH:mm)") },
+                        singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onUpdateSleepSchedule(true, startText, endText)
+                        showSleepEditDialog = false
+                    },
+                ) {
+                    Text("সংরক্ষণ")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSleepEditDialog = false }) {
+                    Text("বাতিল")
+                }
+            },
         )
     }
 }

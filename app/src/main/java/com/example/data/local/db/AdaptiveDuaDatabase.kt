@@ -17,8 +17,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AppUsageEventEntity::class,
         DuaSyncSourceEntity::class,
         DuaCategoryEntity::class,
+        AiSearchCacheEntity::class,
+        UserMemoryEntity::class,
+        AiChatMessageEntity::class,
+        AgentActionLogEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AdaptiveDuaDatabase : RoomDatabase() {
@@ -26,6 +30,10 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
     abstract fun feedbackDao(): FeedbackDao
     abstract fun backgroundDao(): BackgroundDao
     abstract fun usageAndSyncDao(): UsageAndSyncDao
+    abstract fun aiSearchCacheDao(): AiSearchCacheDao
+    abstract fun userMemoryDao(): UserMemoryDao
+    abstract fun aiChatDao(): AiChatDao
+    abstract fun agentActionLogDao(): AgentActionLogDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -153,6 +161,59 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS ai_search_cache (
+                        queryKey TEXT NOT NULL PRIMARY KEY,
+                        resultsJson TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS user_memory (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        type TEXT NOT NULL,
+                        text TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        source TEXT NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_user_memory_type ON user_memory(type)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_user_memory_createdAt ON user_memory(createdAt)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS ai_chat_messages (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        role TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        appliedActionsJson TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ai_chat_messages_createdAt ON ai_chat_messages(createdAt)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS agent_action_log (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        actionType TEXT NOT NULL,
+                        summaryBn TEXT NOT NULL,
+                        payloadJson TEXT NOT NULL,
+                        undoJson TEXT NOT NULL,
+                        isUndone INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_action_log_createdAt ON agent_action_log(createdAt)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AdaptiveDuaDatabase? = null
 
@@ -163,7 +224,13 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
                     AdaptiveDuaDatabase::class.java,
                     "adaptive_dua.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

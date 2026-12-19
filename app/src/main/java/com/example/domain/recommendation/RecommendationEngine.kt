@@ -7,7 +7,9 @@ import com.example.data.local.db.FeedbackEntity
 import com.example.data.local.db.PreferenceProfileEntity
 import com.example.data.local.db.RecommendationHistoryEntity
 import com.example.data.local.db.RecommendationSource
+import com.example.data.local.db.UserMemoryEntity
 import com.example.data.local.prefs.BackgroundUpdateMode
+import com.example.data.repository.UserMemoryScorer
 import com.example.domain.model.RecommendationContext
 import com.example.domain.model.RecommendationResult
 import kotlin.math.min
@@ -41,6 +43,7 @@ class RecommendationEngine {
         personalizationEnabled: Boolean,
         excludeDuaId: String? = null,
         recentUsageEvents: List<AppUsageEventEntity> = emptyList(),
+        userMemories: List<UserMemoryEntity> = emptyList(),
         random: Random = Random.Default,
     ): RecommendationResult? {
         return evaluateAdaptiveDecision(
@@ -55,6 +58,7 @@ class RecommendationEngine {
             currentActiveDuaId = excludeDuaId,
             userInitiatedRefresh = excludeDuaId != null,
             recentUsageEvents = recentUsageEvents,
+            userMemories = userMemories,
             random = random,
         )?.selectedResult
     }
@@ -75,6 +79,7 @@ class RecommendationEngine {
         currentActiveDuaId: String? = null,
         userInitiatedRefresh: Boolean = false,
         recentUsageEvents: List<AppUsageEventEntity> = emptyList(),
+        userMemories: List<UserMemoryEntity> = emptyList(),
         random: Random = Random.Default,
     ): RecommendationDecision? {
         val verifiedOnly = verifiedDuas.filter { it.isEffectivelyVerified }
@@ -132,7 +137,7 @@ class RecommendationEngine {
 
         // Score every candidate based on pure relevance (WITHOUT fixed category rotation penalties)
         val scoredList = candidatePool.map { dua ->
-            val (baseScore, reasons) = scoreRelevance(
+            val (baseScoreRaw, reasonsRaw) = scoreRelevance(
                 dua = dua,
                 context = context,
                 userKeywords = userKeywords,
@@ -143,6 +148,11 @@ class RecommendationEngine {
                 recentlyDislikedIds = recentlyDislikedIds,
                 personalizationEnabled = personalizationEnabled,
             )
+            val memScore = UserMemoryScorer.scoreDua(dua, userMemories)
+            val baseScore = baseScoreRaw + memScore.delta
+            val reasons = if (memScore.matchedReasons.isNotEmpty()) {
+                reasonsRaw + memScore.matchedReasons
+            } else reasonsRaw
 
             // Repetition penalty applies when seeking a fresh candidate (or when evaluating alternatives)
             val recencyIdx = recentDuaIds.indexOf(dua.id)

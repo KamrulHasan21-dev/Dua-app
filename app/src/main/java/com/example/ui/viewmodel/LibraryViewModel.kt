@@ -10,6 +10,9 @@ import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.UsageEventType
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.remote.TranslationTargetLanguage
+import com.example.data.repository.AiRecommendedDuaItem
+import com.example.data.repository.AiSearchOutcome
+import com.example.data.repository.AiSearchRepository
 import com.example.data.repository.DuaRepository
 import com.example.data.repository.RecommendationRepository
 import com.example.data.repository.UmmahApiRepository
@@ -36,6 +39,11 @@ data class LibraryUiState(
     val isTranslating: Boolean = false,
     val selectedDuaForDetail: DuaEntity? = null,
     val manualPinnedDuaId: String? = null,
+    val aiSearchResults: List<AiRecommendedDuaItem> = emptyList(),
+    val isAiSearching: Boolean = false,
+    val aiSearchError: String? = null,
+    val aiSearchFromCache: Boolean = false,
+    val aiSearchExecutedForQuery: String? = null,
     val statusMessage: String? = null,
 )
 
@@ -45,6 +53,7 @@ class LibraryViewModel(
     private val duaRepository: DuaRepository,
     private val recommendationRepository: RecommendationRepository,
     private val prefsRepository: UserPreferencesRepository,
+    private val aiSearchRepository: AiSearchRepository? = null,
     private val ummahApiRepository: UmmahApiRepository? = null,
     initialFavoritesOnly: Boolean = false,
 ) : ViewModel() {
@@ -120,6 +129,56 @@ class LibraryViewModel(
     fun setSearchQuery(query: String) {
         pageLimitFlow.value = PAGE_SIZE
         queryFlow.value = query
+        if (query.isBlank()) {
+            clearAiSearch()
+        }
+    }
+
+    fun triggerAiSearch(rawQuery: String = queryFlow.value) {
+        val clean = rawQuery.trim()
+        if (clean.isBlank()) {
+            _uiState.update { it.copy(aiSearchError = "খোঁজার জন্য কিছু লিখুন।") }
+            return
+        }
+        val repo = aiSearchRepository ?: return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isAiSearching = true,
+                    aiSearchError = null,
+                    aiSearchExecutedForQuery = clean,
+                )
+            }
+            when (val outcome = repo.search(clean)) {
+                is AiSearchOutcome.Success -> _uiState.update {
+                    it.copy(
+                        isAiSearching = false,
+                        aiSearchResults = outcome.items,
+                        aiSearchFromCache = outcome.fromCache,
+                        aiSearchError = if (outcome.items.isEmpty()) "AI কোনো মানানসই যাচাইকৃত দোয়া পায়নি।" else null,
+                    )
+                }
+                is AiSearchOutcome.Error -> _uiState.update {
+                    it.copy(
+                        isAiSearching = false,
+                        aiSearchResults = emptyList(),
+                        aiSearchError = outcome.message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearAiSearch() {
+        _uiState.update {
+            it.copy(
+                aiSearchResults = emptyList(),
+                isAiSearching = false,
+                aiSearchError = null,
+                aiSearchFromCache = false,
+                aiSearchExecutedForQuery = null,
+            )
+        }
     }
 
     fun selectCategory(category: String?) {
@@ -251,6 +310,7 @@ class LibraryViewModel(
                     duaRepository = app.duaRepository,
                     recommendationRepository = app.recommendationRepository,
                     prefsRepository = app.prefsRepository,
+                    aiSearchRepository = app.aiSearchRepository,
                     ummahApiRepository = app.ummahApiRepository,
                     initialFavoritesOnly = initialFavoritesOnly,
                 ) as T

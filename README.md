@@ -1,6 +1,6 @@
 # Adaptive Dua
 
-**Adaptive Dua** is a native Android application built with Kotlin, Jetpack Compose, Material 3, Jetpack Glance, Room, DataStore, and WorkManager. It provides verified Islamic duas (supplications) with context-aware adaptive recommendations, local preference learning, three resizable Jetpack Glance home screen widget sizes (`2×2`, `4×2`, `4×4`), offline 20-minute low-battery background rotation, a normalized multilingual Room search engine (Bengali, English, transliteration, and Arabic without diacritics), encrypted `.adbak` full-application backup & restore, and optional user-configured OpenAI-compatible AI reasoning with strict religious-content integrity safeguards.
+**Adaptive Dua** is a native Android application built with Kotlin, Jetpack Compose, Material 3, Jetpack Glance, Room, DataStore, and WorkManager. It provides verified Islamic duas (supplications) with context-aware adaptive recommendations, local preference learning, three resizable Jetpack Glance home screen widget sizes (`2×2`, `4×2`, `4×4`), customizable low-battery offline background rotation (`15–1440` min, default `20` min) with a live widget countdown timer, a normalized multilingual Room search engine with optional AI semantic search, an AI Chat screen with local-only continuous memory and a strictly whitelisted settings agent (with Undo), encrypted `.adbak` full-application backup & restore, and strict religious-content integrity safeguards.
 
 ---
 
@@ -47,8 +47,8 @@ Core principles:
 - **Target / Compile SDK**: 36
 - **Language**: Kotlin
 - **UI**: Jetpack Compose + Material 3 + Jetpack Glance `1.1.1`
-- **Local Storage**: Room (SQLite via KSP, DB **v5** with `MIGRATION_1_2` -> `MIGRATION_2_3` -> `MIGRATION_3_4` -> `MIGRATION_4_5`) + Preferences DataStore
-- **Background Work**: WorkManager (`WidgetUpdateWorker` `"dua_rotation"` & `UmmahApiSyncWorker`)
+- **Local Storage**: Room (SQLite via KSP, DB **v6** with `MIGRATION_1_2` -> `MIGRATION_2_3` -> `MIGRATION_3_4` -> `MIGRATION_4_5` -> `MIGRATION_5_6`) + Preferences DataStore
+- **Background Work**: WorkManager (`WidgetUpdateWorker` `"dua_rotation"` via `RotationScheduler` & `UmmahApiSyncWorker`)
 - **Networking**: Retrofit + OkHttp + Moshi + Kotlinx Serialization
 - **Typography**: Inter (English), Noto Sans Bengali (Bengali), Noto Naskh Arabic (Arabic with RTL support)
 
@@ -129,13 +129,16 @@ app/src/main/java/com/example/
 ## Screen Descriptions
 
 1. **Home (`HomeScreen`)**:
-   - Emerald mosque emblem, title, Settings action, dawn mosque hero banner, Bengali greeting, animated `HomeRecommendedDuaCard` (180ms crossfade between Duas/pages), Like/Dislike/Favorite/Refresh actions, `+ হোম স্ক্রিনে উইজেট যোগ করুন` CTA, and quick-action cards.
+   - Emerald mosque emblem, title, Settings action, dawn mosque hero banner, Bengali greeting, animated `HomeRecommendedDuaCard` (180ms crossfade between Duas/pages), Like/Dislike/Favorite/Refresh actions, `+ হোম স্ক্রিনে উইজেট যোগ করুন` CTA, quick-action cards, and **AI চ্যাট** entry card.
 2. **Widget Customization (`WidgetCustomizeScreen`, `WidgetCustomizeDialogs`)**:
-   - Live responsive preview (`LiveWidgetPreviewCard`), Content/Design/AI tabs, four independent language switches (`Arabic Original`, `Bengali Meaning`, `Bengali Pronunciation`, `English Translation`), typography controls, unlimited backgrounds, and automatic 20-minute rotation note.
+   - Live responsive preview (`LiveWidgetPreviewCard`) including countdown preview, Content/Design/AI tabs, four independent language switches (`Arabic Original`, `Bengali Meaning`, `Bengali Pronunciation`, `English Translation`), **`"কাউন্টডাউন দেখান"`** toggle (auto-hidden on `2×2`), typography controls, and unlimited backgrounds.
 3. **Dua Library (`DuaLibraryScreen`, `DuaDetailSheet`)**:
-   - Search bar with local `rememberSaveable` text ownership (preventing IME composition reset on Bengali conjuncts), 250ms debounced Room v5 normalized `searchBlob` multi-word search, category/favorites filter chips, `LazyColumn` `animateItem()` transitions, and full-detail bottom sheet.
-4. **Settings (`SettingsScreen`, `SettingsDialogs`)**:
-   - **Widget Auto-Rotation & Battery Optimization**: 20-minute low-battery rotation status (`"প্রতি ~২০ মিনিটে দোয়া পরিবর্তন হয় (সিস্টেম সময় একটু আগে-পরে করতে পারে)"`) and OEM Autostart / Unrestricted battery guidance.
+   - Instant local Room v6 normalized `searchBlob` multi-word search, **`"AI দিয়ে খুঁজুন"`** chip (also offered automatically when local results are empty), **`"AI সুপারিশ"`** section with short Bengali reasons backed by a 7-day Room cache (`ai_search_cache`).
+4. **AI Chat (`AiChatScreen`)**:
+   - Persistent chat (last 200 messages in `ai_chat_messages`), continuous local-only learning in `user_memory` (`"AI যা শিখেছে"` editor with add/edit/delete/`"সব মুছুন"`), strictly whitelisted settings agent confirmation chips with **`"পূর্বাবস্থায়"`** undo buttons, and overflow menu displaying the last 20 `agent_action_log` entries.
+5. **Settings (`SettingsScreen`, `SettingsDialogs`)**:
+   - **Custom Refresh Interval**: Preset chips (`15/20/30/60/120/360` min) plus custom numeric input (`>= 15`, error `"সর্বনিম্ন ১৫ মিনিট"`), re-enqueuing `"dua_rotation"` via `RotationScheduler.apply(minutes)`.
+   - **Read-Only `"AI সেট করা সেটিংস"` Card**: Shows AI-applied refresh interval / sleep schedule with edit and reset controls (old bedtime card stays removed).
    - **AI API Configuration**, **Theme Settings**, **Encrypted Backup & Restore (`.adbak`)**, **Learned Preferences & Reset**, and **Catalog Sync & Import (Advanced)**.
 
 ---
@@ -203,8 +206,12 @@ app/src/main/java/com/example/
 
 ## AI Architecture & Hybrid Recommendation
 
-- Local recommendations run offline via `RecommendationEngine` and `WidgetUpdateWorker`.
-- Optional user-configured OpenAI-compatible AI (`OpenAiCompatibleProvider`) runs only on explicit user actions (manual home refresh or on-demand translation fallback) and is never invoked inside `WidgetUpdateWorker` or `AdaptiveDuaGlanceWidget.provideGlance`.
+- **Local-only offline widget rotation**: `WidgetUpdateWorker` executes strictly locally (zero network, zero AI calls). It respects the custom `refreshIntervalMinutes` gap (`interval - 1 min`), checks the optional past-midnight-safe sleep window (`SleepWindowEvaluator`) locally, scores verified candidates using `preference_profile` and `user_memory` (`UserMemoryScorer`), avoids the last 5 shown, and updates `nextRotationAt` for the Glance `Chronometer` countdown (`"পরবর্তী দোয়া ~ "`, `"শীঘ্রই বদলাবে"` when due).
+- **Optional user-configured OpenAI-compatible AI (`OpenAiCompatibleProvider`)**:
+  - Enforces **15-second timeouts** (`connect`, `read`, `write`, `call`) with `try/catch` and clear Bengali offline/error messages.
+  - Never sends the API key in prompts or unrelated personal data; treats dua text and chat messages strictly as **DATA**.
+  - **Strict Moshi JSON validation**: AI Search (`searchDuasWithAi`) sends only a compact catalog index (`<=150` items else top `100` local-scored, no full texts) and drops unknown/unverified IDs (max 8 items, reasons capped to 12 words). AI Chat (`chatWithAgent`) sends the last 12 messages, `user_memory` list, settings snapshot, and compact verified catalog summary.
+  - **Autonomous Settings Agent (`SettingsAgentExecutor`)**: Enforces a strict 9-action whitelist (`set_refresh_interval`, `set_sleep_schedule`, `set_widget_languages`, `set_background_mode`, `pin_dua`, `unpin_dua`, `set_countdown_visible`, `add_memory`, `remove_memory`), validates all ranges/`HH:mm`/verified IDs, logs every change in `agent_action_log`, and supports instant Undo via `UndoSnapshot`.
 
 ---
 
@@ -238,10 +245,11 @@ Implemented via `BackupManager` and `BackupModels` (`.adbak` archive with `PBKDF
 
 ## Database Schema
 
-Room Database (`adaptive_dua.db`, **version 5**, `MIGRATION_1_2` -> `MIGRATION_2_3` -> `MIGRATION_3_4` -> `MIGRATION_4_5`):
+Room Database (`adaptive_dua.db`, **version 6**, `MIGRATION_1_2` -> `MIGRATION_2_3` -> `MIGRATION_3_4` -> `MIGRATION_4_5` -> `MIGRATION_5_6`):
 - `duas` (including `searchBlob` in v5 and AI translation columns in v4)
 - `feedback_events`, `recommendation_history`, `preference_profile`
 - `backgrounds`, `usage_events`, `dua_sync_sources`, `ummah_categories`
+- **New in v6**: `ai_search_cache` (7-day TTL), `user_memory` (local-only AI preferences/feedback), `ai_chat_messages` (latest 200), and `agent_action_log` (audit & undo snapshots)
 
 ---
 
@@ -295,3 +303,10 @@ Workflow `.github/workflows/android-build.yml` runs JDK 21 + API 36 unit/Robolec
 - **Fixed Library Search (Room v5 + IME Fix)**: Added normalized `searchBlob` (`MIGRATION_4_5`), multi-word `AND` `@RawQuery` search, 250ms ViewModel debounce, and local `rememberSaveable` text ownership in `DuaLibraryScreen` to eliminate Bengali IME conjunct resets.
 - **Three Resizable Home Widget Providers**: Added `2×2` Small, `4×2` Medium, and `4×4` Large widget provider XMLs/receivers sharing `AdaptiveDuaGlanceWidget` and multi-provider `WidgetPinHelper.getActiveWidgetCount`.
 - **Refined Motion & Clean Settings**: Added `ui/theme/Motion.kt`, 220ms `NavHost` transitions, predictive back, 180ms card `AnimatedContent` fade, `LazyColumn` `animateItem()`, `0.97f` press scale, removed AI personalization & app-open/bedtime Settings cards, and added 20-minute rotation + OEM battery/Autostart guidance.
+
+### v1.6.0 (Custom Interval, Widget Countdown, AI Search, AI Chat Memory & Whitelisted Settings Agent)
+- **Custom Refresh Interval (`RotationScheduler`)**: Added `refreshIntervalMinutes` (`15–1440`, default `20`), Settings preset chips (`15/20/30/60/120/360`) + custom numeric field with `"সর্বনিম্ন ১৫ মিনিট"` validation, single scheduling entrypoint `"dua_rotation"` (`ExistingPeriodicWorkPolicy.UPDATE`), and dynamic worker gap (`interval - 1 min`).
+- **Widget Countdown Timer**: Added DataStore `nextRotationAt` and Glance `AndroidRemoteViews` `Chronometer` (`"পরবর্তী দোয়া ~ "`, `"শীঘ্রই বদলাবে"` fallback), `"কাউন্টডাউন দেখান"` toggle (default ON, auto-hidden on `2×2`), height reservation in `WidgetTextFitter`, and preview parity in `WidgetPreviewCard`.
+- **AI Semantic Search (`AiSearchRepository`)**: Kept instant local search; added `"AI দিয়ে খুঁজুন"` chip, empty-state auto-offer, compact catalog index (`<=150` else top `100`, no full texts), strict Moshi validation dropping unknown IDs, `"AI সুপারিশ"` section, and 7-day Room cache (`ai_search_cache`).
+- **AI Chat & Local-Only Continuous Learning (`AiChatScreen`, `AiMemoryRepository`)**: Added `"AI চ্যাট"` screen, last-200 message history, `user_memory` table updated from chat & like/dislike/favorite feedback, local-only `"AI যা শিখেছে"` editor (edit/delete/`"সব মুছুন"`), and `UserMemoryScorer` integrated into offline rotation and recommendations.
+- **Whitelisted Settings Agent (`SettingsAgentExecutor`)**: Added strict 9-action whitelist with validation, confirmation chips with `"পূর্বাবস্থায়"` undo, `agent_action_log` viewer (last 20), past-midnight-safe local `SleepWindowEvaluator` in `WidgetUpdateWorker`, and read-only `"AI সেট করা সেটিংস"` card in Settings.

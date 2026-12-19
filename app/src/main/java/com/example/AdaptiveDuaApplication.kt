@@ -7,11 +7,16 @@ import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.remote.AIProvider
 import com.example.data.remote.OpenAiCompatibleProvider
 import com.example.data.remote.UmmahApiClient
+import com.example.data.repository.AiChatRepository
+import com.example.data.repository.AiMemoryRepository
+import com.example.data.repository.AiSearchRepository
 import com.example.data.repository.BackgroundRepository
 import com.example.data.repository.DuaRepository
 import com.example.data.repository.RecommendationRepository
 import com.example.data.repository.UmmahApiRepository
 import com.example.data.security.AndroidKeyStoreCryptoManager
+import com.example.domain.agent.AndroidSettingsAgentGateway
+import com.example.domain.agent.SettingsAgentExecutor
 import com.example.domain.recommendation.BackgroundSelectorEngine
 import com.example.domain.recommendation.RecommendationEngine
 import com.example.worker.WidgetRefreshScheduler
@@ -36,12 +41,24 @@ class AdaptiveDuaApplication : Application() {
         UserPreferencesRepository(this, cryptoManager)
     }
 
+    val aiMemoryRepository: AiMemoryRepository by lazy {
+        AiMemoryRepository(database.userMemoryDao())
+    }
+
+    val aiChatRepository: AiChatRepository by lazy {
+        AiChatRepository(
+            aiChatDao = database.aiChatDao(),
+            actionLogDao = database.agentActionLogDao(),
+        )
+    }
+
     val duaRepository: DuaRepository by lazy {
         DuaRepository(
             duaDao = database.duaDao(),
             feedbackDao = database.feedbackDao(),
             usageAndSyncDao = database.usageAndSyncDao(),
             prefsRepo = prefsRepository,
+            memoryRepository = aiMemoryRepository,
         )
     }
 
@@ -85,6 +102,30 @@ class AdaptiveDuaApplication : Application() {
             prefsRepo = prefsRepository,
             localEngine = recommendationEngine,
             aiProvider = aiProvider,
+            memoryRepository = aiMemoryRepository,
+        )
+    }
+
+    val aiSearchRepository: AiSearchRepository by lazy {
+        AiSearchRepository(
+            duaRepository = duaRepository,
+            memoryRepository = aiMemoryRepository,
+            searchCacheDao = database.aiSearchCacheDao(),
+            prefsRepo = prefsRepository,
+            aiProvider = aiProvider,
+        )
+    }
+
+    val settingsAgentExecutor: SettingsAgentExecutor by lazy {
+        SettingsAgentExecutor(
+            gateway = AndroidSettingsAgentGateway(
+                appContext = this,
+                prefsRepo = prefsRepository,
+                duaRepo = duaRepository,
+                recommendationRepo = recommendationRepository,
+                memoryRepo = aiMemoryRepository,
+                chatRepo = aiChatRepository,
+            ),
         )
     }
 
@@ -99,11 +140,12 @@ class AdaptiveDuaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         WidgetRefreshScheduler.cancelLegacyWork(this)
-        WidgetRefreshScheduler.ensureRotationIfWidgetsExist(this)
         WidgetRefreshScheduler.ensureUmmahApiSyncScheduled(this)
         val isRobolectric = android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
         appScope.launch {
             runCatching {
+                val interval = prefsRepository.getRefreshIntervalMinutesSnapshot()
+                WidgetRefreshScheduler.ensureRotationIfWidgetsExist(this@AdaptiveDuaApplication, interval)
                 duaRepository.ensureSeededIfFirstLaunch()
                 if (!isRobolectric) {
                     ummahApiRepository.syncFullCatalogIfStale()

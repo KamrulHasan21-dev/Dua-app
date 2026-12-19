@@ -124,6 +124,7 @@ fun WidgetCustomizeScreen(
     onSetBackgroundAlpha: (Float) -> Unit,
     onSetCornerRadius: (Float) -> Unit,
     onToggleShowTitle: (Boolean) -> Unit,
+    onToggleShowCountdown: (Boolean) -> Unit = {},
     onSetBackgroundMode: (BackgroundUpdateMode) -> Unit,
     onSetDynamicBackgroundMode: (BackgroundUpdateMode) -> Unit,
     onSetAutoChangeBackgroundWithDua: (Boolean) -> Unit,
@@ -327,6 +328,7 @@ fun WidgetCustomizeScreen(
                             onToggleShowPronunciation = onToggleShowPronunciation,
                             onToggleShowEnglish = onToggleShowEnglish,
                             onToggleShowTitle = onToggleShowTitle,
+                            onToggleShowCountdown = onToggleShowCountdown,
                             onOpenFontPicker = { showFontDialog = true },
                             onSetTextSize = onSetTextSize,
                             onOpenDesignTab = { onSelectTab(CustomizeTab.DESIGN) },
@@ -475,6 +477,7 @@ private fun ContentSettingsSection(
     onToggleShowPronunciation: (Boolean) -> Unit,
     onToggleShowEnglish: (Boolean) -> Unit,
     onToggleShowTitle: (Boolean) -> Unit,
+    onToggleShowCountdown: (Boolean) -> Unit,
     onOpenFontPicker: () -> Unit,
     onSetTextSize: (Float) -> Unit,
     onOpenDesignTab: () -> Unit,
@@ -536,6 +539,19 @@ private fun ContentSettingsSection(
                     checked = cfg.showTitle,
                     onCheckedChange = onToggleShowTitle,
                     testTag = "toggle_show_title",
+                )
+                HorizontalDivider(color = adaptiveColors.border)
+                ToggleRow(
+                    label = "কাউন্টডাউন দেখান",
+                    checked = cfg.showCountdown,
+                    onCheckedChange = onToggleShowCountdown,
+                    testTag = "toggle_show_countdown",
+                )
+                Text(
+                    text = "ছোট (২×২) উইজেটে জায়গা বাঁচাতে কাউন্টডাউন স্বয়ংক্রিয়ভাবে লুকানো থাকে।",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
                 )
             }
         }
@@ -1018,7 +1034,7 @@ private fun AiAndScheduleSettingsSection(
                 Text("স্বয়ংক্রিয় উইজেট রোটেশন", style = MaterialTheme.typography.titleSmall)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "প্রতি ~২০ মিনিটে দোয়া পরিবর্তন হয় (সিস্টেম সময় একটু আগে-পরে করতে পারে)। কেবল ব্যাটারি লো না থাকলে অফলাইনে স্বয়ংক্রিয়ভাবে চলে।",
+                    "প্রতি ~${cfg.refreshIntervalMinutes} মিনিটে দোয়া পরিবর্তন হয় (সিস্টেম সময় একটু আগে-পরে করতে পারে)। কেবল ব্যাটারি লো না থাকলে অফলাইনে স্বয়ংক্রিয়ভাবে চলে।",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

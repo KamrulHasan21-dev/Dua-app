@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Layers
@@ -88,6 +90,7 @@ fun HomeScreen(
     onNavigateLibrary: () -> Unit,
     onNavigateFavorites: () -> Unit,
     onNavigateSettings: () -> Unit,
+    onNavigateAiChat: () -> Unit = {},
     onCycleCardPage: () -> Unit,
     onSelectCardPage: (Int) -> Unit,
     onLike: () -> Unit,
@@ -425,6 +428,65 @@ fun HomeScreen(
                         testTag = "quick_action_favorites",
                         modifier = Modifier.weight(1f),
                     )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                val aiChatInteraction = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = onNavigateAiChat,
+                    interactionSource = aiChatInteraction,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp)
+                        .pressScale(animationsEnabled, aiChatInteraction)
+                        .testTag("home_ai_chat_button"),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "AI চ্যাট",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "পছন্দ শেখান বা কথা বলেই সেটিংস বদলান",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "AI চ্যাট খুলুন",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))

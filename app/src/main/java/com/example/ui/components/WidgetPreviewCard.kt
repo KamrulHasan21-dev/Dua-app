@@ -558,6 +558,22 @@ fun LiveWidgetPreviewCard(
                         )
                     }
 
+                    if (spec.showCountdownRow) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val previewMinutes = config.refreshIntervalMinutes.coerceIn(15, 1440)
+                        Text(
+                            text = "পরবর্তী দোয়া ~ ${previewMinutes}:00",
+                            color = textColor.copy(alpha = 0.80f),
+                            fontFamily = selectedFont,
+                            fontSize = 9.sp,
+                            textAlign = align,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(spec.countdownRowHeightDp.dp),
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(2.dp))
 
                     if (spec.showBottomActions) {

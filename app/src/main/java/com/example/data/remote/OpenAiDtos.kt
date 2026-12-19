@@ -38,3 +38,46 @@ data class AiSelectionPayload(
 data class AiTranslationPayload(
     @Json(name = "translation") val translation: String? = null,
 )
+
+@JsonClass(generateAdapter = true)
+data class AiSearchPayload(
+    @Json(name = "results") val results: List<AiSearchItemDto>? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AiSearchItemDto(
+    @Json(name = "id") val id: String? = null,
+    @Json(name = "reason") val reason: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AiChatAgentPayload(
+    @Json(name = "reply") val reply: String? = null,
+    @Json(name = "memory_updates") val memoryUpdates: List<AiMemoryUpdateDto>? = null,
+    @Json(name = "actions") val actions: List<AiAgentActionDto>? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AiMemoryUpdateDto(
+    @Json(name = "op") val op: String? = null,
+    @Json(name = "type") val type: String? = null,
+    @Json(name = "text") val text: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AiAgentActionDto(
+    @Json(name = "name") val name: String? = null,
+    @Json(name = "minutes") val minutes: Int? = null,
+    @Json(name = "enabled") val enabled: Boolean? = null,
+    @Json(name = "startHHmm") val startHHmm: String? = null,
+    @Json(name = "endHHmm") val endHHmm: String? = null,
+    @Json(name = "arabic") val arabic: Boolean? = null,
+    @Json(name = "pronunciation") val pronunciation: Boolean? = null,
+    @Json(name = "bengali") val bengali: Boolean? = null,
+    @Json(name = "english") val english: Boolean? = null,
+    @Json(name = "mode") val mode: String? = null,
+    @Json(name = "id") val id: String? = null,
+    @Json(name = "visible") val visible: Boolean? = null,
+    @Json(name = "type") val type: String? = null,
+    @Json(name = "text") val text: String? = null,
+)

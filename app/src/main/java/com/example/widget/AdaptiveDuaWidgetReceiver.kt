@@ -8,14 +8,21 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import com.example.worker.WidgetRefreshScheduler
 
 internal object WidgetReceiverLifecycleHelper {
+    private fun savedIntervalMinutes(context: Context): Int {
+        val app = context.applicationContext as? com.example.AdaptiveDuaApplication ?: return com.example.worker.RotationScheduler.DEFAULT_INTERVAL_MINUTES
+        return runCatching {
+            kotlinx.coroutines.runBlocking { app.prefsRepository.getRefreshIntervalMinutesSnapshot() }
+        }.getOrDefault(com.example.worker.RotationScheduler.DEFAULT_INTERVAL_MINUTES)
+    }
+
     fun onWidgetEnabled(context: Context) {
         WidgetRefreshScheduler.cancelLegacyWork(context)
-        WidgetRefreshScheduler.scheduleRotation(context)
+        WidgetRefreshScheduler.scheduleRotation(context, savedIntervalMinutes(context))
         WidgetRefreshScheduler.ensureUmmahApiSyncScheduled(context)
     }
 
     fun onWidgetUpdated(context: Context) {
-        WidgetRefreshScheduler.ensureRotationIfWidgetsExist(context)
+        WidgetRefreshScheduler.ensureRotationIfWidgetsExist(context, savedIntervalMinutes(context))
     }
 
     fun onWidgetDisabled(context: Context) {

@@ -14,6 +14,7 @@ import android.graphics.Typeface
 import android.graphics.text.LineBreaker
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristic
@@ -22,6 +23,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.util.DisplayMetrics
 import android.util.TypedValue
+import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -38,6 +40,7 @@ import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
@@ -130,6 +133,8 @@ data class WidgetLayoutSpec(
     val headerHeightDp: Float = 24f,
     val bottomBarHeightDp: Float = 24f,
     val showAiNotice: Boolean = false,
+    val showCountdownRow: Boolean = false,
+    val countdownRowHeightDp: Float = 15f,
 ) {
     companion object {
         fun fromSize(
@@ -277,6 +282,10 @@ object WidgetTextFitter {
         val widgetHeightPx = dpToPx(h, dm)
         val barHeightDp = if (tier == ResponsiveWidgetTier.COMPACT) 22f else 24f
         val bottomBarHeightPx = dpToPx(barHeightDp, dm)
+        val showCountdownEffective = config.showCountdown && tier != ResponsiveWidgetTier.COMPACT
+        val countdownRowHeightDp = if (showCountdownEffective) 15f else 0f
+        val countdownRowHeightPx = if (showCountdownEffective) dpToPx(countdownRowHeightDp, dm) else 0
+        val countdownSpacerPx = if (showCountdownEffective) dpToPx(2f, dm) else 0
         val headerBtnDp = if (tier == ResponsiveWidgetTier.COMPACT) 22f else 26f
         val headerSpacerPx = dpToPx(2f, dm)
         val bottomBarSpacerPx = dpToPx(2f, dm)
@@ -315,7 +324,7 @@ object WidgetTextFitter {
             (widgetWidthPx - 2 * dpToPx(hPadDp.toFloat(), dm)).coerceAtLeast(dpToPx(48f, dm))
 
         fun computeBaseAvailHeightPx(vPadDp: Int, hdrPx: Int): Int =
-            (widgetHeightPx - 2 * dpToPx(vPadDp.toFloat(), dm) - hdrPx - headerSpacerPx - bottomBarSpacerPx - bottomBarHeightPx)
+            (widgetHeightPx - 2 * dpToPx(vPadDp.toFloat(), dm) - hdrPx - headerSpacerPx - countdownSpacerPx - countdownRowHeightPx - bottomBarSpacerPx - bottomBarHeightPx)
                 .coerceAtLeast(dpToPx(16f, dm))
 
         fun measureCandidates(
@@ -621,6 +630,8 @@ object WidgetTextFitter {
             headerHeightDp = headerPx / density,
             bottomBarHeightDp = barHeightDp,
             showAiNotice = showAiNotice,
+            showCountdownRow = showCountdownEffective,
+            countdownRowHeightDp = countdownRowHeightDp,
         )
 
         val accessible = finalSections
@@ -896,6 +907,13 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
         )
         val dua = recommendation?.dua
         val latestReaction = dua?.let { app.duaRepository.getLatestReactionForDua(it.id) }
+        val nextRotationAt = app.prefsRepository.getNextRotationAtSnapshot().let { saved ->
+            if (saved > 0L) saved else {
+                val last = app.prefsRepository.getLastRotationAtSnapshot()
+                val base = if (last > 0L) last else System.currentTimeMillis()
+                base + config.refreshIntervalMinutes.coerceIn(15, 1440) * 60_000L
+            }
+        }
         val sourcePhotoBitmap = withContext(Dispatchers.IO) {
             if (config.backgroundType == WidgetBackgroundType.SCENIC_TWILIGHT ||
                 config.backgroundType == WidgetBackgroundType.SCENIC_DAWN ||
@@ -913,6 +931,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                 config = config,
                 latestReaction = latestReaction,
                 sourcePhotoBitmap = sourcePhotoBitmap,
+                nextRotationAtMs = nextRotationAt,
             )
         }
     }
@@ -930,6 +949,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
         config: WidgetConfig,
         latestReaction: String?,
         sourcePhotoBitmap: Bitmap?,
+        nextRotationAtMs: Long = 0L,
     ) {
         val context = LocalContext.current
         val size = LocalSize.current
@@ -1214,6 +1234,65 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                                 ),
                                 maxLines = 1,
                             )
+                        }
+                    }
+
+                    // 3b. Optional Countdown Footer (hidden automatically on 2x2 COMPACT tier)
+                    if (spec.showCountdownRow) {
+                        Spacer(modifier = GlanceModifier.height(2.dp))
+                        val nowMs = System.currentTimeMillis()
+                        val remainingMs = nextRotationAtMs - nowMs
+                        val countdownColor = textColor.copy(alpha = 0.80f)
+                        val countdownArgb = android.graphics.Color.argb(
+                            (0.82f * 255).roundToInt(),
+                            android.graphics.Color.red(config.textColorHex.toInt()),
+                            android.graphics.Color.green(config.textColorHex.toInt()),
+                            android.graphics.Color.blue(config.textColorHex.toInt()),
+                        )
+                        Row(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .height(spec.countdownRowHeightDp.dp),
+                            verticalAlignment = Alignment.Vertical.CenterVertically,
+                            horizontalAlignment = horizontalGlanceAlignment,
+                        ) {
+                            Text(
+                                text = "পরবর্তী দোয়া ~ ",
+                                style = TextStyle(
+                                    color = ColorProvider(countdownColor),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    fontFamily = glanceFontFamily,
+                                ),
+                                maxLines = 1,
+                            )
+                            if (remainingMs > 0L) {
+                                val chronometerViews = RemoteViews(
+                                    context.packageName,
+                                    R.layout.widget_countdown_chronometer,
+                                ).apply {
+                                    setChronometerCountDown(R.id.widget_countdown_chronometer, true)
+                                    setChronometer(
+                                        R.id.widget_countdown_chronometer,
+                                        SystemClock.elapsedRealtime() + remainingMs,
+                                        "%s",
+                                        true,
+                                    )
+                                    setTextColor(R.id.widget_countdown_chronometer, countdownArgb)
+                                }
+                                AndroidRemoteViews(remoteViews = chronometerViews)
+                            } else {
+                                Text(
+                                    text = "শীঘ্রই বদলাবে",
+                                    style = TextStyle(
+                                        color = ColorProvider(countdownColor),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = glanceFontFamily,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
 

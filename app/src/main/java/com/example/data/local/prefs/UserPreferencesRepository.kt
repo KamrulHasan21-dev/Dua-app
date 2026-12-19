@@ -34,6 +34,7 @@ class UserPreferencesRepository(
         val ACTIVE_SOURCE = stringPreferencesKey("active_source")
         val WIDGET_REVISION = longPreferencesKey("widget_revision")
         val LAST_ROTATION_AT = longPreferencesKey("w_last_rotation_at")
+        val NEXT_ROTATION_AT = longPreferencesKey("w_next_rotation_at")
 
         // Widget config
         val SHOW_ARABIC = booleanPreferencesKey("w_show_arabic")
@@ -60,9 +61,17 @@ class UserPreferencesRepository(
         val BG_MODE = stringPreferencesKey("w_bg_mode")
         val MANUAL_CATEGORY = stringPreferencesKey("w_manual_category")
         val REFRESH_INTERVAL_MIN = intPreferencesKey("w_refresh_interval_min")
+        val SHOW_COUNTDOWN = booleanPreferencesKey("w_show_countdown")
         val ACTIVE_BG_ID = stringPreferencesKey("w_active_bg_id")
         val DYNAMIC_BG_MODE = stringPreferencesKey("w_dynamic_bg_mode")
         val AUTO_CHANGE_BG_WITH_DUA = booleanPreferencesKey("w_auto_change_bg_with_dua")
+
+        // Compact AI-managed sleep schedule (no old bedtime card)
+        val SLEEP_ENABLED = booleanPreferencesKey("s_sleep_enabled")
+        val SLEEP_START_HHMM = stringPreferencesKey("s_sleep_start_hhmm")
+        val SLEEP_END_HHMM = stringPreferencesKey("s_sleep_end_hhmm")
+        val AI_SET_INTERVAL = booleanPreferencesKey("s_ai_set_interval")
+        val AI_SET_SLEEP = booleanPreferencesKey("s_ai_set_sleep")
 
         // Personal context (kept readable for backward-compatible .adbak backup restore)
         val ROUTINE_NOTE = stringPreferencesKey("ctx_routine_note")
@@ -132,6 +141,18 @@ class UserPreferencesRepository(
         prefs[Keys.ACTIVE_SOURCE] ?: "LOCAL"
     }
 
+    val nextRotationAt: Flow<Long> = context.adaptiveDuaDataStore.data.map { prefs ->
+        prefs[Keys.NEXT_ROTATION_AT] ?: 0L
+    }
+
+    val sleepSchedule: Flow<SleepScheduleConfig> = context.adaptiveDuaDataStore.data.map { prefs ->
+        mapSleepSchedule(prefs)
+    }
+
+    val aiManagedMeta: Flow<AiManagedSettingsMeta> = context.adaptiveDuaDataStore.data.map { prefs ->
+        mapAiManagedMeta(prefs)
+    }
+
     suspend fun isSeedInitialized(): Boolean =
         context.adaptiveDuaDataStore.data.first()[Keys.SEED_INITIALIZED] ?: false
 
@@ -176,8 +197,81 @@ class UserPreferencesRepository(
     suspend fun getLastRotationAtSnapshot(): Long =
         context.adaptiveDuaDataStore.data.first()[Keys.LAST_ROTATION_AT] ?: 0L
 
+    suspend fun getNextRotationAtSnapshot(): Long =
+        context.adaptiveDuaDataStore.data.first()[Keys.NEXT_ROTATION_AT] ?: 0L
+
+    suspend fun getRefreshIntervalMinutesSnapshot(): Int =
+        (context.adaptiveDuaDataStore.data.first()[Keys.REFRESH_INTERVAL_MIN] ?: 20).coerceIn(15, 1440)
+
+    suspend fun getSleepScheduleSnapshot(): SleepScheduleConfig =
+        mapSleepSchedule(context.adaptiveDuaDataStore.data.first())
+
+    suspend fun getAiManagedMetaSnapshot(): AiManagedSettingsMeta =
+        mapAiManagedMeta(context.adaptiveDuaDataStore.data.first())
+
     suspend fun saveLastRotationAt(timestampMs: Long) {
-        context.adaptiveDuaDataStore.edit { it[Keys.LAST_ROTATION_AT] = timestampMs }
+        context.adaptiveDuaDataStore.edit { prefs ->
+            val interval = (prefs[Keys.REFRESH_INTERVAL_MIN] ?: 20).coerceIn(15, 1440)
+            prefs[Keys.LAST_ROTATION_AT] = timestampMs
+            prefs[Keys.NEXT_ROTATION_AT] = timestampMs + interval * 60_000L
+        }
+    }
+
+    suspend fun saveNextRotationAt(timestampMs: Long) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.NEXT_ROTATION_AT] = timestampMs
+        }
+    }
+
+    suspend fun saveRefreshIntervalMinutes(minutes: Int, setByAi: Boolean? = null) {
+        val safe = minutes.coerceIn(15, 1440)
+        val now = System.currentTimeMillis()
+        context.adaptiveDuaDataStore.edit { prefs ->
+            val last = prefs[Keys.LAST_ROTATION_AT]?.takeIf { it > 0L } ?: now
+            prefs[Keys.REFRESH_INTERVAL_MIN] = safe
+            prefs[Keys.NEXT_ROTATION_AT] = if (last + safe * 60_000L > now) {
+                last + safe * 60_000L
+            } else {
+                now + safe * 60_000L
+            }
+            if (setByAi != null) {
+                prefs[Keys.AI_SET_INTERVAL] = setByAi
+            }
+            prefs[Keys.WIDGET_REVISION] = (prefs[Keys.WIDGET_REVISION] ?: 0L) + 1L
+        }
+    }
+
+    suspend fun saveShowCountdown(visible: Boolean) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.SHOW_COUNTDOWN] = visible
+            prefs[Keys.WIDGET_REVISION] = (prefs[Keys.WIDGET_REVISION] ?: 0L) + 1L
+        }
+    }
+
+    suspend fun saveSleepSchedule(schedule: SleepScheduleConfig, setByAi: Boolean? = null) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.SLEEP_ENABLED] = schedule.enabled
+            prefs[Keys.SLEEP_START_HHMM] = schedule.startHHmm
+            prefs[Keys.SLEEP_END_HHMM] = schedule.endHHmm
+            if (setByAi != null) {
+                prefs[Keys.AI_SET_SLEEP] = setByAi
+            }
+        }
+    }
+
+    suspend fun resetSleepSchedule() {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.SLEEP_ENABLED] = false
+            prefs[Keys.SLEEP_START_HHMM] = "22:30"
+            prefs[Keys.SLEEP_END_HHMM] = "05:30"
+            prefs[Keys.AI_SET_SLEEP] = false
+        }
+    }
+
+    suspend fun resetAiIntervalFlag() {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.AI_SET_INTERVAL] = false
+        }
     }
 
     suspend fun saveThemeMode(mode: AppThemeMode) {
@@ -213,7 +307,8 @@ class UserPreferencesRepository(
             prefs[Keys.CORNER_RADIUS_DP] = config.cornerRadiusDp
             prefs[Keys.BG_MODE] = config.backgroundMode.key
             prefs[Keys.MANUAL_CATEGORY] = config.manualCategory
-            prefs[Keys.REFRESH_INTERVAL_MIN] = config.refreshIntervalMinutes
+            prefs[Keys.REFRESH_INTERVAL_MIN] = config.refreshIntervalMinutes.coerceIn(15, 1440)
+            prefs[Keys.SHOW_COUNTDOWN] = config.showCountdown
             prefs[Keys.ACTIVE_BG_ID] = config.activeBackgroundId
             prefs[Keys.DYNAMIC_BG_MODE] = config.dynamicBackgroundMode.key
             prefs[Keys.AUTO_CHANGE_BG_WITH_DUA] = config.autoChangeBackgroundWithDua
@@ -361,10 +456,22 @@ class UserPreferencesRepository(
         cornerRadiusDp = prefs[Keys.CORNER_RADIUS_DP] ?: 22f,
         backgroundMode = BackgroundUpdateMode.fromKey(prefs[Keys.BG_MODE]),
         manualCategory = prefs[Keys.MANUAL_CATEGORY] ?: "Morning",
-        refreshIntervalMinutes = prefs[Keys.REFRESH_INTERVAL_MIN] ?: 60,
+        refreshIntervalMinutes = (prefs[Keys.REFRESH_INTERVAL_MIN] ?: 20).coerceIn(15, 1440),
+        showCountdown = prefs[Keys.SHOW_COUNTDOWN] ?: true,
         activeBackgroundId = prefs[Keys.ACTIVE_BG_ID] ?: "bg_scenic_twilight",
         dynamicBackgroundMode = BackgroundUpdateMode.fromKey(prefs[Keys.DYNAMIC_BG_MODE]),
         autoChangeBackgroundWithDua = prefs[Keys.AUTO_CHANGE_BG_WITH_DUA] ?: true,
+    )
+
+    private fun mapSleepSchedule(prefs: Preferences): SleepScheduleConfig = SleepScheduleConfig(
+        enabled = prefs[Keys.SLEEP_ENABLED] ?: false,
+        startHHmm = prefs[Keys.SLEEP_START_HHMM] ?: "22:30",
+        endHHmm = prefs[Keys.SLEEP_END_HHMM] ?: "05:30",
+    )
+
+    private fun mapAiManagedMeta(prefs: Preferences): AiManagedSettingsMeta = AiManagedSettingsMeta(
+        intervalSetByAi = prefs[Keys.AI_SET_INTERVAL] ?: false,
+        sleepSetByAi = prefs[Keys.AI_SET_SLEEP] ?: false,
     )
 
     private fun mapPersonalContext(prefs: Preferences): PersonalContextConfig = PersonalContextConfig(

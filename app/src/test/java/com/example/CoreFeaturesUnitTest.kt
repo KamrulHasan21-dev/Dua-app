@@ -75,7 +75,8 @@ class CoreFeaturesUnitTest {
         assertFalse(subsetSpec.showPronunciation)
         assertTrue(subsetSpec.showEnglish)
 
-        val medium = WidgetLayoutSpec.fromSize(context, DpSize(240.dp, 130.dp), cfg)
+        val mediumCfgNoCountdown = cfg.copy(showCountdown = false)
+        val medium = WidgetLayoutSpec.fromSize(context, DpSize(240.dp, 130.dp), mediumCfgNoCountdown)
         assertEquals(ResponsiveWidgetTier.MEDIUM, medium.tier)
         assertTrue(medium.showLikeDislikeControls)
         assertFalse(medium.showSourceReference)
@@ -93,7 +94,7 @@ class CoreFeaturesUnitTest {
             bengaliMeaning = "হে আল্লাহ! আপনি আমার প্রতিপালক, আপনি ছাড়া কোনো সত্য উপাস্য নেই। আপনি আমাকে সৃষ্টি করেছেন এবং আমি আপনার বান্দা। আমি আমার সাধ্যমতো আপনার অঙ্গীকার ও প্রতিশ্রুতির ওপর রয়েছি। আমি আমার কৃতকর্মের অনিষ্ট থেকে আপনার কাছে আশ্রয় প্রার্থনা করছি।",
             englishTranslation = "O Allah, You are my Lord, none has the right to be worshipped except You. You created me and I am Your servant, and I abide to Your covenant and promise as best I can.",
         )
-        val longMedium = WidgetLayoutSpec.fromSize(context, DpSize(240.dp, 130.dp), cfg, longDua)
+        val longMedium = WidgetLayoutSpec.fromSize(context, DpSize(240.dp, 130.dp), mediumCfgNoCountdown, longDua)
         assertTrue("Long dua reduces Arabic font size to fit cleanly", longMedium.arabicFontSizeSp < medium.arabicFontSizeSp)
         assertTrue("Long dua marks overflow when full text exceeds widget bounds", longMedium.isContentOverflowing)
         assertTrue(longMedium.arabicMaxLines >= 1)

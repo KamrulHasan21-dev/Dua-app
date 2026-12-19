@@ -11,12 +11,12 @@ import com.example.widget.WidgetPinHelper
 import java.util.concurrent.TimeUnit
 
 object WidgetRefreshScheduler {
-    const val ROTATION_WORK_NAME = "dua_rotation"
+    const val ROTATION_WORK_NAME = RotationScheduler.ROTATION_WORK_NAME
     const val LEGACY_PERIODIC_WORK_NAME = "adaptive_dua_periodic_widget_refresh"
     const val LEGACY_ONE_TIME_WORK_NAME = "adaptive_dua_random_interval_refresh"
     const val UMMAH_API_SYNC_WORK_NAME = "adaptive_dua_ummah_api_sync"
 
-    const val ROTATION_INTERVAL_MINUTES = 20L
+    const val ROTATION_INTERVAL_MINUTES = RotationScheduler.DEFAULT_INTERVAL_MINUTES.toLong()
     const val ROTATION_FLEX_MINUTES = 5L
 
     private fun getWorkManager(context: Context): WorkManager {
@@ -33,30 +33,14 @@ object WidgetRefreshScheduler {
         wm.cancelUniqueWork(LEGACY_ONE_TIME_WORK_NAME)
     }
 
-    fun scheduleRotation(context: Context) {
-        val constraints = Constraints.Builder()
-            .setRequiresBatteryNotLow(true)
-            .build()
-        val request = PeriodicWorkRequestBuilder<WidgetUpdateWorker>(
-            ROTATION_INTERVAL_MINUTES,
-            TimeUnit.MINUTES,
-            ROTATION_FLEX_MINUTES,
-            TimeUnit.MINUTES,
-        )
-            .setConstraints(constraints)
-            .build()
-
-        getWorkManager(context).enqueueUniquePeriodicWork(
-            ROTATION_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            request,
-        )
+    fun scheduleRotation(context: Context, intervalMinutes: Int = RotationScheduler.DEFAULT_INTERVAL_MINUTES) {
+        RotationScheduler.enqueuePeriodicWork(context, intervalMinutes)
     }
 
-    fun ensureRotationIfWidgetsExist(context: Context) {
+    fun ensureRotationIfWidgetsExist(context: Context, intervalMinutes: Int = RotationScheduler.DEFAULT_INTERVAL_MINUTES) {
         cancelLegacyWork(context)
         if (WidgetPinHelper.getActiveWidgetCount(context) > 0) {
-            scheduleRotation(context)
+            scheduleRotation(context, intervalMinutes)
         }
     }
 

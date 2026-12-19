@@ -14,6 +14,8 @@ import com.example.data.backup.RestoreConflictStrategy
 import com.example.data.local.db.DuaSyncSourceEntity
 import com.example.data.local.db.PreferenceProfileEntity
 import com.example.data.local.prefs.AiApiSettings
+import com.example.data.local.prefs.AiManagedSettingsMeta
+import com.example.data.local.prefs.SleepScheduleConfig
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.remote.AiConnectionTestResult
 import com.example.data.repository.DuaRepository
@@ -22,8 +24,10 @@ import com.example.data.repository.RecommendationRepository
 import com.example.data.repository.UmmahApiRepository
 import com.example.data.repository.UmmahSyncOutcome
 import com.example.data.repository.UserDuaAddResult
+import com.example.domain.recommendation.SleepWindowEvaluator
 import com.example.ui.theme.AppThemeMode
 import com.example.widget.WidgetUpdater
+import com.example.worker.RotationScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +39,10 @@ import kotlinx.coroutines.withContext
 
 data class SettingsUiState(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val refreshIntervalMinutes: Int = RotationScheduler.DEFAULT_INTERVAL_MINUTES,
+    val refreshIntervalError: String? = null,
+    val sleepSchedule: SleepScheduleConfig = SleepScheduleConfig(),
+    val aiManagedMeta: AiManagedSettingsMeta = AiManagedSettingsMeta(),
     val aiProtocol: String = "OpenAI-Compatible",
     val baseUrl: String = "",
     val modelName: String = "",
@@ -74,13 +82,34 @@ class SettingsViewModel(
                 prefsRepository.themeMode,
                 prefsRepository.aiSettings,
                 duaRepository.preferenceProfiles,
-            ) { theme, ai, profiles ->
-                SettingsSnapshot(themeMode = theme, ai = ai, profiles = profiles)
+                prefsRepository.widgetConfig,
+                prefsRepository.sleepSchedule,
+                prefsRepository.aiManagedMeta,
+            ) { values ->
+                @Suppress("UNCHECKED_CAST")
+                val theme = values[0] as AppThemeMode
+                val ai = values[1] as AiApiSettings
+                @Suppress("UNCHECKED_CAST")
+                val profiles = values[2] as List<PreferenceProfileEntity>
+                val wCfg = values[3] as com.example.data.local.prefs.WidgetConfig
+                val sleep = values[4] as SleepScheduleConfig
+                val aiMeta = values[5] as AiManagedSettingsMeta
+                SettingsSnapshot(
+                    themeMode = theme,
+                    ai = ai,
+                    profiles = profiles,
+                    refreshIntervalMinutes = wCfg.refreshIntervalMinutes,
+                    sleepSchedule = sleep,
+                    aiManagedMeta = aiMeta,
+                )
             }.collect { snap ->
                 _uiState.update { state ->
                     val firstInit = state.baseUrl.isEmpty() && state.modelName.isEmpty() && !state.hasStoredApiKey
                     state.copy(
                         themeMode = snap.themeMode,
+                        refreshIntervalMinutes = snap.refreshIntervalMinutes,
+                        sleepSchedule = snap.sleepSchedule,
+                        aiManagedMeta = snap.aiManagedMeta,
                         aiProtocol = if (firstInit) snap.ai.protocol else state.aiProtocol,
                         baseUrl = if (firstInit) snap.ai.baseUrl else state.baseUrl,
                         modelName = if (firstInit) snap.ai.modelName else state.modelName,
@@ -101,6 +130,78 @@ class SettingsViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun applyRefreshInterval(rawMinutes: Int) {
+        if (rawMinutes < RotationScheduler.MIN_INTERVAL_MINUTES) {
+            _uiState.update { it.copy(refreshIntervalError = "সর্বনিম্ন ১৫ মিনিট") }
+            return
+        }
+        if (rawMinutes > RotationScheduler.MAX_INTERVAL_MINUTES) {
+            _uiState.update { it.copy(refreshIntervalError = "সর্বোচ্চ ১৪৪০ মিনিট (২৪ ঘণ্টা)") }
+            return
+        }
+        _uiState.update { it.copy(refreshIntervalError = null) }
+        viewModelScope.launch {
+            val applied = RotationScheduler.apply(
+                context = appContext,
+                minutes = rawMinutes,
+                prefsRepo = prefsRepository,
+                setByAi = false,
+            )
+            WidgetUpdater.updateAllWidgets(appContext)
+            _uiState.update {
+                it.copy(
+                    refreshIntervalMinutes = applied,
+                    statusMessage = "রিফ্রেশ সময় প্রতি ~$applied মিনিটে সেট করা হয়েছে",
+                )
+            }
+        }
+    }
+
+    fun clearRefreshIntervalError() {
+        _uiState.update { it.copy(refreshIntervalError = null) }
+    }
+
+    fun resetRefreshIntervalToDefault() {
+        viewModelScope.launch {
+            prefsRepository.resetAiIntervalFlag()
+            RotationScheduler.apply(
+                context = appContext,
+                minutes = RotationScheduler.DEFAULT_INTERVAL_MINUTES,
+                prefsRepo = prefsRepository,
+                setByAi = false,
+            )
+            WidgetUpdater.updateAllWidgets(appContext)
+            _uiState.update {
+                it.copy(
+                    refreshIntervalMinutes = RotationScheduler.DEFAULT_INTERVAL_MINUTES,
+                    refreshIntervalError = null,
+                    statusMessage = "রিফ্রেশ সময় ডিফল্ট ২০ মিনিটে রিসেট হয়েছে",
+                )
+            }
+        }
+    }
+
+    fun updateSleepSchedule(enabled: Boolean, startHHmm: String, endHHmm: String) {
+        if (!SleepWindowEvaluator.isValidHHmm(startHHmm) || !SleepWindowEvaluator.isValidHHmm(endHHmm)) {
+            _uiState.update { it.copy(statusMessage = "সময় HH:mm ফরম্যাটে দিন (যেমন 22:30)") }
+            return
+        }
+        viewModelScope.launch {
+            prefsRepository.saveSleepSchedule(
+                SleepScheduleConfig(enabled = enabled, startHHmm = startHHmm.trim(), endHHmm = endHHmm.trim()),
+                setByAi = false,
+            )
+            _uiState.update { it.copy(statusMessage = "ঘুমের শিডিউল আপডেট হয়েছে") }
+        }
+    }
+
+    fun resetSleepSchedule() {
+        viewModelScope.launch {
+            prefsRepository.resetSleepSchedule()
+            _uiState.update { it.copy(statusMessage = "ঘুমের শিডিউল রিসেট করা হয়েছে") }
         }
     }
 
@@ -401,6 +502,9 @@ class SettingsViewModel(
         val themeMode: AppThemeMode,
         val ai: AiApiSettings,
         val profiles: List<PreferenceProfileEntity>,
+        val refreshIntervalMinutes: Int,
+        val sleepSchedule: SleepScheduleConfig,
+        val aiManagedMeta: AiManagedSettingsMeta,
     )
 
     companion object {

@@ -109,7 +109,8 @@ data class WidgetConfig(
     val cornerRadiusDp: Float = 22f,
     val backgroundMode: BackgroundUpdateMode = BackgroundUpdateMode.AI_RECOMMENDED,
     val manualCategory: String = "Morning",
-    val refreshIntervalMinutes: Int = 60,
+    val refreshIntervalMinutes: Int = 20,
+    val showCountdown: Boolean = true,
     val activeBackgroundId: String = "bg_scenic_twilight",
     val dynamicBackgroundMode: BackgroundUpdateMode = BackgroundUpdateMode.AI_RECOMMENDED,
     val autoChangeBackgroundWithDua: Boolean = true,
@@ -127,6 +128,19 @@ data class WidgetConfig(
     fun hasAnyContentVisible(): Boolean =
         showArabic || showBengaliMeaning || showBengaliPronunciation || showEnglishTranslation
 }
+
+@Serializable
+data class SleepScheduleConfig(
+    val enabled: Boolean = false,
+    val startHHmm: String = "22:30",
+    val endHHmm: String = "05:30",
+)
+
+@Serializable
+data class AiManagedSettingsMeta(
+    val intervalSetByAi: Boolean = false,
+    val sleepSetByAi: Boolean = false,
+)
 
 @Serializable
 data class PersonalContextConfig(

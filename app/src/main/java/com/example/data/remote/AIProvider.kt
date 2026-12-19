@@ -35,11 +35,52 @@ sealed class AiTranslationResponse {
     data class Failure(val userSafeMessage: String) : AiTranslationResponse()
 }
 
+data class AiCatalogIndexItem(
+    val id: String,
+    val titleBn: String,
+    val titleEn: String,
+    val category: String,
+    val keywords: List<String>,
+) {
+    fun toCompactLine(): String =
+        "$id|$titleBn|$titleEn|$category|${keywords.joinToString(",")}"
+}
+
+data class AiSearchMatch(
+    val id: String,
+    val reason: String,
+)
+
+sealed class AiSearchResponse {
+    data class Success(val matches: List<AiSearchMatch>) : AiSearchResponse()
+    data class Failure(val userSafeMessage: String) : AiSearchResponse()
+}
+
+data class AiChatHistoryMessage(
+    val role: String, // "user" | "assistant"
+    val content: String,
+)
+
+data class AiMemoryUpdateCommand(
+    val op: String, // "add" | "remove"
+    val type: String, // like | dislike | topic | routine | style
+    val text: String,
+)
+
+sealed class AiChatAgentResponse {
+    data class Success(
+        val reply: String,
+        val memoryUpdates: List<AiMemoryUpdateCommand>,
+        val actions: List<AiAgentActionDto>,
+    ) : AiChatAgentResponse()
+
+    data class Failure(val userSafeMessage: String) : AiChatAgentResponse()
+}
+
 /**
- * Modular AI provider contract. Providers may ONLY select existing verified Dua IDs
- * (or decide to keep the current relevant verified Dua) and generate clearly-marked
- * fallback translations when a user-selected language is missing—never altering
- * source Arabic text, references, or approved human translations.
+ * Modular AI provider contract. Providers may ONLY select existing verified Dua IDs,
+ * generate clearly-marked fallback translations, return structured search suggestions,
+ * or emit strictly validated chat/settings agent JSON.
  */
 interface AIProvider {
     val protocolName: String
@@ -57,6 +98,21 @@ interface AIProvider {
         dua: DuaEntity,
         targetLanguage: TranslationTargetLanguage,
     ): AiTranslationResponse
+
+    suspend fun searchDuasWithAi(
+        config: AiApiConfig,
+        query: String,
+        catalogIndex: List<AiCatalogIndexItem>,
+        userMemoryLines: List<String> = emptyList(),
+    ): AiSearchResponse = AiSearchResponse.Failure("এই প্রোভাইডার AI সার্চ সমর্থন করে না।")
+
+    suspend fun chatWithAgent(
+        config: AiApiConfig,
+        historyLast12: List<AiChatHistoryMessage>,
+        userMemoryLines: List<String>,
+        settingsSnapshot: String,
+        catalogSummaryLines: List<String> = emptyList(),
+    ): AiChatAgentResponse = AiChatAgentResponse.Failure("এই প্রোভাইডার AI চ্যাট সমর্থন করে না।")
 
     suspend fun testConnection(config: AiApiConfig): AiConnectionTestResult
 }

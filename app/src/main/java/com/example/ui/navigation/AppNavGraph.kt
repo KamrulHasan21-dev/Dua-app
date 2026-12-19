@@ -16,6 +16,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.AdaptiveDuaApplication
+import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.DuaLibraryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
@@ -23,6 +24,7 @@ import com.example.ui.screens.WidgetCustomizeScreen
 import com.example.ui.theme.NAV_ENTER_SLIDE_SPEC
 import com.example.ui.theme.NAV_FADE_SPEC
 import com.example.ui.theme.rememberAnimationsEnabled
+import com.example.ui.viewmodel.AiChatViewModel
 import com.example.ui.viewmodel.HomeViewModel
 import com.example.ui.viewmodel.LibraryViewModel
 import com.example.ui.viewmodel.SettingsViewModel
@@ -40,6 +42,9 @@ data class DuaLibraryRoute(val favoritesOnly: Boolean = false)
 
 @Serializable
 data object SettingsRoute
+
+@Serializable
+data object AiChatRoute
 
 @Composable
 fun AdaptiveDuaNavGraph(
@@ -108,6 +113,7 @@ fun AdaptiveDuaNavGraph(
                 onNavigateLibrary = { navController.navigate(DuaLibraryRoute(favoritesOnly = false)) },
                 onNavigateFavorites = { navController.navigate(DuaLibraryRoute(favoritesOnly = true)) },
                 onNavigateSettings = { navController.navigate(SettingsRoute) },
+                onNavigateAiChat = { navController.navigate(AiChatRoute) },
                 onCycleCardPage = { vm.setActiveCardPage((state.activeCardPage + 1) % 3) },
                 onSelectCardPage = vm::setActiveCardPage,
                 onLike = vm::likeCurrentDua,
@@ -149,6 +155,7 @@ fun AdaptiveDuaNavGraph(
                 onSetBackgroundAlpha = vm::setBackgroundAlpha,
                 onSetCornerRadius = vm::setCornerRadius,
                 onToggleShowTitle = { checked -> vm.updateDraft { it.copy(showTitle = checked) } },
+                onToggleShowCountdown = vm::setShowCountdown,
                 onSetBackgroundMode = vm::setBackgroundMode,
                 onSetDynamicBackgroundMode = vm::setDynamicBackgroundMode,
                 onSetAutoChangeBackgroundWithDua = vm::setAutoChangeBackgroundWithDua,
@@ -182,6 +189,8 @@ fun AdaptiveDuaNavGraph(
                 onToggleFavorite = vm::toggleFavorite,
                 onPinToWidget = vm::pinDuaToHomeAndWidget,
                 onTranslateWithAi = vm::translateSelectedDuaWithAi,
+                onTriggerAiSearch = vm::triggerAiSearch,
+                onClearAiSearch = vm::clearAiSearch,
                 onRestoreVerifiedSeed = vm::restoreDefaultVerifiedDuas,
                 onClearStatus = vm::clearStatusMessage,
             )
@@ -194,6 +203,11 @@ fun AdaptiveDuaNavGraph(
                 state = state,
                 onBack = { navController.popBackStack() },
                 onSetThemeMode = vm::setThemeMode,
+                onApplyRefreshInterval = vm::applyRefreshInterval,
+                onClearIntervalError = vm::clearRefreshIntervalError,
+                onResetIntervalDefault = vm::resetRefreshIntervalToDefault,
+                onUpdateSleepSchedule = vm::updateSleepSchedule,
+                onResetSleepSchedule = vm::resetSleepSchedule,
                 onUpdateApiFields = { url, model, key, proto ->
                     vm.updateApiFields(baseUrl = url, modelName = model, apiKeyInput = key, protocol = proto)
                 },
@@ -211,6 +225,24 @@ fun AdaptiveDuaNavGraph(
                 onImportJsonUri = vm::importVerifiedJsonFromUri,
                 onAddUserDua = vm::addUserDua,
                 onRestoreVerifiedSeed = vm::restoreDefaultVerifiedDuas,
+                onClearStatus = vm::clearStatusMessage,
+            )
+        }
+
+        composable<AiChatRoute> {
+            val vm: AiChatViewModel = viewModel(factory = AiChatViewModel.factory(app))
+            val state by vm.uiState.collectAsStateWithLifecycle()
+            AiChatScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onOpenSettings = { navController.navigate(SettingsRoute) },
+                onSendMessage = vm::sendMessage,
+                onUndoAction = vm::undoAction,
+                onAddMemory = vm::addMemoryManual,
+                onUpdateMemory = vm::updateMemory,
+                onDeleteMemory = vm::deleteMemory,
+                onClearAllMemories = vm::clearAllMemories,
+                onClearChat = vm::clearChat,
                 onClearStatus = vm::clearStatusMessage,
             )
         }

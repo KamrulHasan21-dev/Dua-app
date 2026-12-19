@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.PushPin
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -88,6 +90,8 @@ fun DuaLibraryScreen(
     onToggleFavorite: (DuaEntity) -> Unit,
     onPinToWidget: (DuaEntity) -> Unit,
     onTranslateWithAi: (DuaEntity, TranslationTargetLanguage) -> Unit = { _, _ -> },
+    onTriggerAiSearch: (String) -> Unit = {},
+    onClearAiSearch: () -> Unit = {},
     onRestoreVerifiedSeed: () -> Unit,
     onClearStatus: () -> Unit,
 ) {
@@ -203,7 +207,48 @@ fun DuaLibraryScreen(
                         .testTag("library_search_input"),
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // AI Search chip right below search bar
+                if (text.isNotBlank() || state.aiSearchResults.isNotEmpty() || state.isAiSearching) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = state.aiSearchResults.isNotEmpty(),
+                            onClick = { onTriggerAiSearch(text) },
+                            enabled = !state.isAiSearching && text.isNotBlank(),
+                            leadingIcon = {
+                                if (state.isAiSearching) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AutoAwesome,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            },
+                            label = { Text(if (state.isAiSearching) "AI খুঁজছে..." else "AI দিয়ে খুঁজুন") },
+                            modifier = Modifier.testTag("library_ai_search_chip"),
+                        )
+                        if (state.aiSearchResults.isNotEmpty() || state.aiSearchError != null) {
+                            FilterChip(
+                                selected = false,
+                                onClick = onClearAiSearch,
+                                label = { Text("মুছুন") },
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
 
                 // Simple category filter chips
                 Row(
@@ -260,7 +305,7 @@ fun DuaLibraryScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                if (state.filteredDuas.isEmpty()) {
+                if (state.filteredDuas.isEmpty() && state.aiSearchResults.isEmpty() && !state.isAiSearching) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -284,6 +329,15 @@ fun DuaLibraryScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 textAlign = TextAlign.Center,
                             )
+                            state.aiSearchError?.let { err ->
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                             Spacer(modifier = Modifier.height(16.dp))
                             if (state.allDuas.isEmpty()) {
                                 val restoreInteraction = remember { MutableInteractionSource() }
@@ -296,11 +350,27 @@ fun DuaLibraryScreen(
                                     Text("মূল দোয়া লোড করুন")
                                 }
                             } else {
+                                if (text.isNotBlank() && !state.favoritesOnly) {
+                                    Button(
+                                        onClick = { onTriggerAiSearch(text) },
+                                        modifier = Modifier.testTag("empty_state_ai_search_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.AutoAwesome,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("AI দিয়ে খুঁজুন")
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                }
                                 val clearInteraction = remember { MutableInteractionSource() }
                                 OutlinedButton(
                                     onClick = {
                                         text = ""
                                         onClearFilters()
+                                        onClearAiSearch()
                                     },
                                     interactionSource = clearInteraction,
                                     modifier = Modifier.pressScale(animationsEnabled, clearInteraction),
@@ -318,6 +388,60 @@ fun DuaLibraryScreen(
                             .fillMaxSize()
                             .navigationBarsPadding(),
                     ) {
+                        if (state.aiSearchError != null) {
+                            item(key = "ai_search_error") {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = state.aiSearchError,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(12.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (state.aiSearchResults.isNotEmpty()) {
+                            item(key = "ai_search_header") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = if (state.aiSearchFromCache) "AI সুপারিশ (ক্যাশ)" else "AI সুপারিশ",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            items(state.aiSearchResults, key = { "ai_${it.dua.id}" }) { item ->
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    DuaLibraryCard(
+                                        dua = item.dua,
+                                        isPinned = state.manualPinnedDuaId == item.dua.id,
+                                        animationsEnabled = animationsEnabled,
+                                        onClick = { onOpenDetail(item.dua) },
+                                        onToggleFavorite = { onToggleFavorite(item.dua) },
+                                    )
+                                    Text(
+                                        text = "✦ ${item.reason}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                    )
+                                }
+                            }
+                        }
                         items(state.filteredDuas, key = { it.id }) { dua ->
                             DuaLibraryCard(
                                 dua = dua,

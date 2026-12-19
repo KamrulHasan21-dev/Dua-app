@@ -46,6 +46,7 @@ class DuaRepository(
     private val feedbackDao: FeedbackDao,
     private val usageAndSyncDao: UsageAndSyncDao,
     private val prefsRepo: UserPreferencesRepository,
+    private val memoryRepository: AiMemoryRepository? = null,
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -296,6 +297,7 @@ class DuaRepository(
                 timeSlot = "",
             ),
         )
+        memoryRepository?.recordFeedbackFavorite(dua, next)
         return next
     }
 
@@ -318,6 +320,7 @@ class DuaRepository(
                 lastUpdated = System.currentTimeMillis(),
             ),
         )
+        memoryRepository?.recordFeedbackLike(dua)
     }
 
     suspend fun recordDislike(dua: DuaEntity, timeSlot: String) {
@@ -339,6 +342,7 @@ class DuaRepository(
                 lastUpdated = System.currentTimeMillis(),
             ),
         )
+        memoryRepository?.recordFeedbackDislike(dua)
     }
 
     suspend fun logUsageEvent(

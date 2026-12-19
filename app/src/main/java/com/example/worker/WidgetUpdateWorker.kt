@@ -7,8 +7,11 @@ import com.example.AdaptiveDuaApplication
 import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.PreferenceProfileEntity
 import com.example.data.local.db.RecommendationSource
+import com.example.data.local.db.UserMemoryEntity
 import com.example.data.local.prefs.BackgroundUpdateMode
+import com.example.data.repository.UserMemoryScorer
 import com.example.domain.model.ContextTimeSlot
+import com.example.domain.recommendation.SleepWindowEvaluator
 import com.example.widget.WidgetPinHelper
 import com.example.widget.WidgetUpdater
 import kotlin.math.max
@@ -19,7 +22,7 @@ internal sealed class RotationWorkerOutcome {
     data object SkippedManualLock : RotationWorkerOutcome()
     data object SkippedTooSoon : RotationWorkerOutcome()
     data object SkippedEmptyCatalog : RotationWorkerOutcome()
-    data class Rotated(val duaId: String) : RotationWorkerOutcome()
+    data class Rotated(val duaId: String, val sleepWindowActive: Boolean = false) : RotationWorkerOutcome()
 }
 
 class WidgetUpdateWorker(
@@ -50,12 +53,14 @@ class WidgetUpdateWorker(
             val widgetConfig = app.prefsRepository.getWidgetConfigSnapshot()
             val manualPinnedId = app.prefsRepository.getManualPinnedDuaIdSnapshot()
             val lastRotationAt = app.prefsRepository.getLastRotationAtSnapshot()
+            val sleepSchedule = app.prefsRepository.getSleepScheduleSnapshot()
+            val minGapMs = RotationScheduler.computeMinGapMs(widgetConfig.refreshIntervalMinutes)
 
             return if (activeWidgetCount == 0) {
                 RotationWorkerOutcome.SkippedNoWidgets
             } else if (manualPinnedId != null || widgetConfig.backgroundMode == BackgroundUpdateMode.MANUAL) {
                 RotationWorkerOutcome.SkippedManualLock
-            } else if (nowMs - lastRotationAt < MIN_ROTATION_GAP_MS) {
+            } else if (nowMs - lastRotationAt < minGapMs) {
                 RotationWorkerOutcome.SkippedTooSoon
             } else {
                 app.duaRepository.ensureSeededIfFirstLaunch()
@@ -67,14 +72,38 @@ class WidgetUpdateWorker(
 
                 val currentActiveId = app.prefsRepository.getActiveDuaIdSnapshot()
                 val lastFiveIds = app.duaRepository.getRecentHistory(5).map { it.duaId }.toSet()
-                val pool = verifiedDuas.filter { it.id !in lastFiveIds }
-                    .ifEmpty { verifiedDuas.filter { it.id != currentActiveId } }
-                    .ifEmpty { verifiedDuas }
-
                 val profiles = app.duaRepository.getPreferenceProfiles()
-                val picked = pickNextLocalDua(pool = pool, profiles = profiles, random = random)
+                val userMemories = app.aiMemoryRepository.getAllMemories()
+
+                val inSleepWindow = sleepSchedule.enabled && SleepWindowEvaluator.isInsideWindow(
+                    nowMs = nowMs,
+                    startHHmm = sleepSchedule.startHHmm,
+                    endHHmm = sleepSchedule.endHHmm,
+                )
+
+                val candidateBase = if (inSleepWindow) {
+                    verifiedDuas.filter { SleepWindowEvaluator.isSleepCategoryDua(it) }
+                        .ifEmpty { verifiedDuas }
+                } else {
+                    verifiedDuas
+                }
+
+                val nonRecentPool = candidateBase.filter { it.id !in lastFiveIds }
+                    .ifEmpty { candidateBase.filter { it.id != currentActiveId } }
+                    .ifEmpty { candidateBase }
+
+                val picked = pickNextLocalDua(
+                    pool = nonRecentPool,
+                    profiles = profiles,
+                    memories = userMemories,
+                    random = random,
+                )
                 val slot = ContextTimeSlot.current()
-                val reason = "${slot.labelBn}ের নির্ধারিত দোয়া"
+                val reason = if (inSleepWindow) {
+                    "ঘুমের সময়ের নির্ধারিত দোয়া"
+                } else {
+                    "${slot.labelBn}ের নির্ধারিত দোয়া"
+                }
 
                 app.prefsRepository.setActiveDua(
                     duaId = picked.id,
@@ -87,6 +116,7 @@ class WidgetUpdateWorker(
                     source = RecommendationSource.LOCAL,
                     reason = reason,
                 )
+                // Updates both lastRotationAt and nextRotationAt = nowMs + interval
                 app.prefsRepository.saveLastRotationAt(nowMs)
                 app.backgroundRepository.selectAndApplyBackgroundForDua(
                     dua = picked,
@@ -96,37 +126,47 @@ class WidgetUpdateWorker(
                 if (updateWidgets) {
                     WidgetUpdater.updateAllWidgets(app)
                 }
-                RotationWorkerOutcome.Rotated(picked.id)
+                RotationWorkerOutcome.Rotated(picked.id, sleepWindowActive = inSleepWindow)
             }
         }
 
         internal fun pickNextLocalDua(
             pool: List<DuaEntity>,
             profiles: List<PreferenceProfileEntity>,
+            memories: List<UserMemoryEntity> = emptyList(),
             random: Random = Random.Default,
         ): DuaEntity {
             if (pool.size <= 1) return pool.first()
-            if (profiles.isEmpty()) {
-                return pool[random.nextInt(pool.size)]
-            }
+
+            // Heavily exclude disliked duas if non-disliked alternatives exist
+            val memResults = pool.associate { dua -> dua.id to UserMemoryScorer.scoreDua(dua, memories) }
+            val filteredPool = pool.filter { !(memResults[it.id]?.stronglyDisliked ?: false) }
+                .ifEmpty { pool }
+            if (filteredPool.size == 1) return filteredPool.first()
+
             val scoreByCategory = profiles.associate { it.category to it.score }
-            val weights = pool.map { dua ->
-                val score = scoreByCategory[dua.category] ?: 0.0
-                if (score >= 0.0) 1.0 + score * 0.5 else max(0.2, 1.0 / (1.0 - score))
+            val weights = filteredPool.map { dua ->
+                val catScore = scoreByCategory[dua.category] ?: 0.0
+                val memDelta = memResults[dua.id]?.delta ?: 0.0
+                val combined = catScore + memDelta
+                if (combined >= 0.0) {
+                    1.0 + combined * 0.6
+                } else {
+                    max(0.05, 1.0 / (1.0 - combined * 1.5))
+                }
             }
             val totalWeight = weights.sum()
             if (totalWeight <= 0.0) {
-                return pool[random.nextInt(pool.size)]
+                return filteredPool[random.nextInt(filteredPool.size)]
             }
             var target = random.nextDouble() * totalWeight
-            for (i in pool.indices) {
+            for (i in filteredPool.indices) {
                 target -= weights[i]
                 if (target <= 0.0) {
-                    return pool[i]
+                    return filteredPool[i]
                 }
             }
-            return pool.last()
+            return filteredPool.last()
         }
     }
 }
-
