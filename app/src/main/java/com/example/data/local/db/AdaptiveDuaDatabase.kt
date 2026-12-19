@@ -22,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AiChatMessageEntity::class,
         AgentActionLogEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AdaptiveDuaDatabase : RoomDatabase() {
@@ -214,6 +214,38 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE duas ADD COLUMN quranRef TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE duas ADD COLUMN audioUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE duas ADD COLUMN audioSource TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE duas ADD COLUMN sourceName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_duas_quranRef ON duas(quranRef)")
+
+                // Backfill SHA-256 contentHash and seed sourceName for existing rows
+                db.query(
+                    "SELECT id, arabicText, sourceReference, sourceAttribution, quranRef FROM duas",
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getString(0) ?: continue
+                        val arabic = cursor.getString(1).orEmpty()
+                        val ref = cursor.getString(2).orEmpty()
+                        val attribution = cursor.getString(3).orEmpty()
+                        val existingQuranRef = cursor.getString(4).orEmpty()
+                        val sha256 = DuaEntity.computeContentHash(arabic, ref)
+                        val inferredQuranRef = existingQuranRef.ifBlank {
+                            if (id == "baqarah_201_rabbana") "2:201" else ""
+                        }
+                        val sourceName = attribution.ifBlank { "Verified Seed" }
+                        db.execSQL(
+                            "UPDATE duas SET contentHash = ?, quranRef = ?, sourceName = ? WHERE id = ?",
+                            arrayOf(sha256, inferredQuranRef, sourceName, id),
+                        )
+                    }
+                }
+            }
+        }
+
         @Volatile
         private var INSTANCE: AdaptiveDuaDatabase? = null
 
@@ -230,6 +262,7 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
+                        MIGRATION_6_7,
                     )
                     .build()
                     .also { INSTANCE = it }

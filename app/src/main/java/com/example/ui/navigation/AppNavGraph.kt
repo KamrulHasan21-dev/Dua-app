@@ -17,6 +17,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.AdaptiveDuaApplication
 import com.example.ui.screens.AiChatScreen
+import com.example.ui.screens.DuaCollectionScreen
 import com.example.ui.screens.DuaLibraryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
@@ -25,6 +26,7 @@ import com.example.ui.theme.NAV_ENTER_SLIDE_SPEC
 import com.example.ui.theme.NAV_FADE_SPEC
 import com.example.ui.theme.rememberAnimationsEnabled
 import com.example.ui.viewmodel.AiChatViewModel
+import com.example.ui.viewmodel.DuaCollectionViewModel
 import com.example.ui.viewmodel.HomeViewModel
 import com.example.ui.viewmodel.LibraryViewModel
 import com.example.ui.viewmodel.SettingsViewModel
@@ -45,6 +47,9 @@ data object SettingsRoute
 
 @Serializable
 data object AiChatRoute
+
+@Serializable
+data object DuaCollectionRoute
 
 @Composable
 fun AdaptiveDuaNavGraph(
@@ -221,10 +226,22 @@ fun AdaptiveDuaNavGraph(
                 onConfirmRestoreBackup = vm::confirmRestoreBackup,
                 onDismissRestoreConfirmation = vm::dismissRestoreConfirmation,
                 onSyncUmmahApi = { vm.syncUmmahApi(force = true) },
+                onOpenDuaCollection = { navController.navigate(DuaCollectionRoute) },
                 onSyncOnlineSource = vm::syncOnlineSource,
                 onImportJsonUri = vm::importVerifiedJsonFromUri,
                 onAddUserDua = vm::addUserDua,
                 onRestoreVerifiedSeed = vm::restoreDefaultVerifiedDuas,
+                onClearStatus = vm::clearStatusMessage,
+            )
+        }
+
+        composable<DuaCollectionRoute> {
+            val vm: DuaCollectionViewModel = viewModel(factory = DuaCollectionViewModel.factory(app))
+            val state by vm.uiState.collectAsStateWithLifecycle()
+            DuaCollectionScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onSyncNow = vm::syncAllNow,
                 onClearStatus = vm::clearStatusMessage,
             )
         }

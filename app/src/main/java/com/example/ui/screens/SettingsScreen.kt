@@ -96,6 +96,7 @@ fun SettingsScreen(
     onConfirmRestoreBackup: (RestoreConflictStrategy) -> Unit,
     onDismissRestoreConfirmation: () -> Unit,
     onSyncUmmahApi: () -> Unit = {},
+    onOpenDuaCollection: () -> Unit = {},
     onSyncOnlineSource: (String, String) -> Unit = { _, _ -> },
     onImportJsonUri: (android.net.Uri) -> Unit = {},
     onAddUserDua: (String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _ -> },
@@ -579,11 +580,23 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = state.ummahSyncSummary
-                            ?: "দোয়া লাইব্রেরির জন্য UmmahAPI স্বয়ংক্রিয়ভাবে ব্যাকগ্রাউন্ডে সিঙ্ক হয়। প্রয়োজনে এখান থেকে ম্যানুয়াল সিঙ্ক বা JSON ইম্পোর্ট করতে পারবেন।",
+                            ?: "Al Quran Cloud, Quran.com v4, Hisn al-Muslim ও UmmahAPI থেকে দোয়া সংগ্রহ ও কভারেজ রিপোর্ট দেখুন।",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = onOpenDuaCollection,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_open_dua_collection_button"),
+                    ) {
+                        Icon(Icons.Outlined.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("দোয়া সংগ্রহ ও কভারেজ রিপোর্ট")
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { showSyncDialog = true },

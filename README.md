@@ -47,8 +47,8 @@ Core principles:
 - **Target / Compile SDK**: 36
 - **Language**: Kotlin
 - **UI**: Jetpack Compose + Material 3 + Jetpack Glance `1.1.1`
-- **Local Storage**: Room (SQLite via KSP, DB **v6** with `MIGRATION_1_2` -> `MIGRATION_2_3` -> `MIGRATION_3_4` -> `MIGRATION_4_5` -> `MIGRATION_5_6`) + Preferences DataStore
-- **Background Work**: WorkManager (`WidgetUpdateWorker` `"dua_rotation"` via `RotationScheduler` & `UmmahApiSyncWorker`)
+- **Local Storage**: Room (SQLite via KSP, DB **v7** with `MIGRATION_1_2` -> `MIGRATION_6_7`, no destructive migration) + Preferences DataStore
+- **Background Work**: WorkManager (`WidgetUpdateWorker` `"dua_rotation"` via `RotationScheduler`, `UmmahApiSyncWorker`, & weekly unmetered `CatalogSyncWorker`)
 - **Networking**: Retrofit + OkHttp + Moshi + Kotlinx Serialization
 - **Typography**: Inter (English), Noto Sans Bengali (Bengali), Noto Naskh Arabic (Arabic with RTL support)
 
@@ -245,11 +245,11 @@ Implemented via `BackupManager` and `BackupModels` (`.adbak` archive with `PBKDF
 
 ## Database Schema
 
-Room Database (`adaptive_dua.db`, **version 6**, `MIGRATION_1_2` -> `MIGRATION_2_3` -> `MIGRATION_3_4` -> `MIGRATION_4_5` -> `MIGRATION_5_6`):
-- `duas` (including `searchBlob` in v5 and AI translation columns in v4)
+Room Database (`adaptive_dua.db`, **version 7**, `MIGRATION_1_2` -> `MIGRATION_6_7`, no destructive migration):
+- `duas` (including `searchBlob` in v5, AI translation columns in v4, and `quranRef`, `audioUrl`, `audioSource`, `sourceName`, indexed `quranRef`, SHA-256 `contentHash` in v7)
 - `feedback_events`, `recommendation_history`, `preference_profile`
 - `backgrounds`, `usage_events`, `dua_sync_sources`, `ummah_categories`
-- **New in v6**: `ai_search_cache` (7-day TTL), `user_memory` (local-only AI preferences/feedback), `ai_chat_messages` (latest 200), and `agent_action_log` (audit & undo snapshots)
+- **v6**: `ai_search_cache` (7-day TTL), `user_memory` (local-only AI preferences/feedback), `ai_chat_messages` (latest 200), and `agent_action_log` (audit & undo snapshots)
 
 ---
 
@@ -265,9 +265,21 @@ Room Database (`adaptive_dua.db`, **version 6**, `MIGRATION_1_2` -> `MIGRATION_2
 
 ---
 
-## Primary Islamic API (UmmahAPI), Sync & Caching
+## Multi-Source Islamic Data Catalog & Coverage Report
 
-- Syncs `https://ummahapi.com` (`GET /api/duas`, categories, random, search, category, by ID) into Room with SHA-256 checksum deduplication and `ENGLISH_ONLY` vs `BENGALI_APPROVED` labeling.
+All free Islamic data sources implement `DuaSource { suspend fun fetch(): List<DuaDto> }` with 15-second OkHttp timeouts, retry with exponential backoff, and defensive Moshi parsing (nullable fields, ignore unknown keys, UTF-8 BOM stripping). One failing provider never blocks the others; errors are recorded in `dua_sync_sources`.
+
+- **Al Quran Cloud** (`https://api.alquran.cloud/v1`): `/ayah/{surah}:{ayah}/editions/quran-uthmani,bn.bengali,en.sahih,ar.alafasy` — primary Arabic Uthmani, Bengali, English, and Mishary Alafasy audio URLs for curated references in `assets/quran_duas.json` (75+ Rabbana, Rabbi, and core Quranic prayers).
+- **Quran.com API v4** (`https://api.quran.com/api/v4`): `/verses/by_key/{ref}?fields=text_uthmani&translations=161,20&audio=7` — second source & automatic fallback for missing Quranic verses (normalizes relative audio URLs and strips HTML footnotes).
+- **Hisn al-Muslim API** (`https://www.hisnmuslim.com/api/{lang}/{id}.json`): English primary (`en`), optional Bengali (`bn`, skipped gracefully if unavailable), keyed by `hisn:{chapter}:{index}` with audio URLs stored.
+- **UmmahAPI** (`https://ummahapi.com/api/duas`): Existing primary Hadith/general dua API wrapped in `UmmahApiDuaSource`.
+
+**Merge & Upsert-Only Guarantees (`DuaMergeEngine`)**:
+- Stable keys: `quranRef` (e.g. `"2:201"`) or `"hisn:{chapter}:{index}"`. Multiple sources matching the same key merge into **one** dua (prioritizing Quran API Arabic, approved Seed/API Bengali, best audio URL, and combined `sourceName`), rebuilding `searchBlob` and computing **SHA-256** `contentHash` (replacing `String.hashCode()`).
+- Upsert-only: never deletes duas, never removes bundled seed duas, and never overwrites user fields (`isFavorite`, `createdAt`, AI translations).
+- Audio URLs are **stored only** (no playback added in this release).
+- **Weekly Background Sync (`CatalogSyncWorker`)**: Runs weekly via WorkManager (`NetworkType.UNMETERED`, `requiresBatteryNotLow = true`), completely separate from `WidgetUpdateWorker`.
+- **Settings > "দোয়া সংগ্রহ" (`DuaCollectionScreen`)**: Shows per-source status (last sync, count, last error), **`"এখনই সিঙ্ক করুন"`**, and the **Coverage Report** (total duas, Quranic duas count, with/without audio URL, Hisn chapters covered, verified/unverified split).
 
 ---
 
@@ -310,3 +322,10 @@ Workflow `.github/workflows/android-build.yml` runs JDK 21 + API 36 unit/Robolec
 - **AI Semantic Search (`AiSearchRepository`)**: Kept instant local search; added `"AI দিয়ে খুঁজুন"` chip, empty-state auto-offer, compact catalog index (`<=150` else top `100`, no full texts), strict Moshi validation dropping unknown IDs, `"AI সুপারিশ"` section, and 7-day Room cache (`ai_search_cache`).
 - **AI Chat & Local-Only Continuous Learning (`AiChatScreen`, `AiMemoryRepository`)**: Added `"AI চ্যাট"` screen, last-200 message history, `user_memory` table updated from chat & like/dislike/favorite feedback, local-only `"AI যা শিখেছে"` editor (edit/delete/`"সব মুছুন"`), and `UserMemoryScorer` integrated into offline rotation and recommendations.
 - **Whitelisted Settings Agent (`SettingsAgentExecutor`)**: Added strict 9-action whitelist with validation, confirmation chips with `"পূর্বাবস্থায়"` undo, `agent_action_log` viewer (last 20), past-midnight-safe local `SleepWindowEvaluator` in `WidgetUpdateWorker`, and read-only `"AI সেট করা সেটিংস"` card in Settings.
+
+### v1.7.0 (Multi-Source Islamic Catalog, Audio URL Storage, SHA-256 & Coverage Report)
+- **Independent `DuaSource` Integrations**: Added `AlQuranCloudDuaSource`, `QuranComDuaSource` (fallback + HTML stripping), `HisnAlMuslimDuaSource` (BOM-safe, `en` + optional `bn`), and `UmmahApiDuaSource` with 15s timeouts and retry/backoff.
+- **Curated Quranic Prayers**: Added `assets/quran_duas.json` (75+ authentic `surah:ayah` references for Rabbana, Rabbi, and core prayers) parsed via `QuranDuaRefLoader`.
+- **Room v7 (`MIGRATION_6_7`) & SHA-256 `contentHash`**: Added `quranRef` (indexed), `audioUrl`, `audioSource`, and `sourceName`; replaced `String.hashCode()` with SHA-256 and backfilled existing rows non-destructively.
+- **Upsert-Only `DuaMergeEngine` & Weekly Sync**: Merged multi-source records by stable key without deleting rows or overwriting favorites/user data, rebuilt `searchBlob`, and scheduled weekly unmetered `CatalogSyncWorker`.
+- **Settings > "দোয়া সংগ্রহ" & Source Attribution**: Added coverage report card, per-source status cards, `"এখনই সিঙ্ক করুন"` button, and source/unverified/audio labels across `DuaLibraryScreen` and `DuaDetailBottomSheet`.

@@ -7,10 +7,17 @@ import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.remote.AIProvider
 import com.example.data.remote.OpenAiCompatibleProvider
 import com.example.data.remote.UmmahApiClient
+import com.example.data.remote.sources.AlQuranCloudDuaSource
+import com.example.data.remote.sources.HisnAlMuslimDuaSource
+import com.example.data.remote.sources.QuranComDuaSource
+import com.example.data.remote.sources.QuranDuaRefLoader
+import com.example.data.remote.sources.SourceHttpHelper
+import com.example.data.remote.sources.UmmahApiDuaSource
 import com.example.data.repository.AiChatRepository
 import com.example.data.repository.AiMemoryRepository
 import com.example.data.repository.AiSearchRepository
 import com.example.data.repository.BackgroundRepository
+import com.example.data.repository.CatalogSyncRepository
 import com.example.data.repository.DuaRepository
 import com.example.data.repository.RecommendationRepository
 import com.example.data.repository.UmmahApiRepository
@@ -71,6 +78,23 @@ class AdaptiveDuaApplication : Application() {
             duaDao = database.duaDao(),
             usageAndSyncDao = database.usageAndSyncDao(),
             client = ummahApiClient,
+        )
+    }
+
+    val catalogSyncRepository: CatalogSyncRepository by lazy {
+        val httpClient = SourceHttpHelper.createClient()
+        val quranRefs = QuranDuaRefLoader.loadFromAssets(this)
+        val quranComSource = QuranComDuaSource(quranRefs = quranRefs, client = httpClient)
+        CatalogSyncRepository(
+            duaDao = database.duaDao(),
+            usageAndSyncDao = database.usageAndSyncDao(),
+            sources = listOf(
+                AlQuranCloudDuaSource(quranRefs = quranRefs, client = httpClient),
+                HisnAlMuslimDuaSource(client = httpClient),
+                UmmahApiDuaSource(client = ummahApiClient),
+            ),
+            quranRefs = quranRefs,
+            quranFallbackSource = quranComSource,
         )
     }
 
@@ -141,6 +165,7 @@ class AdaptiveDuaApplication : Application() {
         super.onCreate()
         WidgetRefreshScheduler.cancelLegacyWork(this)
         WidgetRefreshScheduler.ensureUmmahApiSyncScheduled(this)
+        WidgetRefreshScheduler.ensureWeeklyCatalogSyncScheduled(this)
         val isRobolectric = android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
         appScope.launch {
             runCatching {

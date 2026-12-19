@@ -604,6 +604,13 @@ private fun DuaLibraryCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (!dua.isEffectivelyVerified) {
+                        Text(
+                            text = "অযাচাইকৃত",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     if (meaningIsAi) {
                         Text(
                             text = "✦ AI অনুবাদ",
@@ -620,6 +627,18 @@ private fun DuaLibraryCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            val attributionText = dua.effectiveSourceAttribution
+            if (attributionText.isNotBlank() && attributionText != dua.sourceReference) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "উৎস: $attributionText",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = InterFontFamily,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

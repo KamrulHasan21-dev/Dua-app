@@ -4,6 +4,8 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
 
@@ -18,6 +20,9 @@ object DuaSourceType {
     const val USER_ADDED = "USER_ADDED"
     const val ONLINE_SYNC = "ONLINE_SYNC"
     const val UMMAH_API = "UMMAH_API"
+    const val AL_QURAN_CLOUD = "AL_QURAN_CLOUD"
+    const val QURAN_COM = "QURAN_COM"
+    const val HISN_AL_MUSLIM = "HISN_AL_MUSLIM"
 }
 
 object DuaTranslationStatus {
@@ -30,7 +35,11 @@ object DuaTranslationStatus {
 @Serializable
 @Entity(
     tableName = "duas",
-    indices = [Index(value = ["category"]), Index(value = ["contentHash"])],
+    indices = [
+        Index(value = ["category"]),
+        Index(value = ["contentHash"]),
+        Index(value = ["quranRef"]),
+    ],
 )
 data class DuaEntity(
     @PrimaryKey val id: String,
@@ -64,6 +73,10 @@ data class DuaEntity(
     val aiBengaliTranslation: String = "",
     val aiEnglishTranslation: String = "",
     val aiTranslationModel: String = "",
+    val quranRef: String = "",
+    val audioUrl: String = "",
+    val audioSource: String = "",
+    val sourceName: String = "",
     val searchBlob: String = buildSearchBlob(
         titleBn = titleBn,
         titleEn = titleEn,
@@ -76,6 +89,8 @@ data class DuaEntity(
         aiEnglishTranslation = aiEnglishTranslation,
         sourceReference = sourceReference,
         category = category,
+        quranRef = quranRef,
+        sourceName = sourceName,
     ),
 ) {
     fun tagSet(): Set<String> =
@@ -131,8 +146,13 @@ data class DuaEntity(
             aiEnglishTranslation = aiEnglishTranslation,
             sourceReference = sourceReference,
             category = category,
+            quranRef = quranRef,
+            sourceName = sourceName,
         ),
     )
+
+    val effectiveSourceAttribution: String
+        get() = sourceName.ifBlank { sourceAttribution }.ifBlank { sourceReference }
 
     companion object {
         private val ARABIC_DIACRITICS_REGEX = Regex("[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\s\\p{Punct}]+")
@@ -141,8 +161,11 @@ data class DuaEntity(
             arabic.replace(ARABIC_DIACRITICS_REGEX, "").trim()
 
         fun computeContentHash(arabicText: String, sourceReference: String): String {
-            val normalized = "${normalizeArabicForDedup(arabicText)}|${sourceReference.trim().lowercase()}"
-            return normalized.hashCode().toUInt().toString(16)
+            val unifiedArabic = normalizeForSearch(arabicText).replace(ARABIC_DIACRITICS_REGEX, "")
+            val normalized = "$unifiedArabic|${sourceReference.trim().lowercase(Locale.ROOT)}"
+            val digest = MessageDigest.getInstance("SHA-256")
+            val bytes = digest.digest(normalized.toByteArray(StandardCharsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it) }
         }
 
         fun normalizeForSearch(text: String): String {
@@ -187,6 +210,8 @@ data class DuaEntity(
             aiEnglishTranslation: String,
             sourceReference: String,
             category: String,
+            quranRef: String = "",
+            sourceName: String = "",
         ): String = normalizeForSearch(
             listOf(
                 titleBn,
@@ -200,6 +225,8 @@ data class DuaEntity(
                 aiEnglishTranslation,
                 sourceReference,
                 category,
+                quranRef,
+                sourceName,
             ).filter { it.isNotBlank() }.joinToString(" "),
         )
     }

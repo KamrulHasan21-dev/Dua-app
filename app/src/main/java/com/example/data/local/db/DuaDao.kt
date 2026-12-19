@@ -40,11 +40,20 @@ interface DuaDao {
     @Query("SELECT DISTINCT category FROM duas ORDER BY category ASC")
     fun observeCategories(): Flow<List<String>>
 
+    @Query("SELECT * FROM duas WHERE quranRef = :quranRef LIMIT 1")
+    suspend fun getByQuranRef(quranRef: String): DuaEntity?
+
     @Query("SELECT COUNT(*) FROM duas")
     suspend fun countAll(): Int
 
     @Query("SELECT COUNT(*) FROM duas WHERE isVerified = 1 AND verificationStatus = 'VERIFIED'")
     suspend fun countVerified(): Int
+
+    @Query("SELECT COUNT(*) FROM duas WHERE quranRef != ''")
+    suspend fun countQuranic(): Int
+
+    @Query("SELECT COUNT(*) FROM duas WHERE audioUrl != ''")
+    suspend fun countWithAudio(): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(duas: List<DuaEntity>)

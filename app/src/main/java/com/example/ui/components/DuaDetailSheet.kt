@@ -276,6 +276,24 @@ fun DuaDetailBottomSheet(
                 fontFamily = InterFontFamily,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            if (dua.effectiveSourceAttribution.isNotBlank()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "উৎস: ${dua.effectiveSourceAttribution}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = InterFontFamily,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (dua.audioUrl.isNotBlank()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "অডিও সংরক্ষিত: ${dua.audioSource.ifBlank { "External Audio URL" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = InterFontFamily,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (dua.verificationNote.isNotBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(

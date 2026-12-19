@@ -68,6 +68,8 @@ object VerifiedSeedDuas {
             contextTags = "morning,afternoon,evening,friday,general,protection",
             isVerified = true,
             verificationNote = "Quran 2:201 & Sahih al-Bukhari 4522",
+            quranRef = "2:201",
+            sourceName = "Verified Seed (Quran 2:201)",
             createdAt = 4L,
         ),
         DuaEntity(

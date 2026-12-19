@@ -15,6 +15,7 @@ object WidgetRefreshScheduler {
     const val LEGACY_PERIODIC_WORK_NAME = "adaptive_dua_periodic_widget_refresh"
     const val LEGACY_ONE_TIME_WORK_NAME = "adaptive_dua_random_interval_refresh"
     const val UMMAH_API_SYNC_WORK_NAME = "adaptive_dua_ummah_api_sync"
+    const val WEEKLY_CATALOG_SYNC_WORK_NAME = "adaptive_dua_weekly_catalog_sync"
 
     const val ROTATION_INTERVAL_MINUTES = RotationScheduler.DEFAULT_INTERVAL_MINUTES.toLong()
     const val ROTATION_FLEX_MINUTES = 5L
@@ -62,6 +63,25 @@ object WidgetRefreshScheduler {
 
         getWorkManager(context).enqueueUniquePeriodicWork(
             UMMAH_API_SYNC_WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            request,
+        )
+    }
+
+    fun ensureWeeklyCatalogSyncScheduled(context: Context) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.UNMETERED)
+            .setRequiresBatteryNotLow(true)
+            .build()
+        val request = PeriodicWorkRequestBuilder<CatalogSyncWorker>(
+            7,
+            TimeUnit.DAYS,
+        )
+            .setConstraints(constraints)
+            .build()
+
+        getWorkManager(context).enqueueUniquePeriodicWork(
+            WEEKLY_CATALOG_SYNC_WORK_NAME,
             ExistingPeriodicWorkPolicy.KEEP,
             request,
         )
