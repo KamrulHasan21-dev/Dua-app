@@ -213,16 +213,31 @@ data class VoiceSettings(
     val repeatCount: Int = 1,
     val autoPlay: Boolean = false,
     val readBengaliMeaning: Boolean = false,
+    val useAiVoiceFallback: Boolean = true,
+    val aiVoiceNoteSeen: Boolean = false,
+    // Quran Bengali meaning listening settings (single source of truth for Settings & Mini-Player sheet)
+    val quranWithBengali: Boolean = false,
+    val quranReciter: String = ReciterOption.DEFAULT_EDITION_ID,
+    val bengaliVoiceSpeed: Float = 1.0f,
+    val gapBetweenArabicAndBengaliMs: Long = DEFAULT_GAP_MS,
+    val quranBnTtsHintSeen: Boolean = false,
 ) {
     companion object {
+        const val DEFAULT_GAP_MS = 400L
         val SPEED_OPTIONS: List<Float> = listOf(0.75f, 1.0f, 1.25f)
+        val BN_SPEED_OPTIONS: List<Float> = listOf(0.8f, 1.0f, 1.2f)
         val REPEAT_OPTIONS: List<Int> = listOf(1, 3, 7)
 
         fun sanitizeSpeed(speed: Float): Float =
             SPEED_OPTIONS.minByOrNull { kotlin.math.abs(it - speed) } ?: 1.0f
 
+        fun sanitizeBengaliSpeed(speed: Float): Float =
+            BN_SPEED_OPTIONS.minByOrNull { kotlin.math.abs(it - speed) } ?: 1.0f
+
         fun sanitizeRepeat(count: Int): Int =
             if (count in REPEAT_OPTIONS) count else 1
+
+        fun sanitizeGapMs(gapMs: Long): Long = gapMs.coerceIn(0L, 5_000L)
     }
 }
 

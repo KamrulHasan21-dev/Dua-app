@@ -1,0 +1,20 @@
+# Baseline Profile for Adaptive Dua startup, home, library, Quran reader, widget, and audio paths.
+# Generate/refresh on a real device via Macrobenchmark BaselineProfileRule when ADB hardware is available.
+Lcom/example/AdaptiveDuaApplication;
+HSPLcom/example/AdaptiveDuaApplication;->onCreate()V
+Lcom/example/MainActivity;
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+Lcom/example/ui/navigation/AppNavGraphKt;
+Lcom/example/ui/screens/HomeScreenKt;
+Lcom/example/ui/screens/DuaLibraryScreenKt;
+Lcom/example/ui/screens/QuranListScreenKt;
+Lcom/example/ui/screens/QuranReaderScreenKt;
+Lcom/example/ui/viewmodel/HomeViewModel;
+Lcom/example/ui/viewmodel/LibraryViewModel;
+Lcom/example/data/local/db/AdaptiveDuaDatabase;
+Lcom/example/data/local/db/DuaEntity;
+Lcom/example/data/local/prefs/UserPreferencesRepository;
+Lcom/example/widget/AdaptiveDuaGlanceWidget;
+Lcom/example/widget/WidgetTextFitter;
+Lcom/example/audio/DuaPlaybackService;
+Lcom/example/audio/DuaAudioResolver;

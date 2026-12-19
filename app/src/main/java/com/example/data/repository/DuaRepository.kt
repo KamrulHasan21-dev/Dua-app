@@ -47,10 +47,8 @@ class DuaRepository(
     private val usageAndSyncDao: UsageAndSyncDao,
     private val prefsRepo: UserPreferencesRepository,
     private val memoryRepository: AiMemoryRepository? = null,
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build(),
+    private val httpClient: OkHttpClient =
+        com.example.data.remote.sources.SourceHttpHelper.sharedClient(),
 ) {
     val allCatalogDuas: Flow<List<DuaEntity>> = duaDao.observeAllCatalogDuas()
     val verifiedDuas: Flow<List<DuaEntity>> = duaDao.observeVerifiedDuas()

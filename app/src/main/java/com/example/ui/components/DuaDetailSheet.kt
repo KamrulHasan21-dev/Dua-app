@@ -65,6 +65,7 @@ fun DuaDetailBottomSheet(
     onStopAudio: (() -> Unit)? = null,
     onSelectSpeed: ((Float) -> Unit)? = null,
     onSelectRepeat: ((Int) -> Unit)? = null,
+    onDismissAiVoiceNote: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val adaptiveColors = LocalAdaptiveColors.current
@@ -158,12 +159,14 @@ fun DuaDetailBottomSheet(
                 DuaAudioDetailPanel(
                     duaId = dua.id,
                     hasAudioUrl = dua.audioUrl.isNotBlank(),
+                    audioType = dua.effectiveAudioType(voiceSettings.useAiVoiceFallback),
                     playbackState = playbackState,
                     voiceSettings = voiceSettings,
                     onTogglePlayPause = onTogglePlayPause,
                     onStop = { onStopAudio?.invoke() },
                     onSelectSpeed = { onSelectSpeed?.invoke(it) },
                     onSelectRepeat = { onSelectRepeat?.invoke(it) },
+                    onDismissAiVoiceNote = onDismissAiVoiceNote,
                 )
             }
 

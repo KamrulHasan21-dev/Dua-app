@@ -113,10 +113,8 @@ class BackgroundRepository(
     private val backgroundDao: BackgroundDao,
     private val prefsRepo: UserPreferencesRepository,
     private val selectorEngine: BackgroundSelectorEngine = BackgroundSelectorEngine(),
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build(),
+    private val httpClient: OkHttpClient =
+        com.example.data.remote.sources.SourceHttpHelper.sharedClient(),
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 

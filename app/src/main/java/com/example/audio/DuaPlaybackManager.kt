@@ -2,7 +2,9 @@ package com.example.audio
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
+import com.example.data.local.db.DuaAudioType
 import com.example.data.local.prefs.QuranRepeatMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,11 +19,13 @@ enum class PlaybackStatus {
     ERROR,
 }
 
+@Immutable
 data class DuaPlaybackState(
     val activeDuaId: String? = null,
     val activeTitleBn: String = "",
     val status: PlaybackStatus = PlaybackStatus.IDLE,
     val activeSourceKind: AudioStepKind? = null,
+    val activeAudioType: DuaAudioType = DuaAudioType.NONE,
     val currentRepeatIndex: Int = 1,
     val totalRepeats: Int = 1,
     val statusHint: String? = null,
@@ -32,7 +36,14 @@ data class DuaPlaybackState(
     val quranAyahNumber: Int = 0,
     val quranAyahCount: Int = 0,
     val quranSurahNameBn: String = "",
+    val quranSurahNameAr: String = "",
     val quranRepeatMode: QuranRepeatMode = QuranRepeatMode.NONE,
+    val quranWithBengali: Boolean = false,
+    val quranPhase: AyahPlaybackPhase = AyahPlaybackPhase.IDLE,
+    val quranBengaliAudioType: DuaAudioType = DuaAudioType.NONE,
+    val quranCurrentBengaliText: String = "",
+    val quranProgressFraction: Float = 0f,
+    val quranMissingBengaliTtsHint: Boolean = false,
     val audioUnavailable: Boolean = false,
     val sleepTimerOptionKey: String = "OFF",
     val sleepTimerRemainingMs: Long = 0L,
@@ -151,6 +162,28 @@ class DuaPlaybackManager(private val appContext: Context) {
         if (current.quranSurahNumber in 1..114) {
             playQuranSurah(current.quranSurahNumber, current.quranAyahNumber.coerceAtLeast(1))
         }
+    }
+
+    fun skipPrevious() {
+        val intent = Intent(appContext, DuaPlaybackService::class.java).apply {
+            action = DuaPlaybackService.ACTION_PREV_ITEM
+        }
+        runCatching { appContext.startService(intent) }
+    }
+
+    fun skipNext() {
+        val intent = Intent(appContext, DuaPlaybackService::class.java).apply {
+            action = DuaPlaybackService.ACTION_NEXT_ITEM
+        }
+        runCatching { appContext.startService(intent) }
+    }
+
+    fun reloadSettings(reciterChanged: Boolean = false) {
+        val intent = Intent(appContext, DuaPlaybackService::class.java).apply {
+            action = DuaPlaybackService.ACTION_RELOAD_SETTINGS
+            putExtra(DuaPlaybackService.EXTRA_RECITER_CHANGED, reciterChanged)
+        }
+        runCatching { appContext.startService(intent) }
     }
 
     fun setQuranRepeatMode(mode: QuranRepeatMode) {

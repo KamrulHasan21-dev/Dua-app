@@ -51,7 +51,7 @@ object WidgetRefreshScheduler {
 
     fun ensureUmmahApiSyncScheduled(context: Context) {
         val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .setRequiredNetworkType(NetworkType.UNMETERED)
             .setRequiresBatteryNotLow(true)
             .build()
         val request = PeriodicWorkRequestBuilder<UmmahApiSyncWorker>(

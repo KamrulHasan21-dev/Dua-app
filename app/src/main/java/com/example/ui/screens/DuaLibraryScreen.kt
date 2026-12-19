@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.db.DuaEntity
 import com.example.data.remote.TranslationTargetLanguage
 import com.example.ui.components.DuaAudioMiniButton
+import com.example.ui.components.DuaAudioTypeChip
 import com.example.ui.components.DuaDetailBottomSheet
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAdaptiveColors
@@ -101,6 +102,7 @@ fun DuaLibraryScreen(
     onStopAudio: () -> Unit = {},
     onSelectAudioSpeed: (Float) -> Unit = {},
     onSelectAudioRepeat: (Int) -> Unit = {},
+    onDismissAiVoiceNote: () -> Unit = {},
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -438,6 +440,7 @@ fun DuaLibraryScreen(
                                         isPinned = state.manualPinnedDuaId == item.dua.id,
                                         animationsEnabled = animationsEnabled,
                                         playbackState = playbackState,
+                                        useAiVoiceFallback = voiceSettings.useAiVoiceFallback,
                                         onClick = { onOpenDetail(item.dua) },
                                         onToggleFavorite = { onToggleFavorite(item.dua) },
                                         onToggleAudio = { onToggleAudio(item.dua) },
@@ -457,6 +460,7 @@ fun DuaLibraryScreen(
                                 isPinned = state.manualPinnedDuaId == dua.id,
                                 animationsEnabled = animationsEnabled,
                                 playbackState = playbackState,
+                                useAiVoiceFallback = voiceSettings.useAiVoiceFallback,
                                 onClick = { onOpenDetail(dua) },
                                 onToggleFavorite = { onToggleFavorite(dua) },
                                 onToggleAudio = { onToggleAudio(dua) },
@@ -503,6 +507,7 @@ fun DuaLibraryScreen(
             onStopAudio = onStopAudio,
             onSelectSpeed = onSelectAudioSpeed,
             onSelectRepeat = onSelectAudioRepeat,
+            onDismissAiVoiceNote = onDismissAiVoiceNote,
         )
     }
 }
@@ -513,6 +518,7 @@ private fun DuaLibraryCard(
     isPinned: Boolean,
     animationsEnabled: Boolean,
     playbackState: com.example.audio.DuaPlaybackState,
+    useAiVoiceFallback: Boolean,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleAudio: () -> Unit,
@@ -562,6 +568,9 @@ private fun DuaLibraryCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    DuaAudioTypeChip(
+                        audioType = dua.effectiveAudioType(useAiVoiceFallback),
+                    )
                     DuaAudioMiniButton(
                         duaId = dua.id,
                         playbackState = playbackState,

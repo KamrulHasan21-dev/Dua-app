@@ -50,7 +50,7 @@ Core principles:
 - **Target / Compile SDK**: 36
 - **Language**: Kotlin
 - **UI**: Jetpack Compose + Material 3 + Jetpack Glance `1.1.1`
-- **Local Storage**: Room (SQLite via KSP, DB **v8** with `MIGRATION_1_2` -> `MIGRATION_7_8`, no destructive migration) + Preferences DataStore
+- **Local Storage**: Room (SQLite via KSP, DB **v9** with `MIGRATION_1_2` -> `MIGRATION_8_9`, no destructive migration) + Preferences DataStore
 - **Background Work**: WorkManager (`WidgetUpdateWorker` `"dua_rotation"` via `RotationScheduler`, `UmmahApiSyncWorker`, weekly unmetered `CatalogSyncWorker`, & unmetered resumable `QuranDownloadWorker`)
 - **Networking**: Retrofit + OkHttp + Moshi + Kotlinx Serialization
 - **Typography**: Inter (English), Noto Sans Bengali (Bengali), Noto Naskh Arabic (Arabic with RTL support)
@@ -338,6 +338,14 @@ All free Islamic data sources implement `DuaSource { suspend fun fetch(): List<D
   - Options: `15/30/45/60` minutes, **`"এই সূরা শেষে"`**, **`"n সূরা পরে"`**, and **`"বন্ধ"`**, showing remaining time in both the surah player and mini-player.
   - Pure clock-injectable state machine with **no wake locks and no AlarmManager**; stores absolute `endTimeEpochMs` in DataStore so timers survive process restarts and pause automatically when audio pauses.
   - When time ends: fades volume smoothly to `0` over **20 seconds**, pauses, releases audio focus, and stops the foreground service. Remembers last chosen option and adds **`"ঘুমের টাইমার ডিফল্ট"`** in Settings.
+- **Listen with Bengali Meaning (`AyahPlaybackController`, `QuranBengaliAudioSource`)**:
+  - Single-source-of-truth DataStore keys (`quranWithBengali` default `false`, `quranReciter` default `ar.alafasy`, `bengaliVoiceSpeed` `0.8/1/1.2`, `gapBetweenArabicAndBengaliMs` default `400ms`) shared between Settings > **`"কুরআন শোনা"`** and the mini-player **`"প্লেয়ার সেটিংস"`** sheet.
+  - Per-ayah order when enabled: Arabic recitation (**real reciter only, NEVER TTS**) → short gap → Bengali meaning → next ayah. No popup dialog on play.
+  - Runtime per-surah cached source discovery: real Bengali audio via Al Quran Cloud (`/edition?format=audio&language=bn`) and Quran.com v4 (`REAL`, **`"বাংলা: আসল অডিও"`**), else `bn-BD`/`bn-IN` TTS (`AI_TTS`, **`"বাংলা: এআই ভয়েস"`**) synthesized via `TextToSpeech.synthesizeToFile` into `cacheDir/quran_bn_tts` keyed by ayah + voice + speed with 2-ayah lookahead pre-synthesis, else Arabic-only with a one-time **`"ভয়েস ইনস্টল করুন"`** hint.
+- **Floating Mini Player (`QuranMiniPlayer`, `PlayerSettingsModalSheet`)**:
+  - Rounded `28.dp` floating card with a soft light/dark-aware green gradient above bottom navigation (safe for gesture/navigation bars and IME). Covers both Quran and active Dua playback.
+  - Displays Bengali + Arabic surah name, **`"আয়াত ১২/২৮৬"`** (or dua title), thin progress bar (no timestamps), **`"বাংলা সহ"`** / **`"শুধু আরবি"`** chip, AI voice chip when applicable, prev / large play-pause / next controls, and a gear icon opening **`"প্লেয়ার সেটিংস"`** (reciter, Bengali toggle, Bengali speed, playback speed `0.75/1/1.25`, repeat `1/3/7`, sleep timer shortcut).
+  - Tap expands to full player (`0.97f` press scale, 220ms `FastOutSlowInEasing` transition); swipe down or left/right stops playback and dismisses.
 
 ---
 
@@ -356,7 +364,7 @@ All free Islamic data sources implement `DuaSource { suspend fun fetch(): List<D
 Unit & Robolectric tests (`@Config(sdk = [36])`):
 - **`UmmahApiAndArchitectureTest`**: 3 widget provider metadata & multi-provider `WidgetPinHelper.getActiveWidgetCount`, `WidgetRefreshScheduler` (`"dua_rotation"` 20m/5m battery-not-low no-network), `WidgetUpdateWorker.executeRotation` (0 widgets, manual lock, 19m throttle, last-5 history avoidance, category weighting), normalized Bengali/English/Arabic `DuaRepository` search, `WidgetTextFitter`, UmmahAPI client/repository, AI keep/translate, and reactions.
 - **`BackupAndRestoreRobolectricTest`**: Encrypted `.adbak` export/restore, conflict strategies, Keystore encryption, offline background fallback, pagination, and `MIGRATION_1_2` -> `MIGRATION_4_5` `searchBlob` backfill.
-- **`CoreFeaturesUnitTest`**, **`RecommendationEngineTest`**, **`VerifiedDuaImporterTest`**, **`OpenAiCompatibleProviderTest`**, **`MultiSourceCatalogSyncTest`**, **`VoiceAndAiBubbleTest`**, **`QuranAndSleepTimerTest`**, **`ExampleRobolectricTest`**.
+- **`CoreFeaturesUnitTest`**, **`RecommendationEngineTest`**, **`VerifiedDuaImporterTest`**, **`OpenAiCompatibleProviderTest`**, **`MultiSourceCatalogSyncTest`**, **`VoiceAndAiBubbleTest`**, **`QuranAndSleepTimerTest`**, **`QuranBengaliAndMiniPlayerTest`**, **`ExampleRobolectricTest`**.
 
 ---
 
@@ -401,3 +409,8 @@ Workflow `.github/workflows/android-build.yml` runs JDK 21 + API 36 unit/Robolec
 - **`"কুরআন"` Bottom-Nav Tab & Surah Reader**: Added 3-tab M3 `NavigationBar` (`হোম`, `দোয়া`, `কুরআন`), normalized Bengali/English/Arabic/number search, Juz 1–30 jump chips, `"পড়া চালিয়ে যান"` last-read card, stable-keyed `LazyColumn`, translation toggles, font-size stepper, ayah bookmarks, and optional offline `SimpleCache` surah audio caching.
 - **Media3 Real-Reciter Queue & Sleep Timer**: Added whole-surah Media3 playlist playback (auto-scroll, tap-to-play, repeat ayah/surah, NEVER TTS — shows `"অডিও পাওয়া যায়নি"` + retry on error), persistent `QuranMiniPlayer`, pure `SleepTimerController` with 20s volume fade and persisted `endTimeEpochMs`, `SleepTimerModalSheet` (`15/30/45/60` min, `"এই সূরা শেষে"`, `"n সূরা পরে"`, `"বন্ধ"`), and `"ঘুমের টাইমার ডিফল্ট"` in Settings.
 - **Tests (`QuranAndSleepTimerTest`)**: Added tests for 114-surah/6236-ayah metadata, normalized multilingual search, Al Quran Cloud & Quran.com parsing, `MIGRATION_7_8`, bookmark preservation, last-read persistence, and pure sleep timer logic.
+
+### v2.0.0 (Quran Bengali Meaning Listening & Redesigned Floating Mini Player)
+- **Listen with Bengali Meaning**: Added single-source-of-truth DataStore settings (`quranWithBengali`, `quranReciter`, `bengaliVoiceSpeed`, `gapBetweenArabicAndBengaliMs`), Settings > `"কুরআন শোনা"`, `AyahPlaybackController` (`ARABIC -> GAP -> BENGALI -> next`), `QuranBengaliAudioSource` runtime real-audio discovery, cached `synthesizeToFile` Bengali TTS with 2-ayah lookahead, reader Bengali-phase highlight, and one-time `"ভয়েস ইনস্টল করুন"` hint. Quran Arabic remains strictly real-reciter-only.
+- **Floating Mini Player & `"প্লেয়ার সেটিংস"` Sheet**: Redesigned `QuranMiniPlayer` as a rounded `28.dp` light/dark green-gradient floating card with thin progress bar (no timestamps), mode & AI chips, prev/play-pause/next, swipe down/horizontal stop-and-dismiss, and gear icon opening `PlayerSettingsModalSheet` (live reciter switching and shared DataStore settings).
+- **Tests (`QuranBengaliAndMiniPlayerTest`)**: Added unit tests for source decision, state machine order, repeat/lookahead, cache filenames, and Moshi parsers, plus Compose UI tests for settings sheet toggling and swipe-to-dismiss gestures.

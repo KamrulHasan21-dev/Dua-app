@@ -236,10 +236,12 @@ class QuranViewModel(
     }
 
     fun selectReciter(editionId: String) {
-        val next = _readerState.value.voiceSettings.copy(reciterId = editionId)
+        val next = _readerState.value.voiceSettings.copy(reciterId = editionId, quranReciter = editionId)
         _readerState.update { it.copy(voiceSettings = next) }
         viewModelScope.launch {
             prefsRepository.saveVoiceSettings(next)
+            val app = appContext as? AdaptiveDuaApplication
+            app?.playbackManager?.reloadSettings(reciterChanged = true)
         }
     }
 

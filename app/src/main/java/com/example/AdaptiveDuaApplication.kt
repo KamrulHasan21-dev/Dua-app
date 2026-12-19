@@ -1,6 +1,8 @@
 package com.example
 
 import android.app.Application
+import android.os.Build
+import android.os.StrictMode
 import com.example.data.backup.BackupManager
 import com.example.data.local.db.AdaptiveDuaDatabase
 import com.example.data.local.prefs.UserPreferencesRepository
@@ -71,6 +73,10 @@ class AdaptiveDuaApplication : Application() {
         )
     }
 
+    val quranBengaliAudioSource: com.example.data.remote.sources.QuranBengaliAudioSource by lazy {
+        com.example.data.remote.sources.QuranBengaliAudioSource()
+    }
+
     val duaRepository: DuaRepository by lazy {
         DuaRepository(
             duaDao = database.duaDao(),
@@ -94,7 +100,7 @@ class AdaptiveDuaApplication : Application() {
     }
 
     val catalogSyncRepository: CatalogSyncRepository by lazy {
-        val httpClient = SourceHttpHelper.createClient()
+        val httpClient = SourceHttpHelper.sharedClient()
         val quranRefs = QuranDuaRefLoader.loadFromAssets(this)
         val quranComSource = QuranComDuaSource(quranRefs = quranRefs, client = httpClient)
         CatalogSyncRepository(
@@ -175,16 +181,35 @@ class AdaptiveDuaApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        WidgetRefreshScheduler.cancelLegacyWork(this)
-        WidgetRefreshScheduler.ensureUmmahApiSyncScheduled(this)
-        WidgetRefreshScheduler.ensureWeeklyCatalogSyncScheduled(this)
-        val isRobolectric = android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
-        appScope.launch {
-            runCatching {
-                val interval = prefsRepository.getRefreshIntervalMinutesSnapshot()
-                WidgetRefreshScheduler.ensureRotationIfWidgetsExist(this@AdaptiveDuaApplication, interval)
-                duaRepository.ensureSeededIfFirstLaunch()
-                if (!isRobolectric) {
+        val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+        if (BuildConfig.DEBUG && !isRobolectric) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build(),
+            )
+            StrictMode.setVmPolicy(
+                StrictMode.VmPolicy.Builder()
+                    .detectLeakedClosableObjects()
+                    .detectLeakedSqlLiteObjects()
+                    .detectActivityLeaks()
+                    .penaltyLog()
+                    .build(),
+            )
+        }
+        if (!isRobolectric) {
+            appScope.launch {
+                runCatching {
+                    SourceHttpHelper.configureCacheDir(cacheDir)
+                    WidgetRefreshScheduler.cancelLegacyWork(this@AdaptiveDuaApplication)
+                    WidgetRefreshScheduler.ensureUmmahApiSyncScheduled(this@AdaptiveDuaApplication)
+                    WidgetRefreshScheduler.ensureWeeklyCatalogSyncScheduled(this@AdaptiveDuaApplication)
+                    val interval = prefsRepository.getRefreshIntervalMinutesSnapshot()
+                    WidgetRefreshScheduler.ensureRotationIfWidgetsExist(this@AdaptiveDuaApplication, interval)
+                    duaRepository.ensureSeededIfFirstLaunch()
                     ummahApiRepository.syncFullCatalogIfStale()
                 }
             }

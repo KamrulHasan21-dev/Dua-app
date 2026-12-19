@@ -75,9 +75,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.local.db.DuaAudioType
 import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.FeedbackActionType
 import com.example.data.remote.TranslationTargetLanguage
+import com.example.ui.components.DuaAudioTypeChip
 import com.example.ui.components.DuaDetailBottomSheet
 import com.example.ui.components.HomeRecommendedDuaCard
 import com.example.ui.theme.InterFontFamily
@@ -114,6 +116,7 @@ fun HomeScreen(
     onStopAudio: () -> Unit = {},
     onSelectAudioSpeed: (Float) -> Unit = {},
     onSelectAudioRepeat: (Int) -> Unit = {},
+    onDismissAiVoiceNote: () -> Unit = {},
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -410,6 +413,24 @@ fun HomeScreen(
                     }
                 }
 
+                state.currentDua?.let { current ->
+                    val currentAudioType = current.effectiveAudioType(voiceSettings.useAiVoiceFallback)
+                    if (currentAudioType != DuaAudioType.NONE) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        DuaAudioTypeChip(audioType = currentAudioType)
+                        if (currentAudioType == DuaAudioType.AI_TTS && !voiceSettings.aiVoiceNoteSeen) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = DuaAudioType.AI_VOICE_FIRST_USE_NOTE_BN,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp),
+                            )
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // Primary Emerald CTA Button
@@ -504,6 +525,7 @@ fun HomeScreen(
             onStopAudio = onStopAudio,
             onSelectSpeed = onSelectAudioSpeed,
             onSelectRepeat = onSelectAudioRepeat,
+            onDismissAiVoiceNote = onDismissAiVoiceNote,
         )
     }
 

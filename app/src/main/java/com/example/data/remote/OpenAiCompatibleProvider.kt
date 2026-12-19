@@ -477,11 +477,7 @@ class OpenAiCompatibleProvider(
         const val AI_TIMEOUT_SECONDS = 15L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(AI_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .readTimeout(AI_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .writeTimeout(AI_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .callTimeout(AI_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .build()
+        fun defaultClient(): OkHttpClient =
+            com.example.data.remote.sources.SourceHttpHelper.sharedClient()
     }
 }

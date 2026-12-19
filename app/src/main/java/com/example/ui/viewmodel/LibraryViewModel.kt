@@ -2,6 +2,7 @@ package com.example.ui.viewmodel
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Immutable
 data class LibraryUiState(
     val allDuas: List<DuaEntity> = emptyList(),
     val filteredDuas: List<DuaEntity> = emptyList(),
@@ -67,12 +69,8 @@ class LibraryViewModel(
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
     init {
-        val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
         viewModelScope.launch {
             duaRepository.ensureSeededIfFirstLaunch()
-            if (!isRobolectric) {
-                runCatching { ummahApiRepository?.syncFullCatalogIfStale() }
-            }
         }
         val debouncedQueryFlow = queryFlow
             .debounce { if (it.isEmpty()) 0L else 250L }

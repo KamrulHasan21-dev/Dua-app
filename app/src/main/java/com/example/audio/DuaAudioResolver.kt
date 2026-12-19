@@ -1,5 +1,6 @@
 package com.example.audio
 
+import com.example.data.local.db.DuaAudioType
 import com.example.data.local.db.DuaEntity
 import com.example.data.local.prefs.ReciterOption
 
@@ -24,6 +25,7 @@ data class DuaAudioPlaybackPlan(
     val meaningStep: AudioStep?,
     val missingBengaliTtsHint: Boolean,
     val reciterId: String,
+    val resolvedAudioType: DuaAudioType = DuaAudioType.NONE,
 ) {
     /** Ordered primary-then-fallback chain used for unit testing and service execution. */
     val arabicFallbackOrder: List<AudioStep>
@@ -33,7 +35,7 @@ data class DuaAudioPlaybackPlan(
 /**
  * Pure audio source resolver enforcing the required playback priority order:
  * (1) dua's audioUrl (rewritten to selected Al Quran Cloud reciter when applicable, keeping original URL as secondary),
- * (2) Android TextToSpeech fallback in Arabic,
+ * (2) Android TextToSpeech fallback in Arabic (only when useAiVoiceFallback is enabled),
  * (3) Optional Bengali meaning TTS ("অর্থ শুনুন") with bn-BD availability check.
  */
 object DuaAudioResolver {
@@ -58,11 +60,21 @@ object DuaAudioResolver {
         return "${match.groupValues[1]}$safeReciter${match.groupValues[3]}"
     }
 
+    fun resolveAudioType(dua: DuaEntity, useAiVoiceFallback: Boolean = true): DuaAudioType {
+        val hasValidUrl = normalizeAudioUrl(dua.audioUrl) != null
+        return when {
+            hasValidUrl -> DuaAudioType.REAL
+            useAiVoiceFallback && dua.arabicText.isNotBlank() -> DuaAudioType.AI_TTS
+            else -> DuaAudioType.NONE
+        }
+    }
+
     fun resolvePlaybackPlan(
         dua: DuaEntity,
         reciterId: String = ReciterOption.DEFAULT_EDITION_ID,
         readBengaliMeaning: Boolean = false,
         bengaliTtsAvailable: Boolean = true,
+        useAiVoiceFallback: Boolean = true,
     ): DuaAudioPlaybackPlan {
         val safeReciter = ReciterOption.byId(reciterId).editionId
         val steps = mutableListOf<AudioStep>()
@@ -88,7 +100,7 @@ object DuaAudioResolver {
             }
         }
 
-        if (dua.arabicText.isNotBlank()) {
+        if (useAiVoiceFallback && dua.arabicText.isNotBlank()) {
             steps.add(
                 AudioStep(
                     kind = AudioStepKind.ARABIC_TTS,
@@ -113,6 +125,11 @@ object DuaAudioResolver {
         }
 
         val missingBnHint = wantsMeaning && !bengaliTtsAvailable
+        val resolvedType = when {
+            originalUrl != null -> DuaAudioType.REAL
+            useAiVoiceFallback && dua.arabicText.isNotBlank() -> DuaAudioType.AI_TTS
+            else -> DuaAudioType.NONE
+        }
 
         return DuaAudioPlaybackPlan(
             duaId = dua.id,
@@ -121,6 +138,7 @@ object DuaAudioResolver {
             meaningStep = meaningStep,
             missingBengaliTtsHint = missingBnHint,
             reciterId = safeReciter,
+            resolvedAudioType = resolvedType,
         )
     }
 

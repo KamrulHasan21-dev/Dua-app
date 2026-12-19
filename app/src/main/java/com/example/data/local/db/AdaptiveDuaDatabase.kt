@@ -24,7 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         QuranSurahEntity::class,
         QuranAyahEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class AdaptiveDuaDatabase : RoomDatabase() {
@@ -297,6 +297,25 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE duas ADD COLUMN audioType TEXT NOT NULL DEFAULT 'AI_TTS'")
+                db.execSQL(
+                    """
+                    UPDATE duas SET audioType = CASE
+                        WHEN TRIM(audioUrl) LIKE 'https://%' OR TRIM(audioUrl) LIKE 'http://%' THEN 'REAL'
+                        WHEN TRIM(arabicText) != '' THEN 'AI_TTS'
+                        ELSE 'NONE'
+                    END
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_duas_audioType ON duas(audioType)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_duas_isVerified ON duas(isVerified)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_duas_isFavorite ON duas(isFavorite)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_duas_verificationStatus ON duas(verificationStatus)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AdaptiveDuaDatabase? = null
 
@@ -307,6 +326,7 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
                     AdaptiveDuaDatabase::class.java,
                     "adaptive_dua.db",
                 )
+                    .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                     .addMigrations(
                         MIGRATION_1_2,
                         MIGRATION_2_3,
@@ -315,6 +335,7 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
+                        MIGRATION_8_9,
                     )
                     .build()
                     .also { INSTANCE = it }

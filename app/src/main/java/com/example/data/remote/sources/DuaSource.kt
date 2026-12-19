@@ -1,8 +1,10 @@
 package com.example.data.remote.sources
 
 import kotlinx.coroutines.delay
+import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -49,17 +51,48 @@ data class QuranDuaRefItem(
 )
 
 /**
- * Shared OkHttp client builder (15s timeouts) and bounded retry with exponential backoff.
+ * Shared singleton OkHttp client (16 MB disk HTTP cache, 15s timeouts) and bounded retry with exponential backoff.
  */
 object SourceHttpHelper {
     const val TIMEOUT_SECONDS = 15L
+    const val HTTP_CACHE_SIZE_BYTES = 16L * 1024L * 1024L // 16 MB
 
-    fun createClient(): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .writeTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .callTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .build()
+    @Volatile
+    private var cacheDirRef: File? = null
+
+    @Volatile
+    private var sharedClientInstance: OkHttpClient? = null
+
+    fun configureCacheDir(baseCacheDir: File) {
+        if (cacheDirRef == null) {
+            cacheDirRef = File(baseCacheDir, "http_cache")
+        }
+    }
+
+    fun sharedClient(): OkHttpClient {
+        sharedClientInstance?.let { return it }
+        return synchronized(this) {
+            sharedClientInstance ?: buildSharedClient().also { sharedClientInstance = it }
+        }
+    }
+
+    private fun buildSharedClient(): OkHttpClient {
+        val builder = OkHttpClient.Builder()
+            .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+        cacheDirRef?.let { dir ->
+            runCatching {
+                if (!dir.exists()) dir.mkdirs()
+                builder.cache(Cache(dir, HTTP_CACHE_SIZE_BYTES))
+            }
+        }
+        return builder.build()
+    }
+
+    fun createClient(): OkHttpClient = sharedClient()
 
     suspend fun getStringWithRetry(
         client: OkHttpClient,

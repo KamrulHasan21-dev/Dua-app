@@ -1,10 +1,15 @@
 package com.example.ui.navigation
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +36,7 @@ import com.example.ui.components.AiChatModalSheet
 import com.example.ui.components.AppBottomNavBar
 import com.example.ui.components.FloatingAiBubbleOverlay
 import com.example.ui.components.MainNavTab
+import com.example.ui.components.PlayerSettingsModalSheet
 import com.example.ui.components.QuranMiniPlayer
 import com.example.ui.components.SleepTimerModalSheet
 import com.example.ui.screens.AiChatScreen
@@ -116,6 +122,7 @@ fun AdaptiveDuaNavGraph(
     var bubbleHiddenForSession by remember { mutableStateOf(false) }
     var showChatSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showPlayerSettingsSheet by remember { mutableStateOf(false) }
     var hasSeenSuggestionCount by remember { mutableIntStateOf(0) }
     val assistantCount = remember(chatState.messages) {
         chatState.messages.count { it.role == "assistant" }
@@ -215,6 +222,9 @@ fun AdaptiveDuaNavGraph(
                                 app.prefsRepository.saveVoiceSettings(voiceSettings.copy(repeatCount = count))
                             }
                         },
+                        onDismissAiVoiceNote = {
+                            scope.launch { app.prefsRepository.saveAiVoiceNoteSeen(true) }
+                        },
                     )
                 }
 
@@ -295,6 +305,9 @@ fun AdaptiveDuaNavGraph(
                                 app.prefsRepository.saveVoiceSettings(voiceSettings.copy(repeatCount = count))
                             }
                         },
+                        onDismissAiVoiceNote = {
+                            scope.launch { app.prefsRepository.saveAiVoiceNoteSeen(true) }
+                        },
                     )
                 }
 
@@ -352,6 +365,9 @@ fun AdaptiveDuaNavGraph(
                         onUpdateReaderSettings = quranVm::updateReaderSettings,
                         onSelectReciter = quranVm::selectReciter,
                         onDownloadAudioOffline = quranVm::downloadCurrentSurahAudioOffline,
+                        onDismissBnTtsHint = {
+                            scope.launch { app.prefsRepository.saveQuranBnTtsHintSeen(true) }
+                        },
                         onClearStatus = quranVm::clearReaderStatus,
                     )
                 }
@@ -422,24 +438,57 @@ fun AdaptiveDuaNavGraph(
                 }
             }
 
-            // Persistent Quran mini-player docked above bottom nav on non-reader screens
-            if (!isQuranReaderScreen && playbackState.isQuranMode &&
-                (playbackState.isActive || playbackState.audioUnavailable)
+            // Floating mini-player docked above bottom nav (covers both Quran non-reader & active Dua playback)
+            AnimatedVisibility(
+                visible = !isQuranReaderScreen && (playbackState.isActive || playbackState.audioUnavailable),
+                enter = if (animationsEnabled) {
+                    slideInVertically(
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        initialOffsetY = { it / 2 },
+                    ) + fadeIn(tween(220, easing = FastOutSlowInEasing))
+                } else {
+                    EnterTransition.None
+                },
+                exit = if (animationsEnabled) {
+                    slideOutVertically(
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        targetOffsetY = { it / 2 },
+                    ) + fadeOut(tween(220, easing = FastOutSlowInEasing))
+                } else {
+                    ExitTransition.None
+                },
             ) {
                 QuranMiniPlayer(
                     playbackState = playbackState,
                     onOpenReader = { surah, ayah ->
                         navController.navigate(QuranReaderRoute(surahNumber = surah, startAyah = ayah))
                     },
-                    onTogglePlayPause = {
-                        app.playbackManager.toggleQuranSurahPlayPause(
-                            playbackState.quranSurahNumber.coerceIn(1, 114),
-                            playbackState.quranAyahNumber.coerceAtLeast(1),
-                        )
+                    onOpenDua = {
+                        navController.navigate(HomeRoute) {
+                            popUpTo(HomeRoute) { inclusive = false }
+                            launchSingleTop = true
+                        }
                     },
+                    onTogglePlayPause = {
+                        if (playbackState.isQuranMode) {
+                            app.playbackManager.toggleQuranSurahPlayPause(
+                                playbackState.quranSurahNumber.coerceIn(1, 114),
+                                playbackState.quranAyahNumber.coerceAtLeast(1),
+                            )
+                        } else {
+                            val duaId = playbackState.activeDuaId
+                            if (!duaId.isNullOrBlank()) {
+                                app.playbackManager.togglePlayPause(duaId)
+                            }
+                        }
+                    },
+                    onPrevious = { app.playbackManager.skipPrevious() },
+                    onNext = { app.playbackManager.skipNext() },
+                    onOpenSettings = { showPlayerSettingsSheet = true },
                     onStop = { app.playbackManager.stop() },
                     onRetry = { app.playbackManager.retryCurrentQuranAudio() },
                     onOpenSleepTimer = { showSleepTimerSheet = true },
+                    applyNavBarPadding = !isTopLevelTab,
                 )
             }
 
@@ -517,6 +566,23 @@ fun AdaptiveDuaNavGraph(
                 onClearAllMemories = chatVm::clearAllMemories,
                 onClearChat = chatVm::clearChat,
                 onClearStatus = chatVm::clearStatusMessage,
+            )
+        }
+
+        if (showPlayerSettingsSheet) {
+            PlayerSettingsModalSheet(
+                voiceSettings = voiceSettings,
+                sleepTimerOptionKey = playbackState.sleepTimerOptionKey,
+                sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
+                sleepTimerSurahsRemaining = playbackState.sleepTimerSurahsRemaining,
+                onUpdateVoiceSettings = { updated, reciterChanged ->
+                    scope.launch {
+                        app.prefsRepository.saveVoiceSettings(updated)
+                        app.playbackManager.reloadSettings(reciterChanged = reciterChanged)
+                    }
+                },
+                onOpenSleepTimer = { showSleepTimerSheet = true },
+                onDismiss = { showPlayerSettingsSheet = false },
             )
         }
 

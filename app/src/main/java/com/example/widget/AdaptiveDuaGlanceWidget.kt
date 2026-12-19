@@ -22,6 +22,7 @@ import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.DisplayMetrics
+import android.util.LruCache
 import android.util.TypedValue
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
@@ -68,6 +69,7 @@ import androidx.glance.unit.ColorProvider
 import com.example.AdaptiveDuaApplication
 import com.example.MainActivity
 import com.example.R
+import com.example.data.local.db.DuaAudioType
 import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.FeedbackActionType
 import com.example.data.local.prefs.WidgetBackgroundType
@@ -737,6 +739,31 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
     companion object {
         private const val MAX_BG_BITMAP_PIXELS = 180_000 // <= 720 KB ARGB_8888 / <= 360 KB RGB_565
         private const val MAX_TEXT_BITMAP_BYTES = 640_000L // <= 640 KB ARGB_8888
+        private const val MAX_BG_CACHE_ENTRIES = 6
+
+        private val bgBitmapCache = LruCache<String, Bitmap>(MAX_BG_CACHE_ENTRIES)
+
+        fun buildBgCacheKey(
+            targetW: Int,
+            targetH: Int,
+            config: WidgetConfig,
+            needsBakedCorners: Boolean,
+        ): String = listOf(
+            "${targetW}x$targetH",
+            config.backgroundType.key,
+            config.activeBackgroundId.orEmpty(),
+            config.gradientStartHex,
+            config.gradientEndHex,
+            config.solidColorHex,
+            config.customImagePath.orEmpty(),
+            "%.2f".format(java.util.Locale.US, config.backgroundAlpha),
+            config.cornerRadiusDp,
+            needsBakedCorners,
+        ).joinToString("_")
+
+        fun clearBgBitmapCache() {
+            bgBitmapCache.evictAll()
+        }
 
         val COMPACT_SQUARE = DpSize(110.dp, 100.dp)
         val COMPACT_WIDE = DpSize(180.dp, 110.dp)
@@ -809,6 +836,17 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
             val targetH = (rawH * scale).roundToInt().coerceAtLeast(1)
 
             val needsBakedCorners = sdkInt < Build.VERSION_CODES.S
+            val cacheKey = buildBgCacheKey(targetW, targetH, config, needsBakedCorners)
+            val isPhotoBg = config.backgroundType == WidgetBackgroundType.SCENIC_TWILIGHT ||
+                config.backgroundType == WidgetBackgroundType.SCENIC_DAWN ||
+                config.backgroundType == WidgetBackgroundType.CUSTOM_IMAGE
+            if (!isPhotoBg || sourcePhotoBitmap != null) {
+                val cached = bgBitmapCache.get(cacheKey)
+                if (cached != null && !cached.isRecycled) {
+                    return cached
+                }
+            }
+
             val hasTransparency = config.backgroundAlpha < 0.99f
             val needsAlpha = needsBakedCorners || hasTransparency
             val bmpConfig = if (needsAlpha) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
@@ -887,6 +925,9 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                     }
                 }
             }
+            if (!isPhotoBg || sourcePhotoBitmap != null) {
+                bgBitmapCache.put(cacheKey, out)
+            }
             return out
         }
 
@@ -911,6 +952,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val app = context.applicationContext as AdaptiveDuaApplication
         val config = app.prefsRepository.getWidgetConfigSnapshot()
+        val voiceSettings = app.prefsRepository.getVoiceSettingsSnapshot()
         val recommendation = app.recommendationRepository.getOrComputeCurrentDua(
             forceRefresh = false,
             allowAiCall = false,
@@ -951,6 +993,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                 sourcePhotoBitmap = sourcePhotoBitmap,
                 nextRotationAtMs = nextRotationAt,
                 playingDuaId = playingDuaId,
+                useAiVoiceFallback = voiceSettings.useAiVoiceFallback,
             )
         }
     }
@@ -970,6 +1013,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
         sourcePhotoBitmap: Bitmap?,
         nextRotationAtMs: Long = 0L,
         playingDuaId: String? = null,
+        useAiVoiceFallback: Boolean = true,
     ) {
         val context = LocalContext.current
         val size = LocalSize.current
@@ -1382,12 +1426,14 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         }
                         if (spec.showAudioButton) {
                             val isPlayingThis = playingDuaId == dua.id
-                            Box(
+                            val audioType = dua.effectiveAudioType(useAiVoiceFallback)
+                            Row(
                                 modifier = GlanceModifier
                                     .defaultWeight()
                                     .height(barHeight)
                                     .clickable(actionRunCallback<ToggleDuaAudioWidgetAction>(params)),
-                                contentAlignment = Alignment.Center,
+                                horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
+                                verticalAlignment = Alignment.Vertical.CenterVertically,
                             ) {
                                 Image(
                                     provider = ImageProvider(
@@ -1397,6 +1443,17 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                                     contentDescription = if (isPlayingThis) "অডিও বন্ধ করুন" else "অডিও চালান",
                                     modifier = GlanceModifier.size(iconSize),
                                 )
+                                if (audioType != DuaAudioType.NONE) {
+                                    Spacer(modifier = GlanceModifier.width(2.dp))
+                                    Image(
+                                        provider = ImageProvider(
+                                            if (audioType == DuaAudioType.REAL) R.drawable.ic_widget_real_voice
+                                            else R.drawable.ic_widget_ai_voice,
+                                        ),
+                                        contentDescription = audioType.labelBn,
+                                        modifier = GlanceModifier.size(10.dp),
+                                    )
+                                }
                             }
                         }
                         Box(

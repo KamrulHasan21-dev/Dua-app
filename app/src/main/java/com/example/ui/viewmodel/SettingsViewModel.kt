@@ -2,6 +2,7 @@ package com.example.ui.viewmodel
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Immutable
 data class SettingsUiState(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val refreshIntervalMinutes: Int = RotationScheduler.DEFAULT_INTERVAL_MINUTES,
@@ -167,9 +169,14 @@ class SettingsViewModel(
 
     fun updateVoiceSettings(transform: (com.example.data.local.prefs.VoiceSettings) -> com.example.data.local.prefs.VoiceSettings) {
         viewModelScope.launch {
-            val next = transform(_uiState.value.voiceSettings)
+            val prev = _uiState.value.voiceSettings
+            val next = transform(prev)
             prefsRepository.saveVoiceSettings(next)
             _uiState.update { it.copy(voiceSettings = next) }
+            val app = appContext as? AdaptiveDuaApplication
+            app?.playbackManager?.reloadSettings(
+                reciterChanged = prev.quranReciter != next.quranReciter || prev.reciterId != next.reciterId,
+            )
         }
     }
 

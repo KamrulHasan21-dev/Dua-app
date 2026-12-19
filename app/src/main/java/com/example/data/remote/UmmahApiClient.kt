@@ -230,9 +230,7 @@ class UmmahApiClient(
         private const val MAX_RETRIES = 2
         private const val MAX_REQUESTS_PER_MINUTE = 80
 
-        fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .build()
+        fun defaultOkHttpClient(): OkHttpClient =
+            com.example.data.remote.sources.SourceHttpHelper.sharedClient()
     }
 }

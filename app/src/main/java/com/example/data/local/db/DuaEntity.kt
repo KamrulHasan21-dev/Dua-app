@@ -32,6 +32,19 @@ object DuaTranslationStatus {
     const val AI_GENERATED = "AI_GENERATED"
 }
 
+enum class DuaAudioType(val key: String, val labelBn: String) {
+    REAL("REAL", "প্রকৃত তিলাওয়াত"),
+    AI_TTS("AI_TTS", "এআই/মেশিন ভয়েস"),
+    NONE("NONE", "");
+
+    companion object {
+        const val AI_VOICE_FIRST_USE_NOTE_BN = "এটি মেশিনের তৈরি কণ্ঠ, তিলাওয়াত নয়"
+
+        fun fromKey(key: String?): DuaAudioType =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: NONE
+    }
+}
+
 @Serializable
 @Entity(
     tableName = "duas",
@@ -39,6 +52,10 @@ object DuaTranslationStatus {
         Index(value = ["category"]),
         Index(value = ["contentHash"]),
         Index(value = ["quranRef"]),
+        Index(value = ["audioType"]),
+        Index(value = ["isVerified"]),
+        Index(value = ["isFavorite"]),
+        Index(value = ["verificationStatus"]),
     ],
 )
 data class DuaEntity(
@@ -76,6 +93,7 @@ data class DuaEntity(
     val quranRef: String = "",
     val audioUrl: String = "",
     val audioSource: String = "",
+    val audioType: String = computeAudioType(audioUrl, arabicText),
     val sourceName: String = "",
     val searchBlob: String = buildSearchBlob(
         titleBn = titleBn,
@@ -101,6 +119,17 @@ data class DuaEntity(
 
     val isEffectivelyVerified: Boolean
         get() = isVerified && verificationStatus == DuaVerificationStatus.VERIFIED
+
+    val hasRealAudio: Boolean
+        get() = audioUrl.trim().let {
+            it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+        }
+
+    fun effectiveAudioType(useAiVoiceFallback: Boolean = true): DuaAudioType = when {
+        hasRealAudio -> DuaAudioType.REAL
+        useAiVoiceFallback && arabicText.isNotBlank() -> DuaAudioType.AI_TTS
+        else -> DuaAudioType.NONE
+    }
 
     val hasApprovedBengaliTranslation: Boolean
         get() = translationStatus == DuaTranslationStatus.BENGALI_APPROVED && bengaliMeaning.isNotBlank()
@@ -156,6 +185,16 @@ data class DuaEntity(
 
     companion object {
         private val ARABIC_DIACRITICS_REGEX = Regex("[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\s\\p{Punct}]+")
+
+        fun computeAudioType(audioUrl: String, arabicText: String): String {
+            val trimmedUrl = audioUrl.trim()
+            return when {
+                trimmedUrl.startsWith("https://", ignoreCase = true) ||
+                    trimmedUrl.startsWith("http://", ignoreCase = true) -> DuaAudioType.REAL.key
+                arabicText.isNotBlank() -> DuaAudioType.AI_TTS.key
+                else -> DuaAudioType.NONE.key
+            }
+        }
 
         fun normalizeArabicForDedup(arabic: String): String =
             arabic.replace(ARABIC_DIACRITICS_REGEX, "").trim()

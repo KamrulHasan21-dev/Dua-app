@@ -277,6 +277,7 @@ object DuaMergeEngine {
             quranRef = chosenQuranRef,
             audioUrl = chosenAudioUrl,
             audioSource = chosenAudioSource,
+            audioType = DuaEntity.computeAudioType(chosenAudioUrl, chosenArabic),
             remoteId = existing.remoteId.ifBlank { dto.remoteId },
             contentHash = DuaEntity.computeContentHash(chosenArabic, chosenRef),
             providerUpdatedAt = maxOf(existing.providerUpdatedAt, nowMs),
@@ -324,6 +325,7 @@ object DuaMergeEngine {
             quranRef = dto.quranRef.trim(),
             audioUrl = dto.audioUrl.trim(),
             audioSource = dto.audioSource.ifBlank { if (dto.audioUrl.isNotBlank()) dto.sourceName else "" },
+            audioType = DuaEntity.computeAudioType(dto.audioUrl, dto.arabicText),
         ).withRebuiltSearchBlob()
     }
 

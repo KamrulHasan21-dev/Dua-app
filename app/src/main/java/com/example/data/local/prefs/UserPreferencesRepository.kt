@@ -110,6 +110,13 @@ class UserPreferencesRepository(
         val VOICE_REPEAT_COUNT = intPreferencesKey("voice_repeat_count")
         val VOICE_AUTO_PLAY = booleanPreferencesKey("voice_auto_play")
         val VOICE_READ_BN_MEANING = booleanPreferencesKey("voice_read_bn_meaning")
+        val VOICE_USE_AI_FALLBACK = booleanPreferencesKey("voice_use_ai_fallback")
+        val VOICE_AI_NOTE_SEEN = booleanPreferencesKey("voice_ai_note_seen")
+        val QURAN_WITH_BENGALI = booleanPreferencesKey("quran_with_bengali")
+        val QURAN_RECITER = stringPreferencesKey("quran_reciter")
+        val BENGALI_VOICE_SPEED = floatPreferencesKey("bengali_voice_speed")
+        val GAP_BETWEEN_ARABIC_AND_BENGALI_MS = longPreferencesKey("gap_between_arabic_and_bengali_ms")
+        val QURAN_BN_TTS_HINT_SEEN = booleanPreferencesKey("quran_bn_tts_hint_seen")
 
         // Floating AI bubble settings
         val AI_BUBBLE_ENABLED = booleanPreferencesKey("ai_bubble_enabled")
@@ -276,12 +283,33 @@ class UserPreferencesRepository(
         mapAiBubbleSettings(context.adaptiveDuaDataStore.data.first())
 
     suspend fun saveVoiceSettings(settings: VoiceSettings) {
+        val safeReciter = ReciterOption.byId(settings.quranReciter.ifBlank { settings.reciterId }).editionId
         context.adaptiveDuaDataStore.edit { prefs ->
             prefs[Keys.VOICE_RECITER_ID] = ReciterOption.byId(settings.reciterId).editionId
             prefs[Keys.VOICE_SPEED] = VoiceSettings.sanitizeSpeed(settings.playbackSpeed)
             prefs[Keys.VOICE_REPEAT_COUNT] = VoiceSettings.sanitizeRepeat(settings.repeatCount)
             prefs[Keys.VOICE_AUTO_PLAY] = settings.autoPlay
             prefs[Keys.VOICE_READ_BN_MEANING] = settings.readBengaliMeaning
+            prefs[Keys.VOICE_USE_AI_FALLBACK] = settings.useAiVoiceFallback
+            prefs[Keys.VOICE_AI_NOTE_SEEN] = settings.aiVoiceNoteSeen
+            prefs[Keys.QURAN_WITH_BENGALI] = settings.quranWithBengali
+            prefs[Keys.QURAN_RECITER] = safeReciter
+            prefs[Keys.BENGALI_VOICE_SPEED] = VoiceSettings.sanitizeBengaliSpeed(settings.bengaliVoiceSpeed)
+            prefs[Keys.GAP_BETWEEN_ARABIC_AND_BENGALI_MS] =
+                VoiceSettings.sanitizeGapMs(settings.gapBetweenArabicAndBengaliMs)
+            prefs[Keys.QURAN_BN_TTS_HINT_SEEN] = settings.quranBnTtsHintSeen
+        }
+    }
+
+    suspend fun saveAiVoiceNoteSeen(seen: Boolean = true) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.VOICE_AI_NOTE_SEEN] = seen
+        }
+    }
+
+    suspend fun saveQuranBnTtsHintSeen(seen: Boolean = true) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.QURAN_BN_TTS_HINT_SEEN] = seen
         }
     }
 
@@ -655,13 +683,26 @@ class UserPreferencesRepository(
         lastAiContextSignature = prefs[Keys.LAST_AI_SIGNATURE] ?: "",
     )
 
-    private fun mapVoiceSettings(prefs: Preferences): VoiceSettings = VoiceSettings(
-        reciterId = ReciterOption.byId(prefs[Keys.VOICE_RECITER_ID]).editionId,
-        playbackSpeed = VoiceSettings.sanitizeSpeed(prefs[Keys.VOICE_SPEED] ?: 1.0f),
-        repeatCount = VoiceSettings.sanitizeRepeat(prefs[Keys.VOICE_REPEAT_COUNT] ?: 1),
-        autoPlay = prefs[Keys.VOICE_AUTO_PLAY] ?: false,
-        readBengaliMeaning = prefs[Keys.VOICE_READ_BN_MEANING] ?: false,
-    )
+    private fun mapVoiceSettings(prefs: Preferences): VoiceSettings {
+        val defaultReciter = ReciterOption.byId(prefs[Keys.VOICE_RECITER_ID]).editionId
+        val quranReciter = ReciterOption.byId(prefs[Keys.QURAN_RECITER] ?: defaultReciter).editionId
+        return VoiceSettings(
+            reciterId = defaultReciter,
+            playbackSpeed = VoiceSettings.sanitizeSpeed(prefs[Keys.VOICE_SPEED] ?: 1.0f),
+            repeatCount = VoiceSettings.sanitizeRepeat(prefs[Keys.VOICE_REPEAT_COUNT] ?: 1),
+            autoPlay = prefs[Keys.VOICE_AUTO_PLAY] ?: false,
+            readBengaliMeaning = prefs[Keys.VOICE_READ_BN_MEANING] ?: false,
+            useAiVoiceFallback = prefs[Keys.VOICE_USE_AI_FALLBACK] ?: true,
+            aiVoiceNoteSeen = prefs[Keys.VOICE_AI_NOTE_SEEN] ?: false,
+            quranWithBengali = prefs[Keys.QURAN_WITH_BENGALI] ?: false,
+            quranReciter = quranReciter,
+            bengaliVoiceSpeed = VoiceSettings.sanitizeBengaliSpeed(prefs[Keys.BENGALI_VOICE_SPEED] ?: 1.0f),
+            gapBetweenArabicAndBengaliMs = VoiceSettings.sanitizeGapMs(
+                prefs[Keys.GAP_BETWEEN_ARABIC_AND_BENGALI_MS] ?: VoiceSettings.DEFAULT_GAP_MS,
+            ),
+            quranBnTtsHintSeen = prefs[Keys.QURAN_BN_TTS_HINT_SEEN] ?: false,
+        )
+    }
 
     private fun mapAiBubbleSettings(prefs: Preferences): AiBubbleSettings = AiBubbleSettings(
         enabled = prefs[Keys.AI_BUBBLE_ENABLED] ?: true,

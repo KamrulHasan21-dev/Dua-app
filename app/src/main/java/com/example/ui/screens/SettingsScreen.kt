@@ -633,6 +633,30 @@ fun SettingsScreen(
                         )
                     }
 
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("আসল অডিও না থাকলে এআই ভয়েস ব্যবহার করুন", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "প্রকৃত তিলাওয়াত না থাকলে ডিভাইসের মেশিন ভয়েস (TTS) দিয়ে দোয়া শোনাবে — কুরআনের আয়াতে কখনোই নয়",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = vs.useAiVoiceFallback,
+                            onCheckedChange = { checked ->
+                                onUpdateVoiceSettings { it.copy(useAiVoiceFallback = checked) }
+                            },
+                            modifier = Modifier.testTag("switch_use_ai_voice_fallback"),
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(10.dp))
                     val cacheMb = "%.1f".format(state.audioCacheBytes / (1024f * 1024f))
                     OutlinedButton(
@@ -643,6 +667,76 @@ fun SettingsScreen(
                             .testTag("settings_clear_audio_cache_button"),
                     ) {
                         Text("অডিও ক্যাশ মুছুন ($cacheMb MB / 100 MB)")
+                    }
+                }
+
+                // 3b2. Quran Listening Settings ("কুরআন শোনা") — shared single source of truth with Mini-Player sheet
+                SettingsSectionCard(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "কুরআন শোনা",
+                ) {
+                    val vs = state.voiceSettings
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("বাংলা অর্থসহ শুনুন", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "আসল বাংলা অডিও থাকলে সেটি, না থাকলে এআই ভয়েস",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = vs.quranWithBengali,
+                            onCheckedChange = { checked ->
+                                onUpdateVoiceSettings { it.copy(quranWithBengali = checked) }
+                            },
+                            modifier = Modifier.testTag("switch_quran_with_bengali"),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("ক্বারী (কুরআন তিলাওয়াত)", style = MaterialTheme.typography.labelLarge)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        com.example.data.local.prefs.ReciterOption.AL_QURAN_CLOUD_RECITERS.forEach { reciter ->
+                            FilterChip(
+                                selected = vs.quranReciter == reciter.editionId,
+                                onClick = {
+                                    onUpdateVoiceSettings {
+                                        it.copy(quranReciter = reciter.editionId, reciterId = reciter.editionId)
+                                    }
+                                },
+                                label = { Text(reciter.labelBn, maxLines = 1) },
+                                modifier = Modifier.testTag("quran_reciter_chip_${reciter.editionId}"),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("বাংলা ভয়েস গতি", style = MaterialTheme.typography.labelLarge)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.example.data.local.prefs.VoiceSettings.BN_SPEED_OPTIONS.forEach { bnSpeed ->
+                            val label = when {
+                                bnSpeed < 0.9f -> "০.৮×"
+                                bnSpeed > 1.1f -> "১.২×"
+                                else -> "১×"
+                            }
+                            FilterChip(
+                                selected = kotlin.math.abs(vs.bengaliVoiceSpeed - bnSpeed) < 0.05f,
+                                onClick = { onUpdateVoiceSettings { it.copy(bengaliVoiceSpeed = bnSpeed) } },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("bn_speed_chip_${(bnSpeed * 10).toInt()}"),
+                            )
+                        }
                     }
                 }
 
