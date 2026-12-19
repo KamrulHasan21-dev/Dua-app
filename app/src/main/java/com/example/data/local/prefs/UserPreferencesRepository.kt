@@ -33,6 +33,7 @@ class UserPreferencesRepository(
         val ACTIVE_REASON = stringPreferencesKey("active_reason")
         val ACTIVE_SOURCE = stringPreferencesKey("active_source")
         val WIDGET_REVISION = longPreferencesKey("widget_revision")
+        val LAST_ROTATION_AT = longPreferencesKey("w_last_rotation_at")
 
         // Widget config
         val SHOW_ARABIC = booleanPreferencesKey("w_show_arabic")
@@ -63,14 +64,14 @@ class UserPreferencesRepository(
         val DYNAMIC_BG_MODE = stringPreferencesKey("w_dynamic_bg_mode")
         val AUTO_CHANGE_BG_WITH_DUA = booleanPreferencesKey("w_auto_change_bg_with_dua")
 
-        // Personal context
+        // Personal context (kept readable for backward-compatible .adbak backup restore)
         val ROUTINE_NOTE = stringPreferencesKey("ctx_routine_note")
         val SLEEP_HOUR = intPreferencesKey("ctx_sleep_hour")
         val WAKE_HOUR = intPreferencesKey("ctx_wake_hour")
         val FOCUS_KEYWORDS = stringPreferencesKey("ctx_focus_keywords")
         val HAS_USER_SLEEP_SCHEDULE = booleanPreferencesKey("ctx_has_user_sleep_schedule")
 
-        // App behavior (App-open/unlock refresh & Bedtime Protection)
+        // App behavior (kept readable for backward-compatible .adbak backup restore)
         val CHANGE_DUA_ON_APP_OPEN = booleanPreferencesKey("b_change_dua_on_app_open")
         val REFRESH_ON_DEVICE_UNLOCK = booleanPreferencesKey("b_refresh_on_device_unlock")
         val BEDTIME_PROTECTION_ENABLED = booleanPreferencesKey("b_bedtime_enabled")
@@ -171,6 +172,13 @@ class UserPreferencesRepository(
 
     suspend fun getActiveSourceSnapshot(): String =
         context.adaptiveDuaDataStore.data.first()[Keys.ACTIVE_SOURCE] ?: "LOCAL"
+
+    suspend fun getLastRotationAtSnapshot(): Long =
+        context.adaptiveDuaDataStore.data.first()[Keys.LAST_ROTATION_AT] ?: 0L
+
+    suspend fun saveLastRotationAt(timestampMs: Long) {
+        context.adaptiveDuaDataStore.edit { it[Keys.LAST_ROTATION_AT] = timestampMs }
+    }
 
     suspend fun saveThemeMode(mode: AppThemeMode) {
         context.adaptiveDuaDataStore.edit { it[Keys.THEME_MODE] = mode.key }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,6 +95,8 @@ import com.example.ui.theme.WidgetBlue
 import com.example.ui.theme.WidgetNavy
 import com.example.ui.theme.WidgetPurple
 import com.example.ui.theme.fontFamilyForKey
+import com.example.ui.theme.pressScale
+import com.example.ui.theme.rememberAnimationsEnabled
 import com.example.ui.viewmodel.CustomizeTab
 import com.example.ui.viewmodel.WidgetCustomizeUiState
 
@@ -125,7 +128,6 @@ fun WidgetCustomizeScreen(
     onSetDynamicBackgroundMode: (BackgroundUpdateMode) -> Unit,
     onSetAutoChangeBackgroundWithDua: (Boolean) -> Unit,
     onSetManualCategory: (String) -> Unit,
-    onSetRefreshInterval: (Int) -> Unit,
     onSelectCatalogBackground: (BackgroundItemEntity, Boolean) -> Unit,
     onToggleBackgroundFavorite: (BackgroundItemEntity) -> Unit,
     onPickRandomBackground: () -> Unit,
@@ -136,6 +138,7 @@ fun WidgetCustomizeScreen(
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val animationsEnabled = rememberAnimationsEnabled()
     var showFontDialog by remember { mutableStateOf(false) }
     var showOnlineBgDialog by remember { mutableStateOf(false) }
 
@@ -203,13 +206,16 @@ fun WidgetCustomizeScreen(
                         .padding(horizontal = 22.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                    val saveInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = onSave,
                         enabled = !state.isSaving,
+                        interactionSource = saveInteraction,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 560.dp)
                             .height(54.dp)
+                            .pressScale(animationsEnabled, saveInteraction)
                             .testTag("customize_save_button"),
                         shape = RoundedCornerShape(28.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -360,7 +366,6 @@ fun WidgetCustomizeScreen(
                             onSetDynamicBackgroundMode = onSetDynamicBackgroundMode,
                             onSetAutoChangeBackgroundWithDua = onSetAutoChangeBackgroundWithDua,
                             onSetManualCategory = onSetManualCategory,
-                            onSetRefreshInterval = onSetRefreshInterval,
                         )
                     }
                 }
@@ -914,7 +919,6 @@ private fun AiAndScheduleSettingsSection(
     onSetDynamicBackgroundMode: (BackgroundUpdateMode) -> Unit,
     onSetAutoChangeBackgroundWithDua: (Boolean) -> Unit,
     onSetManualCategory: (String) -> Unit,
-    onSetRefreshInterval: (Int) -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val cfg = state.draftConfig
@@ -1011,27 +1015,13 @@ private fun AiAndScheduleSettingsSection(
             border = BorderStroke(1.dp, adaptiveColors.border),
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text("র‍্যান্ডম ও পর্যায়ক্রমিক বিরতি", style = MaterialTheme.typography.titleSmall)
+                Text("স্বয়ংক্রিয় উইজেট রোটেশন", style = MaterialTheme.typography.titleSmall)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "অ্যান্ড্রয়েড ব্যাটারি ও ব্যাকগ্রাউন্ড নীতিমালা মেনে সর্বনিম্ন ১৫ মিনিট বিরতিতে কাজ করে (সঠিক মিনিট OS গ্যারান্টি দেয় না)।",
+                    "প্রতি ~২০ মিনিটে দোয়া পরিবর্তন হয় (সিস্টেম সময় একটু আগে-পরে করতে পারে)। কেবল ব্যাটারি লো না থাকলে অফলাইনে স্বয়ংক্রিয়ভাবে চলে।",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                val intervals = listOf(15, 30, 60, 120, 180)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    intervals.forEach { min ->
-                        FilterChip(
-                            selected = cfg.refreshIntervalMinutes == min,
-                            onClick = { onSetRefreshInterval(min) },
-                            label = { Text("$min মি.", fontFamily = InterFontFamily) },
-                        )
-                    }
-                }
             }
         }
     }

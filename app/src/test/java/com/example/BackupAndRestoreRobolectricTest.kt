@@ -1,6 +1,5 @@
 package com.example
 
-import android.app.Activity
 import android.content.Context
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -26,27 +25,21 @@ import com.example.data.repository.DuaRepository
 import com.example.data.repository.RecommendationRepository
 import com.example.data.repository.UserDuaAddResult
 import com.example.data.security.SecretCrypto
-import com.example.domain.model.ContextTimeSlot
 import com.example.domain.recommendation.BackgroundSelectorEngine
-import com.example.domain.recommendation.BedtimeProtectionEngine
 import com.example.domain.recommendation.RecommendationEngine
-import com.example.domain.session.ForegroundSessionTracker
 import com.example.ui.theme.AppThemeMode
 import com.example.widget.AdaptiveDuaWidgetReceiver
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
-import java.util.Calendar
 
 private class InMemoryTestCrypto : SecretCrypto {
     override fun encrypt(plainText: String): String =
@@ -84,7 +77,6 @@ class BackupAndRestoreRobolectricTest {
             prefsRepo = prefs,
             localEngine = RecommendationEngine(),
             aiProvider = OpenAiCompatibleProvider(),
-            bedtimeEngine = BedtimeProtectionEngine(),
         )
         val backupManager = BackupManager(context, db, prefs)
         return TestStack(db, prefs, duaRepo, bgRepo, recRepo, backupManager)
@@ -225,87 +217,12 @@ class BackupAndRestoreRobolectricTest {
     }
 
     @Test
-    fun `foreground session tracker detects genuine transition once per session and skips config change`() = runBlocking {
+    fun `background selection falls back offline, sql pagination works, and widget uses SizeMode Exact`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val stack = buildTestStack(context)
         try {
             stack.duaRepo.restoreVerifiedSeedDuas()
             stack.bgRepo.ensureSeededIfFirstLaunch()
-            stack.prefs.saveAppBehavior(
-                AppBehaviorConfig(
-                    changeDuaOnAppOpen = true,
-                    bedtimeProtectionEnabled = false,
-                ),
-            )
-            val initial = stack.recRepo.getOrComputeCurrentDua(forceRefresh = false, allowAiCall = false)
-            assertNotNull(initial)
-
-            val tracker = ForegroundSessionTracker(
-                appContext = context,
-                prefsRepo = stack.prefs,
-                duaRepository = stack.duaRepo,
-                recommendationRepository = stack.recRepo,
-            )
-
-            // First foreground transition (session 100) evaluates adaptively and does not force arbitrary change
-            val firstOutcome = tracker.onGenuineForegroundTransition(100L)
-            assertTrue(firstOutcome.wasGenuineTransition)
-            assertNotNull(firstOutcome.updatedDuaId)
-
-            // When user picks RANDOM or shifts context, genuine foreground transition updates to another dua
-            stack.prefs.saveWidgetConfig(
-                stack.prefs.getWidgetConfigSnapshot().copy(
-                    backgroundMode = com.example.data.local.prefs.BackgroundUpdateMode.RANDOM,
-                ),
-            )
-            val secondOutcome = tracker.onGenuineForegroundTransition(101L)
-            assertTrue(secondOutcome.wasGenuineTransition)
-            assertNotNull(secondOutcome.updatedDuaId)
-            assertNotEquals(initial!!.dua.id, secondOutcome.updatedDuaId)
-
-            // Duplicate call within same session 101 is rejected
-            val dupOutcome = tracker.onGenuineForegroundTransition(101L)
-            assertFalse(dupOutcome.wasGenuineTransition)
-            assertEquals("DUPLICATE_SESSION", dupOutcome.skippedReason)
-
-            // Verify Activity config-change stop+start does NOT increment activeSessionId
-            val activity = Robolectric.buildActivity(Activity::class.java).create().start().get()
-            tracker.onActivityStarted(activity)
-            val sessionAfterFirstStart = tracker.currentSessionState().second
-            tracker.onActivityStopped(activity) // normal stop (not config change)
-            tracker.onActivityStarted(activity) // genuine resume
-            val sessionAfterResume = tracker.currentSessionState().second
-            assertTrue(sessionAfterResume > sessionAfterFirstStart)
-        } finally {
-            stack.db.close()
-        }
-    }
-
-    @Test
-    fun `bedtime protection preserves sleeping dua across app-open randomization and background selection falls back offline`() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val stack = buildTestStack(context)
-        try {
-            stack.duaRepo.restoreVerifiedSeedDuas()
-            stack.bgRepo.ensureSeededIfFirstLaunch()
-            stack.prefs.saveAppBehavior(
-                AppBehaviorConfig(
-                    changeDuaOnAppOpen = true,
-                    bedtimeProtectionEnabled = true,
-                    bedtimeStartHour = 22,
-                    bedtimeEndHour = 5,
-                    bedtimeDuaId = "bukhari_6324_sleep",
-                    bedtimeHasCustomSchedule = true,
-                ),
-            )
-            val nightCal = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 23)
-                set(Calendar.MINUTE, 15)
-            }
-
-            // Even when app-open refresh runs during bedtime, sleeping dua is preserved
-            val bedtimeRec = stack.recRepo.handleAppOpenRefresh(calendar = nightCal)
-            assertEquals("bukhari_6324_sleep", bedtimeRec?.dua?.id)
 
             // Offline fallback when missing localCachePath
             val missingCachedBg = BackgroundItemEntity(
@@ -369,9 +286,9 @@ class BackupAndRestoreRobolectricTest {
     }
 
     @Test
-    fun `room migration 1 to 2 preserves v1 duas and creates v2 tables`() {
+    fun `room migrations 1 through 5 preserve duas, create tables, and backfill searchBlob`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbName = "migration_test_v1_v2.db"
+        val dbName = "migration_test_v1_v5.db"
         context.deleteDatabase(dbName)
 
         val callback = object : SupportSQLiteOpenHelper.Callback(1) {
@@ -399,7 +316,7 @@ class BackupAndRestoreRobolectricTest {
                 db.execSQL(
                     """
                     INSERT INTO duas (id, titleBn, titleEn, arabicText, bengaliPronunciation, bengaliMeaning, englishTranslation, sourceReference, category, contextTags, isVerified, verificationNote, isFavorite, createdAt)
-                    VALUES ('legacy_dua_1', 'শিরোনাম', 'Title', 'بِسْمِ اللَّهِ', 'বিসমিল্লাহ', 'আল্লাহর নামে', 'In the name of Allah', 'Quran 1:1', 'General', 'general', 1, 'Verified', 1, 123456)
+                    VALUES ('legacy_dua_1', 'শিরোনাম', 'Good in Both Worlds', 'رَبَّنَا آتِنَا', 'রাব্বানা আতিনা', 'আল্লাহর নামে', 'Our Lord give us good', 'Quran 2:201', 'General', 'general', 1, 'Verified', 1, 123456)
                     """.trimIndent(),
                 )
             }
@@ -417,8 +334,9 @@ class BackupAndRestoreRobolectricTest {
             AdaptiveDuaDatabase.MIGRATION_1_2.migrate(rawDb)
             AdaptiveDuaDatabase.MIGRATION_2_3.migrate(rawDb)
             AdaptiveDuaDatabase.MIGRATION_3_4.migrate(rawDb)
+            AdaptiveDuaDatabase.MIGRATION_4_5.migrate(rawDb)
 
-            rawDb.query("SELECT id, verificationStatus, sourceType, isFavorite, translationStatus, transliteration, aiBengaliTranslation, aiEnglishTranslation, aiTranslationModel FROM duas WHERE id = 'legacy_dua_1'").use { cursor ->
+            rawDb.query("SELECT id, verificationStatus, sourceType, isFavorite, translationStatus, transliteration, aiBengaliTranslation, aiEnglishTranslation, aiTranslationModel, searchBlob FROM duas WHERE id = 'legacy_dua_1'").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("legacy_dua_1", cursor.getString(0))
                 assertEquals("VERIFIED", cursor.getString(1))
@@ -429,6 +347,11 @@ class BackupAndRestoreRobolectricTest {
                 assertEquals("", cursor.getString(6))
                 assertEquals("", cursor.getString(7))
                 assertEquals("", cursor.getString(8))
+                val blob = cursor.getString(9)
+                assertTrue("searchBlob must be populated for pre-existing rows", blob.isNotBlank())
+                assertTrue("searchBlob must normalize Bengali", blob.contains("রাব্বানা"))
+                assertTrue("searchBlob must normalize English lowercase", blob.contains("good in both worlds"))
+                assertTrue("searchBlob must strip Arabic diacritics", blob.contains("ربنا اتنا"))
             }
             rawDb.query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('backgrounds','usage_events','dua_sync_sources','ummah_categories')").use { cursor ->
                 assertEquals(4, cursor.count)

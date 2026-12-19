@@ -4,6 +4,8 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -23,35 +25,8 @@ interface DuaDao {
     @Query("SELECT * FROM duas WHERE isVerified = 1 AND isFavorite = 1 ORDER BY createdAt ASC")
     fun observeFavoriteDuas(): Flow<List<DuaEntity>>
 
-    @Query(
-        """
-        SELECT * FROM duas
-        WHERE (:favoritesOnly = 0 OR isFavorite = 1)
-          AND (:category IS NULL OR category = :category)
-          AND (:verifiedOnly = 0 OR (isVerified = 1 AND verificationStatus = 'VERIFIED'))
-          AND (
-            :query = '' OR
-            LOWER(titleBn) LIKE '%' || LOWER(:query) || '%' OR
-            LOWER(titleEn) LIKE '%' || LOWER(:query) || '%' OR
-            arabicText LIKE '%' || :query || '%' OR
-            LOWER(bengaliPronunciation) LIKE '%' || LOWER(:query) || '%' OR
-            LOWER(transliteration) LIKE '%' || LOWER(:query) || '%' OR
-            LOWER(bengaliMeaning) LIKE '%' || LOWER(:query) || '%' OR
-            LOWER(englishTranslation) LIKE '%' || LOWER(:query) || '%' OR
-            LOWER(sourceReference) LIKE '%' || LOWER(:query) || '%'
-          )
-        ORDER BY isVerified DESC, createdAt ASC
-        LIMIT :limit OFFSET :offset
-        """,
-    )
-    suspend fun getPagedCatalogDuas(
-        query: String,
-        category: String?,
-        favoritesOnly: Boolean,
-        verifiedOnly: Boolean,
-        limit: Int,
-        offset: Int,
-    ): List<DuaEntity>
+    @RawQuery
+    suspend fun searchCatalogRaw(query: SupportSQLiteQuery): List<DuaEntity>
 
     @Query("SELECT * FROM duas WHERE id = :id AND isVerified = 1 AND verificationStatus = 'VERIFIED' LIMIT 1")
     suspend fun getVerifiedDuaById(id: String): DuaEntity?
@@ -85,7 +60,8 @@ interface DuaDao {
         UPDATE duas
         SET aiBengaliTranslation = :aiBengali,
             aiEnglishTranslation = :aiEnglish,
-            aiTranslationModel = :modelName
+            aiTranslationModel = :modelName,
+            searchBlob = :searchBlob
         WHERE id = :duaId
         """,
     )
@@ -94,6 +70,7 @@ interface DuaDao {
         aiBengali: String,
         aiEnglish: String,
         modelName: String,
+        searchBlob: String,
     )
 
     @Query("DELETE FROM duas")

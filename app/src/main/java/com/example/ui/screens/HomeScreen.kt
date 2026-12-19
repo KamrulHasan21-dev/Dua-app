@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +77,8 @@ import com.example.ui.components.DuaDetailBottomSheet
 import com.example.ui.components.HomeRecommendedDuaCard
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAdaptiveColors
+import com.example.ui.theme.pressScale
+import com.example.ui.theme.rememberAnimationsEnabled
 import com.example.ui.viewmodel.HomeUiState
 
 @Composable
@@ -101,6 +104,7 @@ fun HomeScreen(
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val animationsEnabled = rememberAnimationsEnabled()
     var detailDua by remember { mutableStateOf<DuaEntity?>(null) }
 
     LaunchedEffect(state.deepLinkedDua) {
@@ -223,11 +227,7 @@ fun HomeScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = if (state.isBedtimeProtected) {
-                            "রাতের ঘুমের সুরক্ষা সক্রিয় — প্রশান্তির দোয়া সংরক্ষিত"
-                        } else {
-                            state.timeSlot.greetingSubtitleBn
-                        },
+                        text = state.timeSlot.greetingSubtitleBn,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -243,7 +243,6 @@ fun HomeScreen(
                         config = state.widgetConfig,
                         activePage = state.activeCardPage,
                         reason = state.reason,
-                        isBedtimeProtected = state.isBedtimeProtected,
                         onNextPage = onCycleCardPage,
                         onOpenDetails = {
                             state.currentDua?.let { d ->
@@ -364,12 +363,15 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // Primary Emerald CTA Button
+                val ctaInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = onAddWidgetClick,
+                    interactionSource = ctaInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 22.dp)
                         .height(54.dp)
+                        .pressScale(animationsEnabled, ctaInteraction)
                         .testTag("add_widget_button"),
                     shape = RoundedCornerShape(28.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -402,6 +404,7 @@ fun HomeScreen(
                     HomeQuickActionCard(
                         icon = Icons.Outlined.AutoFixHigh,
                         label = "কাস্টমাইজ",
+                        animationsEnabled = animationsEnabled,
                         onClick = onNavigateCustomize,
                         testTag = "quick_action_customize",
                         modifier = Modifier.weight(1f),
@@ -409,6 +412,7 @@ fun HomeScreen(
                     HomeQuickActionCard(
                         icon = Icons.Outlined.Layers,
                         label = "দোয়া লাইব্রেরি",
+                        animationsEnabled = animationsEnabled,
                         onClick = onNavigateLibrary,
                         testTag = "quick_action_library",
                         modifier = Modifier.weight(1f),
@@ -416,6 +420,7 @@ fun HomeScreen(
                     HomeQuickActionCard(
                         icon = Icons.Outlined.FavoriteBorder,
                         label = "পছন্দের দোয়া",
+                        animationsEnabled = animationsEnabled,
                         onClick = onNavigateFavorites,
                         testTag = "quick_action_favorites",
                         modifier = Modifier.weight(1f),
@@ -455,7 +460,7 @@ fun HomeScreen(
                     "আপনার লঞ্চার সরাসরি উইজেট পিনিং সমর্থন না করলে:\n\n" +
                         "১. হোম স্ক্রিনের খালি জায়গায় কিছুক্ষণ চেপে ধরে রাখুন।\n" +
                         "২. 'Widgets' অপশনে ট্যাপ করুন।\n" +
-                        "৩. তালিকা থেকে 'Adaptive Dua' খুঁজে হোম স্ক্রিনে টেনে আনুন।",
+                        "৩. তালিকা থেকে 'Adaptive Dua' (২×২, ৪×২ বা ৪×৪) খুঁজে হোম স্ক্রিনে টেনে আনুন।",
                 )
             },
             confirmButton = {
@@ -471,16 +476,19 @@ fun HomeScreen(
 private fun HomeQuickActionCard(
     icon: ImageVector,
     label: String,
+    animationsEnabled: Boolean,
     onClick: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
         modifier = modifier
             .height(92.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .pressScale(animationsEnabled, interactionSource)
             .testTag(testTag),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,

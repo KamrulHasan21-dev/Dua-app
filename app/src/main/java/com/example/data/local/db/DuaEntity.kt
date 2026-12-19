@@ -4,6 +4,8 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
+import java.text.Normalizer
+import java.util.Locale
 
 object DuaVerificationStatus {
     const val VERIFIED = "VERIFIED"
@@ -62,6 +64,19 @@ data class DuaEntity(
     val aiBengaliTranslation: String = "",
     val aiEnglishTranslation: String = "",
     val aiTranslationModel: String = "",
+    val searchBlob: String = buildSearchBlob(
+        titleBn = titleBn,
+        titleEn = titleEn,
+        arabicText = arabicText,
+        bengaliPronunciation = bengaliPronunciation,
+        transliteration = transliteration,
+        bengaliMeaning = bengaliMeaning,
+        englishTranslation = englishTranslation,
+        aiBengaliTranslation = aiBengaliTranslation,
+        aiEnglishTranslation = aiEnglishTranslation,
+        sourceReference = sourceReference,
+        category = category,
+    ),
 ) {
     fun tagSet(): Set<String> =
         contextTags.split(',')
@@ -103,6 +118,22 @@ data class DuaEntity(
     fun primaryDisplayPronunciation(): String =
         bengaliPronunciation.ifBlank { transliteration }
 
+    fun withRebuiltSearchBlob(): DuaEntity = copy(
+        searchBlob = buildSearchBlob(
+            titleBn = titleBn,
+            titleEn = titleEn,
+            arabicText = arabicText,
+            bengaliPronunciation = bengaliPronunciation,
+            transliteration = transliteration,
+            bengaliMeaning = bengaliMeaning,
+            englishTranslation = englishTranslation,
+            aiBengaliTranslation = aiBengaliTranslation,
+            aiEnglishTranslation = aiEnglishTranslation,
+            sourceReference = sourceReference,
+            category = category,
+        ),
+    )
+
     companion object {
         private val ARABIC_DIACRITICS_REGEX = Regex("[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\s\\p{Punct}]+")
 
@@ -113,5 +144,63 @@ data class DuaEntity(
             val normalized = "${normalizeArabicForDedup(arabicText)}|${sourceReference.trim().lowercase()}"
             return normalized.hashCode().toUInt().toString(16)
         }
+
+        fun normalizeForSearch(text: String): String {
+            if (text.isBlank()) return ""
+            val nfc = Normalizer.normalize(text, Normalizer.Form.NFC).lowercase(Locale.ROOT)
+            val sb = StringBuilder(nfc.length)
+            var lastWasSpace = true
+            for (ch in nfc) {
+                when {
+                    ch == '\u200C' || ch == '\u200D' || ch == '\u0640' -> Unit
+                    ch in '\u064B'..'\u065F' || ch == '\u0670' || ch in '\u06D6'..'\u06ED' -> Unit
+                    ch.isWhitespace() -> {
+                        if (!lastWasSpace) {
+                            sb.append(' ')
+                            lastWasSpace = true
+                        }
+                    }
+                    else -> {
+                        val mapped = when (ch) {
+                            '\u0623', '\u0625', '\u0622' -> '\u0627'
+                            '\u0649' -> '\u064A'
+                            '\u06A9' -> '\u0643'
+                            else -> ch
+                        }
+                        sb.append(mapped)
+                        lastWasSpace = false
+                    }
+                }
+            }
+            return sb.toString().trim()
+        }
+
+        fun buildSearchBlob(
+            titleBn: String,
+            titleEn: String,
+            arabicText: String,
+            bengaliPronunciation: String,
+            transliteration: String,
+            bengaliMeaning: String,
+            englishTranslation: String,
+            aiBengaliTranslation: String,
+            aiEnglishTranslation: String,
+            sourceReference: String,
+            category: String,
+        ): String = normalizeForSearch(
+            listOf(
+                titleBn,
+                titleEn,
+                arabicText,
+                bengaliPronunciation,
+                transliteration,
+                bengaliMeaning,
+                englishTranslation,
+                aiBengaliTranslation,
+                aiEnglishTranslation,
+                sourceReference,
+                category,
+            ).filter { it.isNotBlank() }.joinToString(" "),
+        )
     }
 }

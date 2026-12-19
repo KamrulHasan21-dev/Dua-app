@@ -11,12 +11,9 @@ import com.example.data.backup.BackupManager
 import com.example.data.backup.BackupRestoreResult
 import com.example.data.backup.BackupValidationResult
 import com.example.data.backup.RestoreConflictStrategy
-import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.DuaSyncSourceEntity
 import com.example.data.local.db.PreferenceProfileEntity
 import com.example.data.local.prefs.AiApiSettings
-import com.example.data.local.prefs.AppBehaviorConfig
-import com.example.data.local.prefs.PersonalContextConfig
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.remote.AiConnectionTestResult
 import com.example.data.repository.DuaRepository
@@ -25,7 +22,6 @@ import com.example.data.repository.RecommendationRepository
 import com.example.data.repository.UmmahApiRepository
 import com.example.data.repository.UmmahSyncOutcome
 import com.example.data.repository.UserDuaAddResult
-import com.example.domain.recommendation.BedtimeProtectionEngine
 import com.example.ui.theme.AppThemeMode
 import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
@@ -44,21 +40,10 @@ data class SettingsUiState(
     val modelName: String = "",
     val apiKeyInput: String = "",
     val hasStoredApiKey: Boolean = false,
-    val aiEnabled: Boolean = false,
-    val personalizationEnabled: Boolean = true,
     val isEditingApi: Boolean = true,
     val isTestingConnection: Boolean = false,
     val connectionTestMessage: String? = null,
     val connectionTestSuccess: Boolean? = null,
-    val routineNote: String = "",
-    val focusKeywords: String = "",
-    val preferredSleepHour: Int = 22,
-    val preferredWakeHour: Int = 5,
-    val appBehavior: AppBehaviorConfig = AppBehaviorConfig(),
-    val isCurrentlyInBedtimeProtection: Boolean = false,
-    val hasLearnedOrConfiguredBedtimeSchedule: Boolean = false,
-    val recommendedBedtimeHours: Pair<Int, Int> = 22 to 5,
-    val availableSleepingDuas: List<DuaEntity> = emptyList(),
     val learnedProfiles: List<PreferenceProfileEntity> = emptyList(),
     val isBackupBusy: Boolean = false,
     val pendingRestoreValidation: BackupValidationResult.Valid? = null,
@@ -74,7 +59,6 @@ class SettingsViewModel(
     private val recommendationRepository: RecommendationRepository,
     private val prefsRepository: UserPreferencesRepository,
     private val backupManager: BackupManager,
-    private val bedtimeEngine: BedtimeProtectionEngine = BedtimeProtectionEngine(),
     private val ummahApiRepository: UmmahApiRepository? = null,
 ) : ViewModel() {
 
@@ -89,35 +73,9 @@ class SettingsViewModel(
             combine(
                 prefsRepository.themeMode,
                 prefsRepository.aiSettings,
-                prefsRepository.personalContext,
-                prefsRepository.appBehaviorConfig,
-            ) { theme, ai, ctx, behavior ->
-                PrefsTuple(theme, ai, ctx, behavior)
-            }.combine(duaRepository.preferenceProfiles) { prefsTuple, profiles ->
-                prefsTuple to profiles
-            }.combine(duaRepository.verifiedDuas) { (prefsTuple, profiles), verifiedDuas ->
-                val recentFeedback = duaRepository.getRecentFeedback(50)
-                val bedtimeStatus = bedtimeEngine.evaluate(
-                    behavior = prefsTuple.behavior,
-                    personalContext = prefsTuple.ctx,
-                    verifiedDuas = verifiedDuas,
-                    recentFeedback = recentFeedback,
-                )
-                val sleepCandidates = verifiedDuas.filter {
-                    val tags = it.tagSet()
-                    tags.contains("sleep") || tags.contains("bedtime") || tags.contains("night")
-                }.ifEmpty { verifiedDuas }
-                SettingsSnapshot(
-                    themeMode = prefsTuple.themeMode,
-                    ai = prefsTuple.ai,
-                    ctx = prefsTuple.ctx,
-                    behavior = prefsTuple.behavior,
-                    profiles = profiles,
-                    isBedtimeActive = bedtimeStatus.isProtectionActive,
-                    hasBedtimeSchedule = bedtimeStatus.hasLearnedOrConfiguredSchedule,
-                    recommendedHours = bedtimeStatus.recommendedStartHour to bedtimeStatus.recommendedEndHour,
-                    sleepingDuas = sleepCandidates,
-                )
+                duaRepository.preferenceProfiles,
+            ) { theme, ai, profiles ->
+                SettingsSnapshot(themeMode = theme, ai = ai, profiles = profiles)
             }.collect { snap ->
                 _uiState.update { state ->
                     val firstInit = state.baseUrl.isEmpty() && state.modelName.isEmpty() && !state.hasStoredApiKey
@@ -127,18 +85,7 @@ class SettingsViewModel(
                         baseUrl = if (firstInit) snap.ai.baseUrl else state.baseUrl,
                         modelName = if (firstInit) snap.ai.modelName else state.modelName,
                         hasStoredApiKey = snap.ai.encryptedApiKey.isNotBlank(),
-                        aiEnabled = snap.ai.aiEnabled,
-                        personalizationEnabled = snap.ai.personalizationEnabled,
                         isEditingApi = if (firstInit) !snap.ai.isConfigured else state.isEditingApi,
-                        routineNote = if (state.routineNote.isEmpty() && snap.ctx.routineNote.isNotEmpty()) snap.ctx.routineNote else state.routineNote,
-                        focusKeywords = if (state.focusKeywords.isEmpty() && snap.ctx.focusKeywords.isNotEmpty()) snap.ctx.focusKeywords else state.focusKeywords,
-                        preferredSleepHour = snap.ctx.preferredSleepHour,
-                        preferredWakeHour = snap.ctx.preferredWakeHour,
-                        appBehavior = snap.behavior,
-                        isCurrentlyInBedtimeProtection = snap.isBedtimeActive,
-                        hasLearnedOrConfiguredBedtimeSchedule = snap.hasBedtimeSchedule,
-                        recommendedBedtimeHours = snap.recommendedHours,
-                        availableSleepingDuas = snap.sleepingDuas,
                         learnedProfiles = snap.profiles,
                     )
                 }
@@ -200,7 +147,7 @@ class SettingsViewModel(
                 baseUrl = state.baseUrl,
                 modelName = state.modelName,
                 rawApiKey = state.apiKeyInput.ifBlank { null },
-                aiEnabled = state.aiEnabled,
+                aiEnabled = true,
             )
             _uiState.update {
                 it.copy(
@@ -251,177 +198,9 @@ class SettingsViewModel(
                     modelName = "",
                     apiKeyInput = "",
                     hasStoredApiKey = false,
-                    aiEnabled = false,
                     isEditingApi = true,
                     connectionTestMessage = null,
                     statusMessage = "API কনফিগারেশন মুছে ফেলা হয়েছে — লোকাল ইঞ্জিন সচল থাকবে",
-                )
-            }
-        }
-    }
-
-    fun toggleAiEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            prefsRepository.setAiEnabled(enabled)
-            _uiState.update { it.copy(aiEnabled = enabled) }
-        }
-    }
-
-    fun togglePersonalization(enabled: Boolean) {
-        viewModelScope.launch {
-            prefsRepository.setPersonalizationEnabled(enabled)
-            _uiState.update { it.copy(personalizationEnabled = enabled) }
-        }
-    }
-
-    // App-Open / Unlock Refresh & Bedtime Protection Controls
-    fun toggleChangeDuaOnAppOpen(enabled: Boolean) {
-        viewModelScope.launch {
-            val next = _uiState.value.appBehavior.copy(changeDuaOnAppOpen = enabled)
-            prefsRepository.saveAppBehavior(next)
-            _uiState.update {
-                it.copy(
-                    appBehavior = next,
-                    statusMessage = if (enabled) "অ্যাপ খুললে নতুন দোয়া সক্রিয় হয়েছে" else "অ্যাপ খুললে পরিবর্তন বন্ধ করা হয়েছে",
-                )
-            }
-        }
-    }
-
-    fun toggleRefreshOnDeviceUnlock(enabled: Boolean) {
-        viewModelScope.launch {
-            val next = _uiState.value.appBehavior.copy(refreshOnDeviceUnlock = enabled)
-            prefsRepository.saveAppBehavior(next)
-            _uiState.update {
-                it.copy(
-                    appBehavior = next,
-                    statusMessage = if (enabled) "ফোন আনলক করলে উইজেট যাচাই ও আপডেট হবে" else "আনলক রিফ্রেশ বন্ধ করা হয়েছে",
-                )
-            }
-        }
-    }
-
-    fun toggleBedtimeProtection(enabled: Boolean) {
-        viewModelScope.launch {
-            val next = _uiState.value.appBehavior.copy(bedtimeProtectionEnabled = enabled)
-            prefsRepository.saveAppBehavior(next)
-            recommendationRepository.getOrComputeCurrentDua(forceRefresh = false, allowAiCall = false)
-            WidgetUpdater.updateAllWidgets(appContext)
-        }
-    }
-
-    fun toggleBedtimeOverride(overrideActive: Boolean) {
-        viewModelScope.launch {
-            val next = _uiState.value.appBehavior.copy(bedtimeOverrideActive = overrideActive)
-            prefsRepository.saveAppBehavior(next)
-            if (overrideActive) {
-                recommendationRepository.getOrComputeCurrentDua(forceRefresh = true, allowAiCall = false)
-            } else {
-                recommendationRepository.getOrComputeCurrentDua(forceRefresh = false, allowAiCall = false)
-            }
-            WidgetUpdater.updateAllWidgets(appContext)
-            _uiState.update {
-                it.copy(
-                    statusMessage = if (overrideActive) {
-                        "ঘুমের সুরক্ষা সাময়িক ওভাররাইড করা হয়েছে"
-                    } else {
-                        "ঘুমের সুরক্ষা পুনরায় কার্যকর হয়েছে"
-                    },
-                )
-            }
-        }
-    }
-
-    fun updateBedtimeWindow(startHour: Int, endHour: Int) {
-        viewModelScope.launch {
-            val next = _uiState.value.appBehavior.copy(
-                bedtimeStartHour = startHour.coerceIn(0, 23),
-                bedtimeEndHour = endHour.coerceIn(0, 23),
-                bedtimeHasCustomSchedule = true,
-            )
-            prefsRepository.saveAppBehavior(next)
-            recommendationRepository.getOrComputeCurrentDua(forceRefresh = false, allowAiCall = false)
-            WidgetUpdater.updateAllWidgets(appContext)
-            _uiState.update { it.copy(statusMessage = "বেডটাইম সময়সূচি সংরক্ষিত হয়েছে") }
-        }
-    }
-
-    fun applyAiRecommendedBedtimeHours() {
-        val (recStart, recEnd) = bedtimeEngine.recommendBedtimeHours(
-            PersonalContextConfig(
-                routineNote = _uiState.value.routineNote,
-                preferredSleepHour = _uiState.value.preferredSleepHour,
-                preferredWakeHour = _uiState.value.preferredWakeHour,
-                focusKeywords = _uiState.value.focusKeywords,
-                hasUserConfiguredSleepSchedule = true,
-            ),
-        )
-        updateBedtimeWindow(recStart, recEnd)
-    }
-
-    fun clearCustomBedtimeSchedule() {
-        viewModelScope.launch {
-            val next = _uiState.value.appBehavior.copy(bedtimeHasCustomSchedule = false)
-            prefsRepository.saveAppBehavior(next)
-            recommendationRepository.getOrComputeCurrentDua(forceRefresh = false, allowAiCall = false)
-            WidgetUpdater.updateAllWidgets(appContext)
-            _uiState.update { it.copy(statusMessage = "কাস্টম বেডটাইম সময় মুছে অভ্যাস-ভিত্তিক মোডে ফেরানো হয়েছে") }
-        }
-    }
-
-    fun selectBedtimeDua(duaId: String) {
-        viewModelScope.launch {
-            val next = _uiState.value.appBehavior.copy(bedtimeDuaId = duaId)
-            prefsRepository.saveAppBehavior(next)
-            recommendationRepository.getOrComputeCurrentDua(forceRefresh = false, allowAiCall = false)
-            WidgetUpdater.updateAllWidgets(appContext)
-        }
-    }
-
-    fun updatePersonalContextFields(
-        routineNote: String = _uiState.value.routineNote,
-        focusKeywords: String = _uiState.value.focusKeywords,
-        sleepHour: Int = _uiState.value.preferredSleepHour,
-        wakeHour: Int = _uiState.value.preferredWakeHour,
-    ) {
-        _uiState.update {
-            it.copy(
-                routineNote = routineNote,
-                focusKeywords = focusKeywords,
-                preferredSleepHour = sleepHour.coerceIn(0, 23),
-                preferredWakeHour = wakeHour.coerceIn(0, 23),
-            )
-        }
-    }
-
-    fun savePersonalContext() {
-        val s = _uiState.value
-        viewModelScope.launch {
-            prefsRepository.savePersonalContext(
-                PersonalContextConfig(
-                    routineNote = s.routineNote,
-                    preferredSleepHour = s.preferredSleepHour,
-                    preferredWakeHour = s.preferredWakeHour,
-                    focusKeywords = s.focusKeywords,
-                    hasUserConfiguredSleepSchedule = s.routineNote.isNotBlank() || s.focusKeywords.isNotBlank(),
-                ),
-            )
-            recommendationRepository.getOrComputeCurrentDua(forceRefresh = true, allowAiCall = false)
-            WidgetUpdater.updateAllWidgets(appContext)
-            _uiState.update { it.copy(statusMessage = "ব্যক্তিগত রুটিন ও প্রসঙ্গ সংরক্ষিত হয়েছে") }
-        }
-    }
-
-    fun clearPersonalContext() {
-        viewModelScope.launch {
-            prefsRepository.clearPersonalContext()
-            _uiState.update {
-                it.copy(
-                    routineNote = "",
-                    focusKeywords = "",
-                    preferredSleepHour = 22,
-                    preferredWakeHour = 5,
-                    statusMessage = "ব্যক্তিগত প্রসঙ্গ মুছে ফেলা হয়েছে",
                 )
             }
         }
@@ -526,7 +305,7 @@ class SettingsViewModel(
         _uiState.update { it.copy(pendingRestoreValidation = null) }
     }
 
-    // Secondary Catalog Sync & Import Controls (moved from Library UI to Settings)
+    // Secondary Catalog Sync & Import Controls
     fun syncUmmahApi(force: Boolean = true) {
         val repo = ummahApiRepository ?: return
         viewModelScope.launch {
@@ -618,23 +397,10 @@ class SettingsViewModel(
         _uiState.update { it.copy(statusMessage = null) }
     }
 
-    private data class PrefsTuple(
-        val themeMode: AppThemeMode,
-        val ai: AiApiSettings,
-        val ctx: PersonalContextConfig,
-        val behavior: AppBehaviorConfig,
-    )
-
     private data class SettingsSnapshot(
         val themeMode: AppThemeMode,
         val ai: AiApiSettings,
-        val ctx: PersonalContextConfig,
-        val behavior: AppBehaviorConfig,
         val profiles: List<PreferenceProfileEntity>,
-        val isBedtimeActive: Boolean,
-        val hasBedtimeSchedule: Boolean,
-        val recommendedHours: Pair<Int, Int>,
-        val sleepingDuas: List<DuaEntity>,
     )
 
     companion object {
@@ -648,7 +414,6 @@ class SettingsViewModel(
                         recommendationRepository = app.recommendationRepository,
                         prefsRepository = app.prefsRepository,
                         backupManager = app.backupManager,
-                        bedtimeEngine = app.bedtimeProtectionEngine,
                         ummahApiRepository = app.ummahApiRepository,
                     ) as T
                 }

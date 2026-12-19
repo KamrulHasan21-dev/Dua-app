@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -31,12 +33,12 @@ import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,28 +48,26 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.example.data.backup.RestoreConflictStrategy
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAdaptiveColors
+import com.example.ui.theme.pressScale
+import com.example.ui.theme.rememberAnimationsEnabled
 import com.example.ui.viewmodel.SettingsUiState
 
 @Composable
@@ -80,19 +80,6 @@ fun SettingsScreen(
     onSaveApi: () -> Unit,
     onTestApi: () -> Unit,
     onDeleteApi: () -> Unit,
-    onToggleAiEnabled: (Boolean) -> Unit,
-    onTogglePersonalization: (Boolean) -> Unit,
-    onToggleChangeDuaOnAppOpen: (Boolean) -> Unit,
-    onToggleRefreshOnUnlock: (Boolean) -> Unit,
-    onToggleBedtimeProtection: (Boolean) -> Unit,
-    onToggleBedtimeOverride: (Boolean) -> Unit,
-    onUpdateBedtimeWindow: (Int, Int) -> Unit,
-    onApplyRecommendedBedtimeHours: () -> Unit,
-    onClearCustomBedtimeSchedule: () -> Unit = {},
-    onSelectBedtimeDua: (String) -> Unit,
-    onUpdatePersonalContext: (routineNote: String, focusKeywords: String, sleepHour: Int, wakeHour: Int) -> Unit,
-    onSavePersonalContext: () -> Unit,
-    onClearPersonalContext: () -> Unit,
     onResetLearnedPreferences: () -> Unit,
     onExportBackupToUri: (android.net.Uri, String, Boolean) -> Unit,
     onInspectBackupFromUri: (android.net.Uri, String) -> Unit,
@@ -107,6 +94,7 @@ fun SettingsScreen(
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val animationsEnabled = rememberAnimationsEnabled()
     var showExportDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var showSyncDialog by remember { mutableStateOf(false) }
@@ -201,7 +189,49 @@ fun SettingsScreen(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // 1. AI API Configuration
+                // 1. Widget Auto-Rotation Schedule & OEM Battery Guidance
+                SettingsSectionCard(
+                    icon = Icons.Outlined.Schedule,
+                    title = "উইজেট স্বয়ংক্রিয় পরিবর্তন",
+                ) {
+                    Text(
+                        text = "প্রতি ~২০ মিনিটে দোয়া পরিবর্তন হয় (সিস্টেম সময় একটু আগে-পরে করতে পারে)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "শুধুমাত্র ব্যাটারি লো না থাকলে অফলাইন যাচাইকৃত দোয়া থেকে স্বয়ংক্রিয়ভাবে পরিবর্তন চলে — এতে নেটওয়ার্ক বা অতিরিক্ত ব্যাটারি খরচ হয় না।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.background,
+                        border = BorderStroke(1.dp, adaptiveColors.border),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BatteryChargingFull,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp).padding(top = 2.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "ব্যাটারি সেভার টিপস: কিছু ফোনে (যেমন Flyme, MIUI, ColorOS) ব্যাকগ্রাউন্ড কাজ সীমিত থাকে। সময়মতো উইজেট আপডেট পেতে ফোনের App Info থেকে Autostart চালু রাখুন এবং Battery Usage 'Unrestricted' দিন।",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                // 2. AI API Configuration (for on-demand AI translation & recommendation refresh)
                 SettingsSectionCard(
                     icon = Icons.Outlined.Key,
                     title = "AI API কনফিগারেশন",
@@ -214,7 +244,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "API না দিলেও অ্যাপের লোকাল সুপারিশ ইঞ্জিন সম্পূর্ণ অফলাইনে কাজ করবে।",
+                        text = "API না দিলেও অ্যাপের লোকাল সুপারিশ ইঞ্জিন ও উইজেট সম্পূর্ণ অফলাইনে কাজ করবে।",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -290,9 +320,16 @@ fun SettingsScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val saveInteraction = remember { MutableInteractionSource() }
+                            val testInteraction = remember { MutableInteractionSource() }
                             Button(
                                 onClick = onSaveApi,
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("settings_save_api_button"),
+                                interactionSource = saveInteraction,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .pressScale(animationsEnabled, saveInteraction)
+                                    .testTag("settings_save_api_button"),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             ) {
                                 Text("সংরক্ষণ করুন")
@@ -300,7 +337,12 @@ fun SettingsScreen(
                             OutlinedButton(
                                 onClick = onTestApi,
                                 enabled = !state.isTestingConnection,
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("settings_test_api_button"),
+                                interactionSource = testInteraction,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .pressScale(animationsEnabled, testInteraction)
+                                    .testTag("settings_test_api_button"),
                             ) {
                                 if (state.isTestingConnection) {
                                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -337,78 +379,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // 2. Adaptive AI & Personalization Controls (unified, zero duplicate mode chips)
-                SettingsSectionCard(
-                    icon = Icons.Outlined.AutoAwesome,
-                    title = "অ্যাডাপ্টিভ এআই ও ব্যক্তিগতকরণ",
-                ) {
-                    SettingsSwitchRow(
-                        label = "AI সুপারিশ ও অনুবাদ সহায়তা সক্রিয় করুন",
-                        checked = state.aiEnabled,
-                        onCheckedChange = onToggleAiEnabled,
-                    )
-                    HorizontalDivider(color = adaptiveColors.border)
-                    SettingsSwitchRow(
-                        label = "ব্যক্তিগত পছন্দ লার্নিং (Personalization)",
-                        checked = state.personalizationEnabled,
-                        onCheckedChange = onTogglePersonalization,
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = state.routineNote,
-                        onValueChange = {
-                            onUpdatePersonalContext(it, state.focusKeywords, state.preferredSleepHour, state.preferredWakeHour)
-                        },
-                        label = { Text("দৈনন্দিন রুটিন (যেমন: রাতে পড়াশোনা, সকালে অফিস যাতায়াত)") },
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_routine_input"),
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = state.focusKeywords,
-                        onValueChange = {
-                            onUpdatePersonalContext(state.routineNote, it, state.preferredSleepHour, state.preferredWakeHour)
-                        },
-                        label = { Text("আগ্রহের বিষয় (যেমন: ঘুম, ভ্রমণ, জ্ঞান, ক্ষমা)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = onSavePersonalContext,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_save_context_button"),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        ) {
-                            Text("প্রসঙ্গ সংরক্ষণ")
-                        }
-                        OutlinedButton(
-                            onClick = onClearPersonalContext,
-                            modifier = Modifier.height(48.dp),
-                        ) {
-                            Text("মুছুন")
-                        }
-                    }
-                }
-
-                // 3. Auto-Refresh (App Open & Phone Unlock) + Bedtime Protection
-                AppBehaviorAndBedtimeSection(
-                    behavior = state.appBehavior,
-                    isBedtimeActiveNow = state.isCurrentlyInBedtimeProtection,
-                    hasLearnedOrConfiguredSchedule = state.hasLearnedOrConfiguredBedtimeSchedule,
-                    recommendedHours = state.recommendedBedtimeHours,
-                    availableSleepingDuas = state.availableSleepingDuas,
-                    onToggleChangeOnAppOpen = onToggleChangeDuaOnAppOpen,
-                    onToggleRefreshOnUnlock = onToggleRefreshOnUnlock,
-                    onToggleBedtimeProtection = onToggleBedtimeProtection,
-                    onToggleBedtimeOverride = onToggleBedtimeOverride,
-                    onUpdateBedtimeWindow = onUpdateBedtimeWindow,
-                    onApplyRecommendedHours = onApplyRecommendedBedtimeHours,
-                    onClearCustomSchedule = onClearCustomBedtimeSchedule,
-                    onSelectBedtimeDua = onSelectBedtimeDua,
-                )
-
-                // 4. Theme Settings
+                // 3. Theme Settings
                 SettingsSectionCard(
                     icon = Icons.Outlined.Palette,
                     title = "থিম সেটিংস",
@@ -428,7 +399,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // 5. Encrypted Backup & Restore
+                // 4. Encrypted Backup & Restore
                 BackupAndRestoreSection(
                     isBusy = state.isBackupBusy,
                     hasStoredApiKey = state.hasStoredApiKey,
@@ -436,7 +407,7 @@ fun SettingsScreen(
                     onOpenRestoreDialog = { showRestoreDialog = true },
                 )
 
-                // 6. Learned Preferences Summary & Reset
+                // 5. Learned Preferences Summary & Reset
                 SettingsSectionCard(
                     icon = Icons.Outlined.Psychology,
                     title = "শেখা পছন্দ ও লার্নিং রিসেট",
@@ -466,15 +437,21 @@ fun SettingsScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
+                    val resetInteraction = remember { MutableInteractionSource() }
                     OutlinedButton(
                         onClick = onResetLearnedPreferences,
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_reset_learning_button"),
+                        interactionSource = resetInteraction,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .pressScale(animationsEnabled, resetInteraction)
+                            .testTag("settings_reset_learning_button"),
                     ) {
                         Text("লার্নিং প্রোফাইল ও ইতিহাস রিসেট করুন")
                     }
                 }
 
-                // 7. Secondary Technical Sync & Catalog Management
+                // 6. Secondary Technical Sync & Catalog Management
                 SettingsSectionCard(
                     icon = Icons.Outlined.CloudSync,
                     title = "দোয়া সংগ্রহ ও সিঙ্ক (অ্যাডভান্সড)",
@@ -603,23 +580,5 @@ private fun SettingsSectionCard(
             Spacer(modifier = Modifier.height(12.dp))
             content()
         }
-    }
-}
-
-@Composable
-private fun SettingsSwitchRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(50.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

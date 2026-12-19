@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DuaSyncSourceEntity::class,
         DuaCategoryEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AdaptiveDuaDatabase : RoomDatabase() {
@@ -118,6 +118,41 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE duas ADD COLUMN searchBlob TEXT NOT NULL DEFAULT ''")
+                db.query(
+                    """
+                    SELECT id, titleBn, titleEn, arabicText, bengaliPronunciation,
+                           transliteration, bengaliMeaning, englishTranslation,
+                           aiBengaliTranslation, aiEnglishTranslation, sourceReference, category
+                    FROM duas
+                    """.trimIndent(),
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getString(0) ?: continue
+                        val blob = DuaEntity.buildSearchBlob(
+                            titleBn = cursor.getString(1).orEmpty(),
+                            titleEn = cursor.getString(2).orEmpty(),
+                            arabicText = cursor.getString(3).orEmpty(),
+                            bengaliPronunciation = cursor.getString(4).orEmpty(),
+                            transliteration = cursor.getString(5).orEmpty(),
+                            bengaliMeaning = cursor.getString(6).orEmpty(),
+                            englishTranslation = cursor.getString(7).orEmpty(),
+                            aiBengaliTranslation = cursor.getString(8).orEmpty(),
+                            aiEnglishTranslation = cursor.getString(9).orEmpty(),
+                            sourceReference = cursor.getString(10).orEmpty(),
+                            category = cursor.getString(11).orEmpty(),
+                        )
+                        db.execSQL(
+                            "UPDATE duas SET searchBlob = ? WHERE id = ?",
+                            arrayOf(blob, id),
+                        )
+                    }
+                }
+            }
+        }
+
         @Volatile
         private var INSTANCE: AdaptiveDuaDatabase? = null
 
@@ -128,7 +163,7 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
                     AdaptiveDuaDatabase::class.java,
                     "adaptive_dua.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

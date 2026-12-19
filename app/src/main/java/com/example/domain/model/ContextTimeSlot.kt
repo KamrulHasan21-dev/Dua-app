@@ -63,10 +63,10 @@ data class RecommendationContext(
 
     companion object {
         fun now(
-            routineNote: String,
-            focusKeywords: String,
-            preferredSleepHour: Int,
-            preferredWakeHour: Int,
+            routineNote: String = "",
+            focusKeywords: String = "",
+            preferredSleepHour: Int = 22,
+            preferredWakeHour: Int = 5,
             calendar: Calendar = Calendar.getInstance(),
         ): RecommendationContext {
             val hour = calendar.get(Calendar.HOUR_OF_DAY)

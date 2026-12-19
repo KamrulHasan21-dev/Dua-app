@@ -322,7 +322,8 @@ class BackupManager(
                     usageSyncDao.clearSyncSources()
                     usageSyncDao.clearCategories()
 
-                    if (payload.duas.isNotEmpty()) duaDao.insertAll(payload.duas)
+                    val normalizedDuas = payload.duas.map { it.withRebuiltSearchBlob() }
+                    if (normalizedDuas.isNotEmpty()) duaDao.insertAll(normalizedDuas)
                     if (normalizedBackgrounds.isNotEmpty()) backgroundDao.insertAll(normalizedBackgrounds)
                     if (payload.feedbackHistory.isNotEmpty()) {
                         feedbackDao.insertAllFeedback(payload.feedbackHistory.map { it.copy(id = 0) })
@@ -350,7 +351,7 @@ class BackupManager(
                     val novelDuas = payload.duas.filter { incoming ->
                         incoming.id !in existingIds &&
                             DuaEntity.normalizeArabicForDedup(incoming.arabicText) !in existingNormalized
-                    }
+                    }.map { it.withRebuiltSearchBlob() }
                     if (novelDuas.isNotEmpty()) duaDao.insertAll(novelDuas)
 
                     val existingBgIds = backgroundDao.getAllBackgrounds().map { it.id }.toSet()
@@ -409,7 +410,7 @@ class BackupManager(
             prefsRepo.markBackgroundSeedInitialized(true)
 
             if (updateWidgetsAfterRestore) {
-                WidgetRefreshScheduler.updatePeriodicInterval(context, adjustedWidgetConfig.refreshIntervalMinutes)
+                WidgetRefreshScheduler.ensureRotationIfWidgetsExist(context)
                 WidgetUpdater.updateAllWidgets(context)
             }
 

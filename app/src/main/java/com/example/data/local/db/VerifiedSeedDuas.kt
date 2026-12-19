@@ -2,7 +2,7 @@ package com.example.data.local.db
 
 /**
  * Strictly canonical, source-verified Islamic supplications with exact Arabic text,
- * accurate Bengali pronunciation/meaning, English translation, and verified Hadith/Quran citations.
+ * accurate Bengali pronunciation/meaning, transliteration, English translation, and verified Hadith/Quran citations.
  */
 object VerifiedSeedDuas {
     val INITIAL_VERIFIED_DUAS: List<DuaEntity> = listOf(
@@ -12,6 +12,7 @@ object VerifiedSeedDuas {
             titleEn = "Before Sleeping",
             arabicText = "بِاسْمِكَ اللَّهُمَّ أَمُوتُ وَأَحْيَا",
             bengaliPronunciation = "বিসমিকা আল্লাহুম্মা আমূতু ওয়া আহ্ইয়া",
+            transliteration = "Bismika Allahumma amutu wa ahya",
             bengaliMeaning = "হে আল্লাহ, আপনার নামে আমি মৃত্যু বরণ করি এবং জীবন লাভ করি।",
             englishTranslation = "In Your name, O Allah, I die and I live.",
             sourceReference = "Sahih al-Bukhari 6324",
@@ -27,6 +28,7 @@ object VerifiedSeedDuas {
             titleEn = "Upon Waking Up",
             arabicText = "الْحَمْدُ لِلَّهِ الَّذِي أَحْيَانَا بَعْدَ مَا أَمَاتَنَا وَإِلَيْهِ النُّشُورُ",
             bengaliPronunciation = "আলহামদু লিল্লাহিল্লাযী আহ্ইয়ানা বা‘দা মা আমাতানা ওয়া ইলাইহিন নুশূর",
+            transliteration = "Alhamdu lillahil-ladhi ahyana ba'da ma amatana wa ilayhin-nushur",
             bengaliMeaning = "সমস্ত প্রশংসা আল্লাহর জন্য, যিনি আমাদের মৃত্যু দেওয়ার পর পুনরায় জীবন দান করেছেন এবং তাঁরই দিকে প্রত্যাবর্তন।",
             englishTranslation = "All praise is for Allah who gave us life after having taken it from us, and unto Him is the resurrection.",
             sourceReference = "Sahih al-Bukhari 6312",
@@ -42,6 +44,7 @@ object VerifiedSeedDuas {
             titleEn = "Beneficial Knowledge & Provision",
             arabicText = "اللَّهُمَّ إِنِّي أَسْأَلُكَ عِلْمًا نَافِعًا، وَرِزْقًا طَيِّبًا، وَعَمَلًا مُتَقَبَّلًا",
             bengaliPronunciation = "আল্লাহুম্মা ইন্নী আসআলুকা ‘ইলমান নাফি‘আন, ওয়া রিযক্বান ত্বাইয়্যিবান, ওয়া ‘আমালাম মুতাক্বাব্বালা",
+            transliteration = "Allahumma inni as'aluka 'ilman nafi'an wa rizqan tayyiban wa 'amalan mutaqabbalan",
             bengaliMeaning = "হে আল্লাহ, আমি আপনার নিকট উপকারী জ্ঞান, পবিত্র রিযিক এবং কবুলযোগ্য আমল প্রার্থনা করছি।",
             englishTranslation = "O Allah, I ask You for beneficial knowledge, goodly provision, and acceptable deeds.",
             sourceReference = "Sunan Ibn Majah 925",
@@ -57,6 +60,7 @@ object VerifiedSeedDuas {
             titleEn = "Good in Both Worlds",
             arabicText = "رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ",
             bengaliPronunciation = "রাব্বানা আতিনা ফিদ-দুনইয়া হাসানাতান ওয়া ফিল-আখিরাতি হাসানাতান ওয়া ক্বিনা ‘আযাবান-নার",
+            transliteration = "Rabbana atina fid-dunya hasanatan wa fil-akhirati hasanatan wa qina 'adhaban-nar",
             bengaliMeaning = "হে আমাদের প্রতিপালক, আমাদেরকে দুনিয়াতে কল্যাণ দান করুন এবং আখিরাতেও কল্যাণ দান করুন, আর আমাদেরকে আগুনের শাস্তি থেকে রক্ষা করুন।",
             englishTranslation = "Our Lord, give us in this world that which is good and in the Hereafter that which is good and protect us from the punishment of the Fire.",
             sourceReference = "Surah Al-Baqarah 2:201; Sahih al-Bukhari 4522",
@@ -72,6 +76,7 @@ object VerifiedSeedDuas {
             titleEn = "Help in Remembrance & Gratitude",
             arabicText = "اللَّهُمَّ أَعِنِّي عَلَى ذِكْرِكَ وَشُكْرِكَ وَحُسْنِ عِبَادَتِكَ",
             bengaliPronunciation = "আল্লাহুম্মা আ‘ইন্নী ‘আলা যিকরিকা ওয়া শুকরিকা ওয়া হুসনি ‘ইবাদাতিক",
+            transliteration = "Allahumma a'inni 'ala dhikrika wa shukrika wa husni 'ibadatik",
             bengaliMeaning = "হে আল্লাহ, আপনার যিকির, আপনার কৃতজ্ঞতা এবং সুন্দরভাবে আপনার ইবাদত করার জন্য আমাকে সাহায্য করুন।",
             englishTranslation = "O Allah, help me to remember You, to give thanks to You, and to worship You in the best of manners.",
             sourceReference = "Sunan Abi Dawud 1522",
@@ -87,6 +92,7 @@ object VerifiedSeedDuas {
             titleEn = "Leaving Home",
             arabicText = "بِسْمِ اللَّهِ تَوَكَّلْتُ عَلَى اللَّهِ، لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ",
             bengaliPronunciation = "বিসমিল্লাহি তাওয়াক্কালতু ‘আলাল্লাহি, লা হাওলা ওয়া লা ক্বুওয়াতা ইল্লা বিল্লাহ",
+            transliteration = "Bismillahi tawakkaltu 'alallahi, la hawla wa la quwwata illa billah",
             bengaliMeaning = "আল্লাহর নামে (বের হচ্ছি), আমি আল্লাহর ওপর ভরসা করলাম। আল্লাহর সাহায্য ছাড়া কোনো শক্তি ও সামর্থ্য নেই।",
             englishTranslation = "In the name of Allah, I place my trust in Allah; there is no might and no power except by Allah.",
             sourceReference = "Sunan Abi Dawud 5095; Jami at-Tirmidhi 3426",
@@ -102,6 +108,7 @@ object VerifiedSeedDuas {
             titleEn = "Before Eating",
             arabicText = "بِسْمِ اللَّهِ",
             bengaliPronunciation = "বিসমিল্লাহ",
+            transliteration = "Bismillah",
             bengaliMeaning = "আল্লাহর নামে (শুরু করছি)।",
             englishTranslation = "In the name of Allah.",
             sourceReference = "Sahih al-Bukhari 5376; Sahih Muslim 2022",
@@ -117,6 +124,7 @@ object VerifiedSeedDuas {
             titleEn = "Seeking Forgiveness",
             arabicText = "أَسْتَغْفِرُ اللَّهَ وَأَتُوبُ إِلَيْهِ",
             bengaliPronunciation = "আস্তাগফিরুল্লাহা ওয়া আতূবু ইলাইহ",
+            transliteration = "Astaghfirullaha wa atubu ilayh",
             bengaliMeaning = "আমি আল্লাহর কাছে ক্ষমা প্রার্থনা করছি এবং তাঁর দিকেই ফিরে আসছি।",
             englishTranslation = "I seek the forgiveness of Allah and turn to Him in repentance.",
             sourceReference = "Sahih al-Bukhari 6307",

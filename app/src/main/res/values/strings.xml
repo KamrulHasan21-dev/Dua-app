@@ -1,6 +1,11 @@
 <resources>
     <string name="app_name">Adaptive Dua</string>
-    <string name="widget_description">Context-aware verified Dua widget with Arabic, Bengali, and English support.</string>
+    <string name="widget_label_small">Adaptive Dua (2×2)</string>
+    <string name="widget_label_medium">Adaptive Dua (4×2)</string>
+    <string name="widget_label_large">Adaptive Dua (4×4)</string>
+    <string name="widget_description">Context-aware verified Dua widget (4×2) with Arabic, Bengali, and English support.</string>
+    <string name="widget_description_small">Compact verified Dua widget (2×2) with Arabic &amp; translation support.</string>
+    <string name="widget_description_large">Expanded verified Dua widget (4×4) with full Arabic, pronunciation &amp; translations.</string>
     <string name="greeting_assalamu_alaikum">আসসালামু আলাইকুম</string>
     <string name="subtitle_dua_ready">আপনার জন্য উপযুক্ত দোয়া প্রস্তুত আছে</string>
     <string name="current_dua_label">এখনকার দোয়া</string>

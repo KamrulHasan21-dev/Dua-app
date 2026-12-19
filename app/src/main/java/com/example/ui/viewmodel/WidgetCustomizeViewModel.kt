@@ -180,7 +180,6 @@ class WidgetCustomizeViewModel(
     fun setDynamicBackgroundMode(mode: BackgroundUpdateMode) = updateDraft { it.copy(dynamicBackgroundMode = mode) }
     fun setAutoChangeBackgroundWithDua(enabled: Boolean) = updateDraft { it.copy(autoChangeBackgroundWithDua = enabled) }
     fun setManualCategory(category: String) = updateDraft { it.copy(manualCategory = category) }
-    fun setRefreshIntervalMinutes(minutes: Int) = updateDraft { it.copy(refreshIntervalMinutes = minutes.coerceIn(15, 360)) }
 
     fun selectAndApplyCatalogBackground(bg: BackgroundItemEntity, lockManual: Boolean = false) {
         viewModelScope.launch {
@@ -293,7 +292,7 @@ class WidgetCustomizeViewModel(
             if (preview != null) {
                 recommendationRepository.ensurePreferredLanguageTranslation(preview, cfg)
             }
-            WidgetRefreshScheduler.updatePeriodicInterval(appContext, cfg.refreshIntervalMinutes)
+            WidgetRefreshScheduler.ensureRotationIfWidgetsExist(appContext)
             WidgetUpdater.updateAllWidgets(appContext)
             _uiState.update {
                 it.copy(

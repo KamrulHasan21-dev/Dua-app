@@ -1,8 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,10 +49,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +70,8 @@ import com.example.ui.components.DuaDetailBottomSheet
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAdaptiveColors
 import com.example.ui.theme.NotoNaskhArabicFontFamily
+import com.example.ui.theme.pressScale
+import com.example.ui.theme.rememberAnimationsEnabled
 import com.example.ui.viewmodel.LibraryUiState
 
 @Composable
@@ -88,6 +93,9 @@ fun DuaLibraryScreen(
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val animationsEnabled = rememberAnimationsEnabled()
+    // Keep IME composition strictly owned by this local state — never overwrite from debounced state.searchQuery
+    var text by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage
@@ -157,17 +165,26 @@ fun DuaLibraryScreen(
                     .fillMaxSize()
                     .widthIn(max = 600.dp),
             ) {
-                // Single clean Search Bar
+                // Single clean Search Bar (local state prevents Bengali/Indic IME composition reset)
                 OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = onSearchQueryChange,
+                    value = text,
+                    onValueChange = { nextText ->
+                        text = nextText
+                        onSearchQueryChange(nextText)
+                    },
                     placeholder = { Text("দোয়া বা অর্থ খুঁজুন...") },
                     leadingIcon = {
                         Icon(Icons.Outlined.Search, contentDescription = null)
                     },
                     trailingIcon = {
-                        if (state.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
+                        if (text.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    text = ""
+                                    onSearchQueryChange("")
+                                },
+                                modifier = Modifier.testTag("library_search_clear_button"),
+                            ) {
                                 Icon(Icons.Outlined.Close, contentDescription = "মুছুন")
                             }
                         }
@@ -188,7 +205,7 @@ fun DuaLibraryScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Simple category filter chips (no technical/API chips)
+                // Simple category filter chips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -269,14 +286,25 @@ fun DuaLibraryScreen(
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             if (state.allDuas.isEmpty()) {
+                                val restoreInteraction = remember { MutableInteractionSource() }
                                 Button(
                                     onClick = onRestoreVerifiedSeed,
+                                    interactionSource = restoreInteraction,
+                                    modifier = Modifier.pressScale(animationsEnabled, restoreInteraction),
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 ) {
                                     Text("মূল দোয়া লোড করুন")
                                 }
                             } else {
-                                OutlinedButton(onClick = onClearFilters) {
+                                val clearInteraction = remember { MutableInteractionSource() }
+                                OutlinedButton(
+                                    onClick = {
+                                        text = ""
+                                        onClearFilters()
+                                    },
+                                    interactionSource = clearInteraction,
+                                    modifier = Modifier.pressScale(animationsEnabled, clearInteraction),
+                                ) {
                                     Text("সব দোয়া দেখুন")
                                 }
                             }
@@ -294,17 +322,22 @@ fun DuaLibraryScreen(
                             DuaLibraryCard(
                                 dua = dua,
                                 isPinned = state.manualPinnedDuaId == dua.id,
+                                animationsEnabled = animationsEnabled,
                                 onClick = { onOpenDetail(dua) },
                                 onToggleFavorite = { onToggleFavorite(dua) },
+                                modifier = if (animationsEnabled) Modifier.animateItem() else Modifier,
                             )
                         }
                         if (state.hasMorePages) {
-                            item {
+                            item(key = "load_more_footer") {
+                                val loadMoreInteraction = remember { MutableInteractionSource() }
                                 OutlinedButton(
                                     onClick = onLoadNextPage,
+                                    interactionSource = loadMoreInteraction,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(48.dp)
+                                        .pressScale(animationsEnabled, loadMoreInteraction)
                                         .testTag("library_load_more_button"),
                                 ) {
                                     Text("আরও দোয়া দেখুন")
@@ -337,15 +370,20 @@ fun DuaLibraryScreen(
 private fun DuaLibraryCard(
     dua: DuaEntity,
     isPinned: Boolean,
+    animationsEnabled: Boolean,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+
     Surface(
-        modifier = Modifier
+        onClick = onClick,
+        interactionSource = interactionSource,
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .pressScale(animationsEnabled, interactionSource)
             .testTag("library_item_${dua.id}"),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,

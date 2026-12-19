@@ -9,6 +9,7 @@
         android:name=".AdaptiveDuaApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -29,8 +30,21 @@
         </activity>
 
         <receiver
+            android:name=".widget.AdaptiveDuaWidgetReceiverSmall"
+            android:exported="true"
+            android:label="@string/widget_label_small">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/adaptive_dua_widget_small_info" />
+        </receiver>
+
+        <receiver
             android:name=".widget.AdaptiveDuaWidgetReceiver"
-            android:exported="true">
+            android:exported="true"
+            android:label="@string/widget_label_medium">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -40,11 +54,15 @@
         </receiver>
 
         <receiver
-            android:name=".receiver.DeviceUnlockReceiver"
-            android:exported="true">
+            android:name=".widget.AdaptiveDuaWidgetReceiverLarge"
+            android:exported="true"
+            android:label="@string/widget_label_large">
             <intent-filter>
-                <action android:name="android.intent.action.USER_PRESENT" />
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/adaptive_dua_widget_large_info" />
         </receiver>
     </application>
 

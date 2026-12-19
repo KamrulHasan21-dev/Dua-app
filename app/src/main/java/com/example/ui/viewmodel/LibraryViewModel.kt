@@ -14,10 +14,14 @@ import com.example.data.repository.DuaRepository
 import com.example.data.repository.RecommendationRepository
 import com.example.data.repository.UmmahApiRepository
 import com.example.widget.WidgetUpdater
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -35,6 +39,7 @@ data class LibraryUiState(
     val statusMessage: String? = null,
 )
 
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
     private val appContext: Context,
     private val duaRepository: DuaRepository,
@@ -60,10 +65,14 @@ class LibraryViewModel(
                 runCatching { ummahApiRepository?.syncFullCatalogIfStale() }
             }
         }
+        val debouncedQueryFlow = queryFlow
+            .debounce { if (it.isEmpty()) 0L else 250L }
+            .distinctUntilChanged()
+
         viewModelScope.launch {
             combine(
                 duaRepository.allCatalogDuas,
-                queryFlow,
+                debouncedQueryFlow,
                 categoryFlow,
                 favoritesOnlyFlow,
                 pageLimitFlow,
@@ -85,6 +94,7 @@ class LibraryViewModel(
                     displayed = displayed,
                     hasMore = hasMore,
                     pinnedId = pinnedId,
+                    appliedQuery = filter.query,
                 )
             }.collect { snap ->
                 _uiState.update { state ->
@@ -95,7 +105,7 @@ class LibraryViewModel(
                         allDuas = snap.all,
                         filteredDuas = snap.displayed,
                         categories = snap.all.map { it.category }.distinct().sorted(),
-                        searchQuery = queryFlow.value,
+                        searchQuery = snap.appliedQuery,
                         selectedCategory = categoryFlow.value,
                         favoritesOnly = favoritesOnlyFlow.value,
                         hasMorePages = snap.hasMore,
@@ -224,6 +234,7 @@ class LibraryViewModel(
         val displayed: List<DuaEntity>,
         val hasMore: Boolean,
         val pinnedId: String?,
+        val appliedQuery: String,
     )
 
     companion object {

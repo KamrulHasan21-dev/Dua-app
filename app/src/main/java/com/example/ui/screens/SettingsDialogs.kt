@@ -2,7 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,26 +12,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,234 +42,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.backup.BackupValidationResult
 import com.example.data.backup.RestoreConflictStrategy
-import com.example.data.local.db.DuaEntity
-import com.example.data.local.prefs.AppBehaviorConfig
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAdaptiveColors
+import com.example.ui.theme.pressScale
+import com.example.ui.theme.rememberAnimationsEnabled
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-@Composable
-fun AppBehaviorAndBedtimeSection(
-    behavior: AppBehaviorConfig,
-    isBedtimeActiveNow: Boolean,
-    hasLearnedOrConfiguredSchedule: Boolean = false,
-    recommendedHours: Pair<Int, Int> = 22 to 5,
-    availableSleepingDuas: List<DuaEntity>,
-    onToggleChangeOnAppOpen: (Boolean) -> Unit,
-    onToggleRefreshOnUnlock: (Boolean) -> Unit = {},
-    onToggleBedtimeProtection: (Boolean) -> Unit,
-    onToggleBedtimeOverride: (Boolean) -> Unit,
-    onUpdateBedtimeWindow: (Int, Int) -> Unit,
-    onApplyRecommendedHours: () -> Unit,
-    onClearCustomSchedule: () -> Unit = {},
-    onSelectBedtimeDua: (String) -> Unit,
-) {
-    val adaptiveColors = LocalAdaptiveColors.current
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, adaptiveColors.border),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Outlined.Bedtime,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("অ্যাপ ওপেন ও বেডটাইম মোড", style = MaterialTheme.typography.titleMedium)
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Change Dua When App Opens", style = MaterialTheme.typography.bodyLarge, fontFamily = InterFontFamily)
-                    Text(
-                        "অ্যাপ খুললে প্রাসঙ্গিক হলে নতুন দোয়া ও ব্যাকগ্রাউন্ড বেছে নেয়",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = behavior.changeDuaOnAppOpen,
-                    onCheckedChange = onToggleChangeOnAppOpen,
-                    modifier = Modifier.testTag("switch_change_dua_on_open"),
-                )
-            }
-
-            HorizontalDivider(color = adaptiveColors.border, modifier = Modifier.padding(vertical = 6.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("আনলকে উইজেট আপডেট (Unlock Refresh)", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "ফোন আনলক করলে অ্যাপ না খুলেই প্রাসঙ্গিক হলে উইজেট হালনাগাদ হয়",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = behavior.refreshOnDeviceUnlock,
-                    onCheckedChange = onToggleRefreshOnUnlock,
-                    modifier = Modifier.testTag("switch_refresh_on_unlock"),
-                )
-            }
-
-            HorizontalDivider(color = adaptiveColors.border, modifier = Modifier.padding(vertical = 6.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("বেডটাইম সুরক্ষা (Bedtime Protection)", style = MaterialTheme.typography.bodyLarge)
-                    val subtitle = when {
-                        isBedtimeActiveNow -> "সক্রিয় — সংরক্ষিত ঘুমের দোয়া রাখা হয়েছে (ঘুমন্ত অবস্থা অনুমান করে না)"
-                        behavior.bedtimeHasCustomSchedule ->
-                            "কাস্টম সময়: ${formatHour(behavior.bedtimeStartHour)} – ${formatHour(behavior.bedtimeEndHour)}"
-                        hasLearnedOrConfiguredSchedule ->
-                            "রুটিন/অভ্যাস থেকে শেখা সময়: ${formatHour(recommendedHours.first)} – ${formatHour(recommendedHours.second)}"
-                        else -> "নির্দিষ্ট স্থায়ী সময়সীমা নেই — রুটিন/অভ্যাস থেকে শিখবে বা নিচে সময় দিন"
-                    }
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isBedtimeActiveNow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = behavior.bedtimeProtectionEnabled,
-                    onCheckedChange = onToggleBedtimeProtection,
-                    modifier = Modifier.testTag("switch_bedtime_protection"),
-                )
-            }
-
-            if (behavior.bedtimeProtectionEnabled) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HourStepperChip(
-                        label = "শুরু: ${formatHour(behavior.bedtimeStartHour)}",
-                        onDecrement = { onUpdateBedtimeWindow((behavior.bedtimeStartHour + 23) % 24, behavior.bedtimeEndHour) },
-                        onIncrement = { onUpdateBedtimeWindow((behavior.bedtimeStartHour + 1) % 24, behavior.bedtimeEndHour) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    HourStepperChip(
-                        label = "শেষ: ${formatHour(behavior.bedtimeEndHour)}",
-                        onDecrement = { onUpdateBedtimeWindow(behavior.bedtimeStartHour, (behavior.bedtimeEndHour + 23) % 24) },
-                        onIncrement = { onUpdateBedtimeWindow(behavior.bedtimeStartHour, (behavior.bedtimeEndHour + 1) % 24) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = onApplyRecommendedHours,
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) {
-                        Text("রুটিন অনুযায়ী সময় সেট")
-                    }
-                    if (behavior.bedtimeHasCustomSchedule) {
-                        TextButton(
-                            onClick = onClearCustomSchedule,
-                            modifier = Modifier.height(48.dp),
-                        ) {
-                            Text("অভ্যাস-ভিত্তিক মোড")
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        "সাময়িক ওভাররাইড (রাতেও দোয়া বদলান)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(
-                        checked = behavior.bedtimeOverrideActive,
-                        onCheckedChange = onToggleBedtimeOverride,
-                        modifier = Modifier.testTag("switch_bedtime_override"),
-                    )
-                }
-
-                if (availableSleepingDuas.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text("সংরক্ষিত ঘুমের দোয়া", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        availableSleepingDuas.forEach { d ->
-                            FilterChip(
-                                selected = behavior.bedtimeDuaId == d.id,
-                                onClick = { onSelectBedtimeDua(d.id) },
-                                label = { Text(d.titleBn) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HourStepperChip(
-    label: String,
-    onDecrement: () -> Unit,
-    onIncrement: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val adaptiveColors = LocalAdaptiveColors.current
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.background,
-        border = BorderStroke(1.dp, adaptiveColors.border),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            TextButton(onClick = onDecrement) { Text("-", fontFamily = InterFontFamily) }
-            Text(label, style = MaterialTheme.typography.labelMedium, fontFamily = InterFontFamily)
-            TextButton(onClick = onIncrement) { Text("+", fontFamily = InterFontFamily) }
-        }
-    }
-}
 
 @Composable
 fun BackupAndRestoreSection(
@@ -284,6 +58,10 @@ fun BackupAndRestoreSection(
     onOpenRestoreDialog: () -> Unit,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
+    val animationsEnabled = rememberAnimationsEnabled()
+    val exportInteraction = remember { MutableInteractionSource() }
+    val restoreInteraction = remember { MutableInteractionSource() }
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -320,7 +98,12 @@ fun BackupAndRestoreSection(
                 Button(
                     onClick = onOpenExportDialog,
                     enabled = !isBusy,
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("backup_export_button"),
+                    interactionSource = exportInteraction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .pressScale(animationsEnabled, exportInteraction)
+                        .testTag("backup_export_button"),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 ) {
                     Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -330,7 +113,12 @@ fun BackupAndRestoreSection(
                 OutlinedButton(
                     onClick = onOpenRestoreDialog,
                     enabled = !isBusy,
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("backup_restore_button"),
+                    interactionSource = restoreInteraction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .pressScale(animationsEnabled, restoreInteraction)
+                        .testTag("backup_restore_button"),
                 ) {
                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -500,5 +288,3 @@ fun RestoreConfirmationDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("বাতিল") } },
     )
 }
-
-private fun formatHour(hour: Int): String = String.format(Locale.US, "%02d:00", hour.coerceIn(0, 23))

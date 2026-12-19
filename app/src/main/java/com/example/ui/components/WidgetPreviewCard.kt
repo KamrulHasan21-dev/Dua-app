@@ -1,9 +1,15 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -55,7 +62,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.remember
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.db.DuaEntity
@@ -63,11 +69,14 @@ import com.example.data.local.prefs.WidgetBackgroundType
 import com.example.data.local.prefs.WidgetConfig
 import com.example.data.local.prefs.WidgetFontWeight
 import com.example.data.local.prefs.WidgetTextAlign
+import com.example.ui.theme.CARD_FADE_SPEC
 import com.example.ui.theme.NotoNaskhArabicFontFamily
 import com.example.ui.theme.WidgetBlue
 import com.example.ui.theme.WidgetNavy
 import com.example.ui.theme.WidgetPurple
 import com.example.ui.theme.fontFamilyForKey
+import com.example.ui.theme.pressScale
+import com.example.ui.theme.rememberAnimationsEnabled
 import com.example.widget.ResponsiveWidgetTier
 import com.example.widget.WidgetTextFitter
 import java.io.File
@@ -78,7 +87,6 @@ fun HomeRecommendedDuaCard(
     config: WidgetConfig,
     activePage: Int,
     reason: String,
-    isBedtimeProtected: Boolean = false,
     onNextPage: () -> Unit,
     onOpenDetails: () -> Unit,
     modifier: Modifier = Modifier,
@@ -92,13 +100,17 @@ fun HomeRecommendedDuaCard(
         WidgetFontWeight.MEDIUM -> FontWeight.Medium
         WidgetFontWeight.BOLD -> FontWeight.Bold
     }
+    val animationsEnabled = rememberAnimationsEnabled()
+    val cardInteractionSource = remember { MutableInteractionSource() }
 
     Surface(
+        onClick = onOpenDetails,
+        enabled = dua != null,
+        interactionSource = cardInteractionSource,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 188.dp)
-            .clip(shape)
-            .clickable(enabled = dua != null) { onOpenDetails() }
+            .pressScale(animationsEnabled, cardInteractionSource)
             .testTag("home_recommended_dua_card"),
         shape = shape,
         shadowElevation = 6.dp,
@@ -128,7 +140,7 @@ fun HomeRecommendedDuaCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isBedtimeProtected) "ঘুমের সুরক্ষা সক্রিয়" else "এখনকার দোয়া",
+                            text = "এখনকার দোয়া",
                             color = textColor.copy(alpha = 0.9f),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
@@ -159,117 +171,136 @@ fun HomeRecommendedDuaCard(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                if (dua == null) {
-                    Text(
-                        text = "কোনো যাচাইকৃত দোয়া পাওয়া যায়নি",
-                        color = textColor,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(vertical = 26.dp),
-                    )
-                } else {
-                    when (activePage % 3) {
-                        0 -> {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                Text(
-                                    text = dua.arabicText,
-                                    color = textColor,
-                                    fontFamily = NotoNaskhArabicFontFamily,
-                                    fontSize = config.arabicTextSizeSp.coerceIn(18f, 28f).sp,
-                                    lineHeight = (config.arabicTextSizeSp.coerceIn(18f, 28f) * config.lineSpacingMultiplier * 1.12f).sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = dua.titleBn,
-                                color = textColor.copy(alpha = 0.88f),
-                                fontFamily = selectedFont,
-                                fontStyle = bodyStyle,
-                                fontSize = 14.sp,
-                                fontWeight = bodyWeight,
-                                textAlign = TextAlign.Center,
-                            )
+                AnimatedContent(
+                    targetState = dua to (activePage % 3),
+                    transitionSpec = {
+                        if (animationsEnabled) {
+                            fadeIn(animationSpec = CARD_FADE_SPEC) togetherWith
+                                fadeOut(animationSpec = CARD_FADE_SPEC)
+                        } else {
+                            EnterTransition.None togetherWith ExitTransition.None
                         }
-                        1 -> {
-                            val displayPron = dua.primaryDisplayPronunciation()
-                            if (displayPron.isNotBlank()) {
-                                Text(
-                                    text = displayPron,
-                                    color = textColor.copy(alpha = 0.85f),
-                                    fontFamily = selectedFont,
-                                    fontStyle = bodyStyle,
-                                    fontSize = 13.sp,
-                                    lineHeight = (13f * config.lineSpacingMultiplier).sp,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-                            val (bnText, bnIsAi) = dua.effectiveBengaliMeaning()
-                            val (enText, enIsAi) = dua.effectiveEnglishTranslation()
-                            val (displayMeaning, isAi) = if (bnText.isNotBlank()) bnText to bnIsAi else enText to enIsAi
+                    },
+                    contentKey = { (targetDua, targetPage) -> "${targetDua?.id}_$targetPage" },
+                    label = "home_recommended_dua_fade",
+                ) { (targetDua, page) ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (targetDua == null) {
                             Text(
-                                text = displayMeaning.ifBlank { "অনুবাদ উপলব্ধ নেই" },
+                                text = "কোনো যাচাইকৃত দোয়া পাওয়া যায়নি",
                                 color = textColor,
-                                fontFamily = if (bnText.isNotBlank()) selectedFont else fontFamilyForKey("Inter"),
-                                fontStyle = bodyStyle,
-                                fontSize = config.textSizeSp.coerceIn(12f, 18f).sp,
-                                lineHeight = (config.textSizeSp.coerceIn(12f, 18f) * config.lineSpacingMultiplier).sp,
-                                fontWeight = bodyWeight,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
                                 textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(vertical = 26.dp),
                             )
-                            if (isAi) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "✦ AI অনুবাদ (যাচাইকৃত নয়)",
-                                    color = textColor.copy(alpha = 0.78f),
-                                    fontSize = 11.sp,
-                                    textAlign = TextAlign.Center,
-                                )
-                            } else if (!dua.hasApprovedBengaliTranslation && enText.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "বাংলা অনুবাদ অনুপলব্ধ (ইংরেজি অনুবাদ)",
-                                    color = textColor.copy(alpha = 0.7f),
-                                    fontSize = 11.sp,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
-                        }
-                        else -> {
-                            val (enText, enIsAi) = dua.effectiveEnglishTranslation()
-                            if (enText.isNotBlank()) {
-                                Text(
-                                    text = enText,
-                                    color = textColor,
-                                    fontFamily = fontFamilyForKey("Inter"),
-                                    fontStyle = bodyStyle,
-                                    fontSize = 14.sp,
-                                    lineHeight = (14f * config.lineSpacingMultiplier).sp,
-                                    textAlign = TextAlign.Center,
-                                )
-                                if (enIsAi) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                        } else {
+                            when (page) {
+                                0 -> {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        Text(
+                                            text = targetDua.arabicText,
+                                            color = textColor,
+                                            fontFamily = NotoNaskhArabicFontFamily,
+                                            fontSize = config.arabicTextSizeSp.coerceIn(18f, 28f).sp,
+                                            lineHeight = (config.arabicTextSizeSp.coerceIn(18f, 28f) * config.lineSpacingMultiplier * 1.12f).sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(10.dp))
                                     Text(
-                                        text = "✦ AI-generated translation",
-                                        color = textColor.copy(alpha = 0.78f),
-                                        fontFamily = fontFamilyForKey("Inter"),
-                                        fontSize = 11.sp,
+                                        text = targetDua.titleBn,
+                                        color = textColor.copy(alpha = 0.88f),
+                                        fontFamily = selectedFont,
+                                        fontStyle = bodyStyle,
+                                        fontSize = 14.sp,
+                                        fontWeight = bodyWeight,
                                         textAlign = TextAlign.Center,
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(8.dp))
+                                1 -> {
+                                    val displayPron = targetDua.primaryDisplayPronunciation()
+                                    if (displayPron.isNotBlank()) {
+                                        Text(
+                                            text = displayPron,
+                                            color = textColor.copy(alpha = 0.85f),
+                                            fontFamily = selectedFont,
+                                            fontStyle = bodyStyle,
+                                            fontSize = 13.sp,
+                                            lineHeight = (13f * config.lineSpacingMultiplier).sp,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                    }
+                                    val (bnText, bnIsAi) = targetDua.effectiveBengaliMeaning()
+                                    val (enText, enIsAi) = targetDua.effectiveEnglishTranslation()
+                                    val (displayMeaning, isAi) = if (bnText.isNotBlank()) bnText to bnIsAi else enText to enIsAi
+                                    Text(
+                                        text = displayMeaning.ifBlank { "অনুবাদ উপলব্ধ নেই" },
+                                        color = textColor,
+                                        fontFamily = if (bnText.isNotBlank()) selectedFont else fontFamilyForKey("Inter"),
+                                        fontStyle = bodyStyle,
+                                        fontSize = config.textSizeSp.coerceIn(12f, 18f).sp,
+                                        lineHeight = (config.textSizeSp.coerceIn(12f, 18f) * config.lineSpacingMultiplier).sp,
+                                        fontWeight = bodyWeight,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    if (isAi) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "✦ AI অনুবাদ (যাচাইকৃত নয়)",
+                                            color = textColor.copy(alpha = 0.78f),
+                                            fontSize = 11.sp,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    } else if (!targetDua.hasApprovedBengaliTranslation && enText.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "বাংলা অনুবাদ অনুপলব্ধ (ইংরেজি অনুবাদ)",
+                                            color = textColor.copy(alpha = 0.7f),
+                                            fontSize = 11.sp,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    val (enText, enIsAi) = targetDua.effectiveEnglishTranslation()
+                                    if (enText.isNotBlank()) {
+                                        Text(
+                                            text = enText,
+                                            color = textColor,
+                                            fontFamily = fontFamilyForKey("Inter"),
+                                            fontStyle = bodyStyle,
+                                            fontSize = 14.sp,
+                                            lineHeight = (14f * config.lineSpacingMultiplier).sp,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                        if (enIsAi) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = "✦ AI-generated translation",
+                                                color = textColor.copy(alpha = 0.78f),
+                                                fontFamily = fontFamilyForKey("Inter"),
+                                                fontSize = 11.sp,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                    }
+                                    Text(
+                                        text = "${targetDua.sourceReference} • ${reason.ifBlank { targetDua.category }}",
+                                        color = textColor.copy(alpha = 0.78f),
+                                        fontFamily = fontFamilyForKey("Inter"),
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
                             }
-                            Text(
-                                text = "${dua.sourceReference} • ${reason.ifBlank { dua.category }}",
-                                color = textColor.copy(alpha = 0.78f),
-                                fontFamily = fontFamilyForKey("Inter"),
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Center,
-                            )
                         }
                     }
                 }

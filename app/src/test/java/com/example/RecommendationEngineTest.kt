@@ -8,15 +8,12 @@ import com.example.data.local.db.VerifiedSeedDuas
 import com.example.data.local.prefs.BackgroundUpdateMode
 import com.example.domain.model.ContextTimeSlot
 import com.example.domain.model.RecommendationContext
-import com.example.domain.recommendation.BackgroundIntervalEngine
 import com.example.domain.recommendation.RecommendationEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
-import kotlin.random.Random
 
 class RecommendationEngineTest {
 
@@ -131,17 +128,5 @@ class RecommendationEngineTest {
         )
         assertNotNull(result)
         assertEquals("Quranic Duas", result!!.dua.category)
-    }
-
-    @Test
-    fun `background interval engine respects workmanager minimum of 15 minutes`() {
-        val delay = BackgroundIntervalEngine.computeNextDelayMinutes(
-            preferredBaseMinutes = 5,
-            timeSlot = ContextTimeSlot.MORNING,
-            isRandomMode = true,
-            random = Random(42),
-        )
-        assertTrue(delay >= BackgroundIntervalEngine.MIN_WORKMANAGER_INTERVAL_MINUTES)
-        assertTrue(delay <= BackgroundIntervalEngine.MAX_INTERVAL_MINUTES)
     }
 }

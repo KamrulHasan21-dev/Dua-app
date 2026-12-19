@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.AdaptiveDuaApplication
 import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.FeedbackActionType
-import com.example.data.local.db.RecommendationSource
 import com.example.data.local.db.UsageEventType
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.local.prefs.WidgetConfig
@@ -15,9 +14,9 @@ import com.example.data.remote.TranslationTargetLanguage
 import com.example.data.repository.DuaRepository
 import com.example.data.repository.RecommendationRepository
 import com.example.domain.model.ContextTimeSlot
-import com.example.domain.recommendation.BedtimeProtectionEngine
 import com.example.widget.WidgetPinHelper
 import com.example.widget.WidgetPinOutcome
+import com.example.widget.WidgetSizePreset
 import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +40,6 @@ data class HomeUiState(
     val source: String = "LOCAL",
     val timeSlot: ContextTimeSlot = ContextTimeSlot.current(),
     val widgetConfig: WidgetConfig = WidgetConfig(),
-    val isBedtimeProtected: Boolean = false,
     val showManualPinInstructions: Boolean = false,
     val feedbackBanner: String? = null,
     val activeCardPage: Int = 0,
@@ -54,7 +52,6 @@ class HomeViewModel(
     private val duaRepository: DuaRepository,
     private val recommendationRepository: RecommendationRepository,
     private val prefsRepository: UserPreferencesRepository,
-    private val bedtimeEngine: BedtimeProtectionEngine = BedtimeProtectionEngine(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -75,11 +72,7 @@ class HomeViewModel(
                 prefsRepository.widgetConfig,
             ) { duas, activeId, reason, source, config ->
                 val matched = duas.firstOrNull { it.id == activeId } ?: duas.firstOrNull()
-                val behavior = prefsRepository.getAppBehaviorSnapshot()
-                val ctx = prefsRepository.getPersonalContextSnapshot()
-                val recentFeedback = duaRepository.getRecentFeedback(50)
-                val bedtime = bedtimeEngine.evaluate(behavior, ctx, duas, recentFeedback)
-                Triple(matched, Triple(reason, source, bedtime.isProtectionActive), config)
+                Triple(matched, reason to source, config)
             }.collect { (dua, meta, config) ->
                 _uiState.update { state ->
                     state.copy(
@@ -87,7 +80,6 @@ class HomeViewModel(
                         currentDua = dua,
                         reason = meta.first,
                         source = meta.second,
-                        isBedtimeProtected = meta.third,
                         timeSlot = ContextTimeSlot.current(),
                         widgetConfig = config,
                     )
@@ -132,19 +124,13 @@ class HomeViewModel(
                 allowAiCall = allowAi,
             )
             WidgetUpdater.updateAllWidgets(appContext)
-            val banner = when {
-                result == null -> "কোনো যাচাইকৃত দোয়া পাওয়া যায়নি"
-                result.source == RecommendationSource.BEDTIME ->
-                    "বেডটাইম মোড সক্রিয় — রাতের দোয়া সংরক্ষিত (সেটিংস থেকে ওভাররাইড করুন)"
-                else -> null
-            }
+            val banner = if (result == null) "কোনো যাচাইকৃত দোয়া পাওয়া যায়নি" else null
             _uiState.update {
                 it.copy(
                     isRefreshing = false,
                     currentDua = result?.dua ?: it.currentDua,
                     reason = result?.reason ?: it.reason,
                     source = result?.source ?: it.source,
-                    isBedtimeProtected = result?.source == RecommendationSource.BEDTIME,
                     timeSlot = ContextTimeSlot.current(),
                     feedbackBanner = banner,
                 )
@@ -249,8 +235,8 @@ class HomeViewModel(
         }
     }
 
-    fun requestAddWidgetToHomeScreen() {
-        when (WidgetPinHelper.requestPinWidget(appContext)) {
+    fun requestAddWidgetToHomeScreen(sizePreset: WidgetSizePreset = WidgetSizePreset.MEDIUM_4X2) {
+        when (WidgetPinHelper.requestPinWidget(appContext, sizePreset)) {
             WidgetPinOutcome.Requested -> {
                 _uiState.update { it.copy(feedbackBanner = "হোম স্ক্রিনে উইজেট যোগ করার অনুরোধ পাঠানো হয়েছে") }
             }
@@ -278,7 +264,6 @@ class HomeViewModel(
                         duaRepository = app.duaRepository,
                         recommendationRepository = app.recommendationRepository,
                         prefsRepository = app.prefsRepository,
-                        bedtimeEngine = app.bedtimeProtectionEngine,
                     ) as T
                 }
             }

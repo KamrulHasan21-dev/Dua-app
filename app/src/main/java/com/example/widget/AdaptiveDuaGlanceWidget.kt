@@ -894,12 +894,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
             forceRefresh = false,
             allowAiCall = false,
         )
-        val rawDua = recommendation?.dua
-        val dua = if (rawDua != null) {
-            app.recommendationRepository.ensurePreferredLanguageTranslation(rawDua, config).first
-        } else {
-            null
-        }
+        val dua = recommendation?.dua
         val latestReaction = dua?.let { app.duaRepository.getLatestReactionForDua(it.id) }
         val sourcePhotoBitmap = withContext(Dispatchers.IO) {
             if (config.backgroundType == WidgetBackgroundType.SCENIC_TWILIGHT ||

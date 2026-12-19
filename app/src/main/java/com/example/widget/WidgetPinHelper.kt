@@ -6,6 +6,16 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+
+enum class WidgetSizePreset(
+    val labelBn: String,
+    val receiverClass: Class<out GlanceAppWidgetReceiver>,
+) {
+    SMALL_2X2("ছোট (২×২)", AdaptiveDuaWidgetReceiverSmall::class.java),
+    MEDIUM_4X2("মাঝারি (৪×২)", AdaptiveDuaWidgetReceiver::class.java),
+    LARGE_4X4("বড় (৪×৪)", AdaptiveDuaWidgetReceiverLarge::class.java),
+}
 
 sealed class WidgetPinOutcome {
     data object Requested : WidgetPinOutcome()
@@ -13,7 +23,16 @@ sealed class WidgetPinOutcome {
 }
 
 object WidgetPinHelper {
-    fun requestPinWidget(context: Context): WidgetPinOutcome {
+    val ALL_RECEIVER_CLASSES: List<Class<out GlanceAppWidgetReceiver>> = listOf(
+        AdaptiveDuaWidgetReceiverSmall::class.java,
+        AdaptiveDuaWidgetReceiver::class.java,
+        AdaptiveDuaWidgetReceiverLarge::class.java,
+    )
+
+    fun requestPinWidget(
+        context: Context,
+        sizePreset: WidgetSizePreset = WidgetSizePreset.MEDIUM_4X2,
+    ): WidgetPinOutcome {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return WidgetPinOutcome.UnsupportedLauncher
         }
@@ -21,13 +40,14 @@ object WidgetPinHelper {
         if (!manager.isRequestPinAppWidgetSupported) {
             return WidgetPinOutcome.UnsupportedLauncher
         }
-        val provider = ComponentName(context, AdaptiveDuaWidgetReceiver::class.java)
-        val callbackIntent = Intent(context, AdaptiveDuaWidgetReceiver::class.java).apply {
+        val receiverClass = sizePreset.receiverClass
+        val provider = ComponentName(context, receiverClass)
+        val callbackIntent = Intent(context, receiverClass).apply {
             action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
         }
         val successCallback = PendingIntent.getBroadcast(
             context,
-            0,
+            sizePreset.ordinal,
             callbackIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -37,7 +57,9 @@ object WidgetPinHelper {
 
     fun getActiveWidgetCount(context: Context): Int {
         val manager = AppWidgetManager.getInstance(context) ?: return 0
-        val provider = ComponentName(context, AdaptiveDuaWidgetReceiver::class.java)
-        return manager.getAppWidgetIds(provider).size
+        return ALL_RECEIVER_CLASSES.sumOf { receiverClass ->
+            val provider = ComponentName(context, receiverClass)
+            manager.getAppWidgetIds(provider).size
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import androidx.sqlite.db.SimpleSQLiteQuery
 import com.example.data.local.db.AppUsageEventEntity
 import com.example.data.local.db.DuaDao
 import com.example.data.local.db.DuaEntity
@@ -86,14 +87,34 @@ class DuaRepository(
         verifiedOnly: Boolean,
         limit: Int = 30,
         offset: Int = 0,
-    ): List<DuaEntity> = duaDao.getPagedCatalogDuas(
-        query = query.trim(),
-        category = category,
-        favoritesOnly = favoritesOnly,
-        verifiedOnly = verifiedOnly,
-        limit = limit,
-        offset = offset,
-    )
+    ): List<DuaEntity> {
+        val clauses = mutableListOf<String>()
+        val args = mutableListOf<Any>()
+
+        if (favoritesOnly) {
+            clauses.add("isFavorite = 1")
+        }
+        if (!category.isNullOrBlank()) {
+            clauses.add("category = ?")
+            args.add(category)
+        }
+        if (verifiedOnly) {
+            clauses.add("(isVerified = 1 AND verificationStatus = 'VERIFIED')")
+        }
+        val tokens = DuaEntity.normalizeForSearch(query)
+            .split(' ')
+            .filter { it.isNotEmpty() }
+        for (token in tokens) {
+            clauses.add("searchBlob LIKE ?")
+            args.add("%$token%")
+        }
+
+        val whereClause = if (clauses.isEmpty()) "" else "WHERE ${clauses.joinToString(" AND ")}"
+        val sql = "SELECT * FROM duas $whereClause ORDER BY isVerified DESC, createdAt ASC LIMIT ? OFFSET ?"
+        args.add(limit)
+        args.add(offset)
+        return duaDao.searchCatalogRaw(SimpleSQLiteQuery(sql, args.toTypedArray()))
+    }
 
     suspend fun importVerifiedJson(
         rawJson: String,
@@ -243,11 +264,18 @@ class DuaRepository(
         val current = duaDao.getAnyDuaById(duaId) ?: return null
         val nextBn = if (targetLanguage == TranslationTargetLanguage.BENGALI) translatedText.trim() else current.aiBengaliTranslation
         val nextEn = if (targetLanguage == TranslationTargetLanguage.ENGLISH) translatedText.trim() else current.aiEnglishTranslation
+        val nextModel = modelName.trim()
+        val updated = current.copy(
+            aiBengaliTranslation = nextBn,
+            aiEnglishTranslation = nextEn,
+            aiTranslationModel = nextModel,
+        ).withRebuiltSearchBlob()
         duaDao.updateAiTranslations(
             duaId = duaId,
             aiBengali = nextBn,
             aiEnglish = nextEn,
-            modelName = modelName.trim(),
+            modelName = nextModel,
+            searchBlob = updated.searchBlob,
         )
         return duaDao.getAnyDuaById(duaId)
     }

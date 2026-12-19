@@ -1,5 +1,10 @@
 package com.example.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,6 +20,9 @@ import com.example.ui.screens.DuaLibraryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.WidgetCustomizeScreen
+import com.example.ui.theme.NAV_ENTER_SLIDE_SPEC
+import com.example.ui.theme.NAV_FADE_SPEC
+import com.example.ui.theme.rememberAnimationsEnabled
 import com.example.ui.viewmodel.HomeViewModel
 import com.example.ui.viewmodel.LibraryViewModel
 import com.example.ui.viewmodel.SettingsViewModel
@@ -40,6 +48,7 @@ fun AdaptiveDuaNavGraph(
 ) {
     val navController = rememberNavController()
     val app = LocalContext.current.applicationContext as AdaptiveDuaApplication
+    val animationsEnabled = rememberAnimationsEnabled()
 
     LaunchedEffect(openDuaIdRequest) {
         if (!openDuaIdRequest.isNullOrBlank()) {
@@ -50,6 +59,36 @@ fun AdaptiveDuaNavGraph(
     NavHost(
         navController = navController,
         startDestination = HomeRoute,
+        enterTransition = {
+            if (animationsEnabled) {
+                slideInHorizontally(animationSpec = NAV_ENTER_SLIDE_SPEC) { it / 10 } +
+                    fadeIn(animationSpec = NAV_FADE_SPEC)
+            } else {
+                EnterTransition.None
+            }
+        },
+        exitTransition = {
+            if (animationsEnabled) {
+                fadeOut(animationSpec = NAV_FADE_SPEC)
+            } else {
+                ExitTransition.None
+            }
+        },
+        popEnterTransition = {
+            if (animationsEnabled) {
+                slideInHorizontally(animationSpec = NAV_ENTER_SLIDE_SPEC) { -it / 10 } +
+                    fadeIn(animationSpec = NAV_FADE_SPEC)
+            } else {
+                EnterTransition.None
+            }
+        },
+        popExitTransition = {
+            if (animationsEnabled) {
+                fadeOut(animationSpec = NAV_FADE_SPEC)
+            } else {
+                ExitTransition.None
+            }
+        },
     ) {
         composable<HomeRoute> {
             val vm: HomeViewModel = viewModel(factory = HomeViewModel.factory(app))
@@ -76,7 +115,7 @@ fun AdaptiveDuaNavGraph(
                 onToggleFavorite = vm::toggleFavoriteCurrentDua,
                 onRefresh = { vm.refreshRecommendation(allowAi = true) },
                 onTranslateWithAi = vm::translateCurrentDuaWithAi,
-                onAddWidgetClick = vm::requestAddWidgetToHomeScreen,
+                onAddWidgetClick = { vm.requestAddWidgetToHomeScreen() },
                 onDismissPinDialog = vm::dismissManualPinDialog,
                 onClearBanner = vm::clearFeedbackBanner,
                 onDetailOpened = vm::onDuaDetailOpened,
@@ -114,7 +153,6 @@ fun AdaptiveDuaNavGraph(
                 onSetDynamicBackgroundMode = vm::setDynamicBackgroundMode,
                 onSetAutoChangeBackgroundWithDua = vm::setAutoChangeBackgroundWithDua,
                 onSetManualCategory = vm::setManualCategory,
-                onSetRefreshInterval = vm::setRefreshIntervalMinutes,
                 onSelectCatalogBackground = vm::selectAndApplyCatalogBackground,
                 onToggleBackgroundFavorite = vm::toggleBackgroundFavorite,
                 onPickRandomBackground = vm::pickRandomDynamicBackground,
@@ -163,19 +201,6 @@ fun AdaptiveDuaNavGraph(
                 onSaveApi = vm::saveApiConfiguration,
                 onTestApi = vm::testApiConnection,
                 onDeleteApi = vm::deleteApiConfiguration,
-                onToggleAiEnabled = vm::toggleAiEnabled,
-                onTogglePersonalization = vm::togglePersonalization,
-                onToggleChangeDuaOnAppOpen = vm::toggleChangeDuaOnAppOpen,
-                onToggleRefreshOnUnlock = vm::toggleRefreshOnDeviceUnlock,
-                onToggleBedtimeProtection = vm::toggleBedtimeProtection,
-                onToggleBedtimeOverride = vm::toggleBedtimeOverride,
-                onUpdateBedtimeWindow = vm::updateBedtimeWindow,
-                onApplyRecommendedBedtimeHours = vm::applyAiRecommendedBedtimeHours,
-                onClearCustomBedtimeSchedule = vm::clearCustomBedtimeSchedule,
-                onSelectBedtimeDua = vm::selectBedtimeDua,
-                onUpdatePersonalContext = vm::updatePersonalContextFields,
-                onSavePersonalContext = vm::savePersonalContext,
-                onClearPersonalContext = vm::clearPersonalContext,
                 onResetLearnedPreferences = vm::resetLearnedPreferences,
                 onExportBackupToUri = vm::exportEncryptedBackupToUri,
                 onInspectBackupFromUri = vm::inspectBackupFromUri,

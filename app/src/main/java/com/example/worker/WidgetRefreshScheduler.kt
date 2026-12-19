@@ -4,18 +4,20 @@ import android.content.Context
 import androidx.work.Configuration
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import com.example.domain.recommendation.BackgroundIntervalEngine
+import com.example.widget.WidgetPinHelper
 import java.util.concurrent.TimeUnit
 
 object WidgetRefreshScheduler {
-    private const val PERIODIC_WORK_NAME = "adaptive_dua_periodic_widget_refresh"
-    private const val ADAPTIVE_ONE_TIME_NAME = "adaptive_dua_random_interval_refresh"
-    private const val UMMAH_API_SYNC_WORK_NAME = "adaptive_dua_ummah_api_sync"
+    const val ROTATION_WORK_NAME = "dua_rotation"
+    const val LEGACY_PERIODIC_WORK_NAME = "adaptive_dua_periodic_widget_refresh"
+    const val LEGACY_ONE_TIME_WORK_NAME = "adaptive_dua_random_interval_refresh"
+    const val UMMAH_API_SYNC_WORK_NAME = "adaptive_dua_ummah_api_sync"
+
+    const val ROTATION_INTERVAL_MINUTES = 20L
+    const val ROTATION_FLEX_MINUTES = 5L
 
     private fun getWorkManager(context: Context): WorkManager {
         val appCtx = context.applicationContext
@@ -25,24 +27,41 @@ object WidgetRefreshScheduler {
         return WorkManager.getInstance(appCtx)
     }
 
-    fun ensurePeriodicScheduled(context: Context, intervalMinutes: Int) {
-        val safeMinutes = intervalMinutes.toLong()
-            .coerceAtLeast(BackgroundIntervalEngine.MIN_WORKMANAGER_INTERVAL_MINUTES)
+    fun cancelLegacyWork(context: Context) {
+        val wm = getWorkManager(context)
+        wm.cancelUniqueWork(LEGACY_PERIODIC_WORK_NAME)
+        wm.cancelUniqueWork(LEGACY_ONE_TIME_WORK_NAME)
+    }
+
+    fun scheduleRotation(context: Context) {
         val constraints = Constraints.Builder()
             .setRequiresBatteryNotLow(true)
             .build()
         val request = PeriodicWorkRequestBuilder<WidgetUpdateWorker>(
-            safeMinutes,
+            ROTATION_INTERVAL_MINUTES,
+            TimeUnit.MINUTES,
+            ROTATION_FLEX_MINUTES,
             TimeUnit.MINUTES,
         )
             .setConstraints(constraints)
             .build()
 
         getWorkManager(context).enqueueUniquePeriodicWork(
-            PERIODIC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ROTATION_WORK_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request,
         )
+    }
+
+    fun ensureRotationIfWidgetsExist(context: Context) {
+        cancelLegacyWork(context)
+        if (WidgetPinHelper.getActiveWidgetCount(context) > 0) {
+            scheduleRotation(context)
+        }
+    }
+
+    fun cancelRotation(context: Context) {
+        getWorkManager(context).cancelUniqueWork(ROTATION_WORK_NAME)
     }
 
     fun ensureUmmahApiSyncScheduled(context: Context) {
@@ -63,41 +82,5 @@ object WidgetRefreshScheduler {
             request,
         )
     }
-
-    fun updatePeriodicInterval(context: Context, intervalMinutes: Int) {
-        val safeMinutes = intervalMinutes.toLong()
-            .coerceAtLeast(BackgroundIntervalEngine.MIN_WORKMANAGER_INTERVAL_MINUTES)
-        val constraints = Constraints.Builder()
-            .setRequiresBatteryNotLow(true)
-            .build()
-        val request = PeriodicWorkRequestBuilder<WidgetUpdateWorker>(
-            safeMinutes,
-            TimeUnit.MINUTES,
-        )
-            .setConstraints(constraints)
-            .build()
-
-        getWorkManager(context).enqueueUniquePeriodicWork(
-            PERIODIC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            request,
-        )
-    }
-
-    fun scheduleAdaptiveOneTimeRefresh(context: Context, delayMinutes: Long) {
-        val safeDelay = delayMinutes.coerceAtLeast(BackgroundIntervalEngine.MIN_WORKMANAGER_INTERVAL_MINUTES)
-        val constraints = Constraints.Builder()
-            .setRequiresBatteryNotLow(true)
-            .build()
-        val request = OneTimeWorkRequestBuilder<WidgetUpdateWorker>()
-            .setInitialDelay(safeDelay, TimeUnit.MINUTES)
-            .setConstraints(constraints)
-            .build()
-
-        getWorkManager(context).enqueueUniqueWork(
-            ADAPTIVE_ONE_TIME_NAME,
-            ExistingWorkPolicy.REPLACE,
-            request,
-        )
-    }
 }
+
