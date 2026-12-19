@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.db.DuaEntity
 import com.example.data.remote.TranslationTargetLanguage
+import com.example.ui.components.DuaAudioMiniButton
 import com.example.ui.components.DuaDetailBottomSheet
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalAdaptiveColors
@@ -94,6 +95,12 @@ fun DuaLibraryScreen(
     onClearAiSearch: () -> Unit = {},
     onRestoreVerifiedSeed: () -> Unit,
     onClearStatus: () -> Unit,
+    playbackState: com.example.audio.DuaPlaybackState = com.example.audio.DuaPlaybackState(),
+    voiceSettings: com.example.data.local.prefs.VoiceSettings = com.example.data.local.prefs.VoiceSettings(),
+    onToggleAudio: (DuaEntity) -> Unit = {},
+    onStopAudio: () -> Unit = {},
+    onSelectAudioSpeed: (Float) -> Unit = {},
+    onSelectAudioRepeat: (Int) -> Unit = {},
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -430,8 +437,10 @@ fun DuaLibraryScreen(
                                         dua = item.dua,
                                         isPinned = state.manualPinnedDuaId == item.dua.id,
                                         animationsEnabled = animationsEnabled,
+                                        playbackState = playbackState,
                                         onClick = { onOpenDetail(item.dua) },
                                         onToggleFavorite = { onToggleFavorite(item.dua) },
+                                        onToggleAudio = { onToggleAudio(item.dua) },
                                     )
                                     Text(
                                         text = "✦ ${item.reason}",
@@ -447,8 +456,10 @@ fun DuaLibraryScreen(
                                 dua = dua,
                                 isPinned = state.manualPinnedDuaId == dua.id,
                                 animationsEnabled = animationsEnabled,
+                                playbackState = playbackState,
                                 onClick = { onOpenDetail(dua) },
                                 onToggleFavorite = { onToggleFavorite(dua) },
+                                onToggleAudio = { onToggleAudio(dua) },
                                 modifier = if (animationsEnabled) Modifier.animateItem() else Modifier,
                             )
                         }
@@ -486,6 +497,12 @@ fun DuaLibraryScreen(
                 onCloseDetail()
             },
             onTranslateWithAi = { lang -> onTranslateWithAi(detailDua, lang) },
+            playbackState = playbackState,
+            voiceSettings = voiceSettings,
+            onTogglePlayPause = { onToggleAudio(detailDua) },
+            onStopAudio = onStopAudio,
+            onSelectSpeed = onSelectAudioSpeed,
+            onSelectRepeat = onSelectAudioRepeat,
         )
     }
 }
@@ -495,8 +512,10 @@ private fun DuaLibraryCard(
     dua: DuaEntity,
     isPinned: Boolean,
     animationsEnabled: Boolean,
+    playbackState: com.example.audio.DuaPlaybackState,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onToggleAudio: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
@@ -542,15 +561,22 @@ private fun DuaLibraryCard(
                     }
                 }
 
-                IconButton(
-                    onClick = onToggleFavorite,
-                    modifier = Modifier.testTag("library_favorite_button_${dua.id}"),
-                ) {
-                    Icon(
-                        imageVector = if (dua.isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = if (dua.isFavorite) "পছন্দের তালিকা থেকে সরান" else "পছন্দের তালিকায় যুক্ত করুন",
-                        tint = if (dua.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DuaAudioMiniButton(
+                        duaId = dua.id,
+                        playbackState = playbackState,
+                        onTogglePlayPause = onToggleAudio,
                     )
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.testTag("library_favorite_button_${dua.id}"),
+                    ) {
+                        Icon(
+                            imageVector = if (dua.isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = if (dua.isFavorite) "পছন্দের তালিকা থেকে সরান" else "পছন্দের তালিকায় যুক্ত করুন",
+                            tint = if (dua.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 

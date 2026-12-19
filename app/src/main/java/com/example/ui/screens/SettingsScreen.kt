@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,6 +52,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -102,6 +104,9 @@ fun SettingsScreen(
     onAddUserDua: (String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _ -> },
     onRestoreVerifiedSeed: () -> Unit = {},
     onClearStatus: () -> Unit,
+    onUpdateVoiceSettings: ((com.example.data.local.prefs.VoiceSettings) -> com.example.data.local.prefs.VoiceSettings) -> Unit = {},
+    onClearAudioCache: () -> Unit = {},
+    onSetAiBubbleEnabled: (Boolean) -> Unit = {},
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -518,6 +523,152 @@ fun SettingsScreen(
                                 modifier = Modifier.testTag("theme_chip_${mode.key}"),
                             )
                         }
+                    }
+                }
+
+                // 3b. Voice & Audio Playback Settings
+                SettingsSectionCard(
+                    icon = Icons.Outlined.VolumeUp,
+                    title = "ভয়েস ও অডিও প্লেব্যাক",
+                ) {
+                    val vs = state.voiceSettings
+                    Text(
+                        text = "কারি নির্বাচন (Al Quran Cloud)",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        com.example.data.local.prefs.ReciterOption.AL_QURAN_CLOUD_RECITERS.forEach { reciter ->
+                            FilterChip(
+                                selected = vs.reciterId == reciter.editionId,
+                                onClick = { onUpdateVoiceSettings { it.copy(reciterId = reciter.editionId) } },
+                                label = { Text(reciter.labelBn) },
+                                modifier = Modifier.testTag("reciter_chip_${reciter.editionId}"),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(text = "প্লেব্যাক গতি", style = MaterialTheme.typography.labelLarge)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.example.data.local.prefs.VoiceSettings.SPEED_OPTIONS.forEach { speed ->
+                            val label = when {
+                                kotlin.math.abs(speed - 0.75f) < 0.01f -> "0.75x"
+                                kotlin.math.abs(speed - 1.25f) < 0.01f -> "1.25x"
+                                else -> "1x"
+                            }
+                            FilterChip(
+                                selected = kotlin.math.abs(vs.playbackSpeed - speed) < 0.01f,
+                                onClick = { onUpdateVoiceSettings { it.copy(playbackSpeed = speed) } },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("speed_chip_$label"),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(text = "পুনরাবৃত্তি", style = MaterialTheme.typography.labelLarge)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.example.data.local.prefs.VoiceSettings.REPEAT_OPTIONS.forEach { count ->
+                            FilterChip(
+                                selected = vs.repeatCount == count,
+                                onClick = { onUpdateVoiceSettings { it.copy(repeatCount = count) } },
+                                label = { Text("${count} বার") },
+                                modifier = Modifier.testTag("repeat_chip_$count"),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("অর্থ শুনুন", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "আরবি শেষ হলে বাংলা অর্থ TTS-এ পাঠ করবে (bn-BD ভয়েস প্রয়োজন)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = vs.readBengaliMeaning,
+                            onCheckedChange = { checked ->
+                                onUpdateVoiceSettings { it.copy(readBengaliMeaning = checked) }
+                            },
+                            modifier = Modifier.testTag("switch_read_bengali_meaning"),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("অটো-প্লে", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "হোমে নতুন দোয়া এলে স্বয়ংক্রিয়ভাবে অডিও চালু হবে (ডিফল্ট বন্ধ)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = vs.autoPlay,
+                            onCheckedChange = { checked ->
+                                onUpdateVoiceSettings { it.copy(autoPlay = checked) }
+                            },
+                            modifier = Modifier.testTag("switch_auto_play"),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val cacheMb = "%.1f".format(state.audioCacheBytes / (1024f * 1024f))
+                    OutlinedButton(
+                        onClick = onClearAudioCache,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_clear_audio_cache_button"),
+                    ) {
+                        Text("অডিও ক্যাশ মুছুন ($cacheMb MB / 100 MB)")
+                    }
+                }
+
+                // 3c. Floating AI Bubble toggle
+                SettingsSectionCard(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "ভাসমান AI বাবল",
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("AI বাবল দেখান", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "হোম ও লাইব্রেরি স্ক্রিনে ভাসমান চ্যাট বাবল থাকবে (অ্যাপের ভেতরেই সীমাবদ্ধ)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = state.aiBubbleEnabled,
+                            onCheckedChange = onSetAiBubbleEnabled,
+                            modifier = Modifier.testTag("switch_ai_bubble_enabled"),
+                        )
                     }
                 }
 

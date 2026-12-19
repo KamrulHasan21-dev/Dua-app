@@ -59,6 +59,12 @@ fun DuaDetailBottomSheet(
     onToggleFavorite: () -> Unit,
     onPinToWidget: () -> Unit,
     onTranslateWithAi: ((TranslationTargetLanguage) -> Unit)? = null,
+    playbackState: com.example.audio.DuaPlaybackState = com.example.audio.DuaPlaybackState(),
+    voiceSettings: com.example.data.local.prefs.VoiceSettings = com.example.data.local.prefs.VoiceSettings(),
+    onTogglePlayPause: (() -> Unit)? = null,
+    onStopAudio: (() -> Unit)? = null,
+    onSelectSpeed: ((Float) -> Unit)? = null,
+    onSelectRepeat: ((Int) -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val adaptiveColors = LocalAdaptiveColors.current
@@ -145,6 +151,20 @@ fun DuaDetailBottomSheet(
                             .padding(20.dp),
                     )
                 }
+            }
+
+            if (onTogglePlayPause != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                DuaAudioDetailPanel(
+                    duaId = dua.id,
+                    hasAudioUrl = dua.audioUrl.isNotBlank(),
+                    playbackState = playbackState,
+                    voiceSettings = voiceSettings,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onStop = { onStopAudio?.invoke() },
+                    onSelectSpeed = { onSelectSpeed?.invoke(it) },
+                    onSelectRepeat = { onSelectRepeat?.invoke(it) },
+                )
             }
 
             if (dua.bengaliPronunciation.isNotBlank()) {

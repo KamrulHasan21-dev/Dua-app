@@ -135,6 +135,7 @@ data class WidgetLayoutSpec(
     val showAiNotice: Boolean = false,
     val showCountdownRow: Boolean = false,
     val countdownRowHeightDp: Float = 15f,
+    val showAudioButton: Boolean = false,
 ) {
     companion object {
         fun fromSize(
@@ -286,6 +287,12 @@ object WidgetTextFitter {
         val countdownRowHeightDp = if (showCountdownEffective) 15f else 0f
         val countdownRowHeightPx = if (showCountdownEffective) dpToPx(countdownRowHeightDp, dm) else 0
         val countdownSpacerPx = if (showCountdownEffective) dpToPx(2f, dm) else 0
+        // Audio button sits in the bottom action row only when not 2x2 compact and height/width allow it comfortably
+        val minAudioButtonWidthDp = 210f
+        val minAudioButtonHeightDp = 126f
+        val minContentHeightForAudioPx = dpToPx(44f, dm)
+        val showAudioButtonCandidate =
+            tier != ResponsiveWidgetTier.COMPACT && w >= minAudioButtonWidthDp && h >= minAudioButtonHeightDp
         val headerBtnDp = if (tier == ResponsiveWidgetTier.COMPACT) 22f else 26f
         val headerSpacerPx = dpToPx(2f, dm)
         val bottomBarSpacerPx = dpToPx(2f, dm)
@@ -323,9 +330,11 @@ object WidgetTextFitter {
         fun computeAvailWidthPx(hPadDp: Int): Int =
             (widgetWidthPx - 2 * dpToPx(hPadDp.toFloat(), dm)).coerceAtLeast(dpToPx(48f, dm))
 
-        fun computeBaseAvailHeightPx(vPadDp: Int, hdrPx: Int): Int =
-            (widgetHeightPx - 2 * dpToPx(vPadDp.toFloat(), dm) - hdrPx - headerSpacerPx - countdownSpacerPx - countdownRowHeightPx - bottomBarSpacerPx - bottomBarHeightPx)
+        fun computeBaseAvailHeightPx(vPadDp: Int, hdrPx: Int): Int {
+            val extraBottomGuardPx = if (showAudioButtonCandidate) dpToPx(2f, dm) else 0
+            return (widgetHeightPx - 2 * dpToPx(vPadDp.toFloat(), dm) - hdrPx - headerSpacerPx - countdownSpacerPx - countdownRowHeightPx - bottomBarSpacerPx - bottomBarHeightPx - extraBottomGuardPx)
                 .coerceAtLeast(dpToPx(16f, dm))
+        }
 
         fun measureCandidates(
             availW: Int,
@@ -632,6 +641,7 @@ object WidgetTextFitter {
             showAiNotice = showAiNotice,
             showCountdownRow = showCountdownEffective,
             countdownRowHeightDp = countdownRowHeightDp,
+            showAudioButton = showAudioButtonCandidate && finalAvailableHeightPx >= minContentHeightForAudioPx,
         )
 
         val accessible = finalSections
@@ -925,6 +935,14 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
             }
         }
 
+        val playingDuaId = app.playbackManager.state.value.let { pState ->
+            if (pState.status == com.example.audio.PlaybackStatus.PLAYING || pState.status == com.example.audio.PlaybackStatus.BUFFERING) {
+                pState.activeDuaId
+            } else {
+                null
+            }
+        }
+
         provideContent {
             WidgetCardContent(
                 dua = dua,
@@ -932,6 +950,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                 latestReaction = latestReaction,
                 sourcePhotoBitmap = sourcePhotoBitmap,
                 nextRotationAtMs = nextRotationAt,
+                playingDuaId = playingDuaId,
             )
         }
     }
@@ -950,6 +969,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
         latestReaction: String?,
         sourcePhotoBitmap: Bitmap?,
         nextRotationAtMs: Long = 0L,
+        playingDuaId: String? = null,
     ) {
         val context = LocalContext.current
         val size = LocalSize.current
@@ -1359,6 +1379,25 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                                 contentDescription = "প্রিয়",
                                 modifier = GlanceModifier.size(iconSize),
                             )
+                        }
+                        if (spec.showAudioButton) {
+                            val isPlayingThis = playingDuaId == dua.id
+                            Box(
+                                modifier = GlanceModifier
+                                    .defaultWeight()
+                                    .height(barHeight)
+                                    .clickable(actionRunCallback<ToggleDuaAudioWidgetAction>(params)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    provider = ImageProvider(
+                                        if (isPlayingThis) R.drawable.ic_widget_stop
+                                        else R.drawable.ic_widget_play,
+                                    ),
+                                    contentDescription = if (isPlayingThis) "অডিও বন্ধ করুন" else "অডিও চালান",
+                                    modifier = GlanceModifier.size(iconSize),
+                                )
+                            }
                         }
                         Box(
                             modifier = GlanceModifier

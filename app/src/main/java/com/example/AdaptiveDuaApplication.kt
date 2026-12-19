@@ -59,6 +59,10 @@ class AdaptiveDuaApplication : Application() {
         )
     }
 
+    val playbackManager: com.example.audio.DuaPlaybackManager by lazy {
+        com.example.audio.DuaPlaybackManager(applicationContext)
+    }
+
     val duaRepository: DuaRepository by lazy {
         DuaRepository(
             duaDao = database.duaDao(),

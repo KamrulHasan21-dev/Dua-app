@@ -59,6 +59,9 @@ data class SettingsUiState(
     val ummahSyncSummary: String? = null,
     val isSyncingOnline: Boolean = false,
     val statusMessage: String? = null,
+    val voiceSettings: com.example.data.local.prefs.VoiceSettings = com.example.data.local.prefs.VoiceSettings(),
+    val audioCacheBytes: Long = 0L,
+    val aiBubbleEnabled: Boolean = true,
 )
 
 class SettingsViewModel(
@@ -130,6 +133,52 @@ class SettingsViewModel(
                     )
                 }
             }
+        }
+        viewModelScope.launch {
+            prefsRepository.voiceSettings.collect { vs ->
+                _uiState.update { it.copy(voiceSettings = vs) }
+            }
+        }
+        viewModelScope.launch {
+            prefsRepository.aiBubbleSettings.collect { bs ->
+                _uiState.update { it.copy(aiBubbleEnabled = bs.enabled) }
+            }
+        }
+        refreshAudioCacheSize()
+    }
+
+    fun updateVoiceSettings(transform: (com.example.data.local.prefs.VoiceSettings) -> com.example.data.local.prefs.VoiceSettings) {
+        viewModelScope.launch {
+            val next = transform(_uiState.value.voiceSettings)
+            prefsRepository.saveVoiceSettings(next)
+            _uiState.update { it.copy(voiceSettings = next) }
+        }
+    }
+
+    fun clearAudioCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            com.example.audio.DuaAudioCache.clearCache(appContext)
+            val bytes = com.example.audio.DuaAudioCache.cacheUsageBytes(appContext)
+            _uiState.update {
+                it.copy(
+                    audioCacheBytes = bytes,
+                    statusMessage = "অডিও ক্যাশ পরিষ্কার করা হয়েছে",
+                )
+            }
+        }
+    }
+
+    fun refreshAudioCacheSize() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val bytes = com.example.audio.DuaAudioCache.cacheUsageBytes(appContext)
+            _uiState.update { it.copy(audioCacheBytes = bytes) }
+        }
+    }
+
+    fun setAiBubbleEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.saveAiBubbleEnabled(enabled)
+            _uiState.update { it.copy(aiBubbleEnabled = enabled) }
         }
     }
 

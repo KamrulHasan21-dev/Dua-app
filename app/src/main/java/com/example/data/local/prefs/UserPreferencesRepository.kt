@@ -103,6 +103,18 @@ class UserPreferencesRepository(
         val LAST_AI_CALL_TS = longPreferencesKey("ai_last_call_ts")
         val LAST_AI_DUA_ID = stringPreferencesKey("ai_last_dua_id")
         val LAST_AI_SIGNATURE = stringPreferencesKey("ai_last_signature")
+
+        // Voice / Audio playback settings
+        val VOICE_RECITER_ID = stringPreferencesKey("voice_reciter_id")
+        val VOICE_SPEED = floatPreferencesKey("voice_speed")
+        val VOICE_REPEAT_COUNT = intPreferencesKey("voice_repeat_count")
+        val VOICE_AUTO_PLAY = booleanPreferencesKey("voice_auto_play")
+        val VOICE_READ_BN_MEANING = booleanPreferencesKey("voice_read_bn_meaning")
+
+        // Floating AI bubble settings
+        val AI_BUBBLE_ENABLED = booleanPreferencesKey("ai_bubble_enabled")
+        val AI_BUBBLE_EDGE_RIGHT = booleanPreferencesKey("ai_bubble_edge_right")
+        val AI_BUBBLE_Y_FRACTION = floatPreferencesKey("ai_bubble_y_fraction")
     }
 
     val themeMode: Flow<AppThemeMode> = context.adaptiveDuaDataStore.data.map { prefs ->
@@ -151,6 +163,14 @@ class UserPreferencesRepository(
 
     val aiManagedMeta: Flow<AiManagedSettingsMeta> = context.adaptiveDuaDataStore.data.map { prefs ->
         mapAiManagedMeta(prefs)
+    }
+
+    val voiceSettings: Flow<VoiceSettings> = context.adaptiveDuaDataStore.data.map { prefs ->
+        mapVoiceSettings(prefs)
+    }
+
+    val aiBubbleSettings: Flow<AiBubbleSettings> = context.adaptiveDuaDataStore.data.map { prefs ->
+        mapAiBubbleSettings(prefs)
     }
 
     suspend fun isSeedInitialized(): Boolean =
@@ -208,6 +228,35 @@ class UserPreferencesRepository(
 
     suspend fun getAiManagedMetaSnapshot(): AiManagedSettingsMeta =
         mapAiManagedMeta(context.adaptiveDuaDataStore.data.first())
+
+    suspend fun getVoiceSettingsSnapshot(): VoiceSettings =
+        mapVoiceSettings(context.adaptiveDuaDataStore.data.first())
+
+    suspend fun getAiBubbleSettingsSnapshot(): AiBubbleSettings =
+        mapAiBubbleSettings(context.adaptiveDuaDataStore.data.first())
+
+    suspend fun saveVoiceSettings(settings: VoiceSettings) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.VOICE_RECITER_ID] = ReciterOption.byId(settings.reciterId).editionId
+            prefs[Keys.VOICE_SPEED] = VoiceSettings.sanitizeSpeed(settings.playbackSpeed)
+            prefs[Keys.VOICE_REPEAT_COUNT] = VoiceSettings.sanitizeRepeat(settings.repeatCount)
+            prefs[Keys.VOICE_AUTO_PLAY] = settings.autoPlay
+            prefs[Keys.VOICE_READ_BN_MEANING] = settings.readBengaliMeaning
+        }
+    }
+
+    suspend fun saveAiBubbleEnabled(enabled: Boolean) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.AI_BUBBLE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveAiBubblePosition(edgeRight: Boolean, yFraction: Float) {
+        context.adaptiveDuaDataStore.edit { prefs ->
+            prefs[Keys.AI_BUBBLE_EDGE_RIGHT] = edgeRight
+            prefs[Keys.AI_BUBBLE_Y_FRACTION] = yFraction.coerceIn(0.08f, 0.90f)
+        }
+    }
 
     suspend fun saveLastRotationAt(timestampMs: Long) {
         context.adaptiveDuaDataStore.edit { prefs ->
@@ -506,5 +555,19 @@ class UserPreferencesRepository(
         lastAiCallTimestamp = prefs[Keys.LAST_AI_CALL_TS] ?: 0L,
         lastAiDuaId = prefs[Keys.LAST_AI_DUA_ID],
         lastAiContextSignature = prefs[Keys.LAST_AI_SIGNATURE] ?: "",
+    )
+
+    private fun mapVoiceSettings(prefs: Preferences): VoiceSettings = VoiceSettings(
+        reciterId = ReciterOption.byId(prefs[Keys.VOICE_RECITER_ID]).editionId,
+        playbackSpeed = VoiceSettings.sanitizeSpeed(prefs[Keys.VOICE_SPEED] ?: 1.0f),
+        repeatCount = VoiceSettings.sanitizeRepeat(prefs[Keys.VOICE_REPEAT_COUNT] ?: 1),
+        autoPlay = prefs[Keys.VOICE_AUTO_PLAY] ?: false,
+        readBengaliMeaning = prefs[Keys.VOICE_READ_BN_MEANING] ?: false,
+    )
+
+    private fun mapAiBubbleSettings(prefs: Preferences): AiBubbleSettings = AiBubbleSettings(
+        enabled = prefs[Keys.AI_BUBBLE_ENABLED] ?: true,
+        edgeRight = prefs[Keys.AI_BUBBLE_EDGE_RIGHT] ?: true,
+        yFraction = (prefs[Keys.AI_BUBBLE_Y_FRACTION] ?: 0.72f).coerceIn(0.08f, 0.90f),
     )
 }

@@ -72,3 +72,31 @@ class FavoriteDuaWidgetAction : ActionCallback {
         WidgetUpdater.updateAllWidgets(app)
     }
 }
+
+class ToggleDuaAudioWidgetAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters,
+    ) {
+        val duaId = parameters[WidgetActionParams.KEY_DUA_ID] ?: return
+        val app = context.applicationContext as? AdaptiveDuaApplication ?: return
+        val intent = android.content.Intent(
+            context.applicationContext,
+            com.example.audio.DuaPlaybackService::class.java,
+        ).apply {
+            action = com.example.audio.DuaPlaybackService.ACTION_TOGGLE_DUA
+            putExtra(com.example.audio.DuaPlaybackService.EXTRA_DUA_ID, duaId)
+            putExtra(com.example.audio.DuaPlaybackService.EXTRA_FROM_WIDGET, true)
+        }
+        val current = app.playbackManager.state.value
+        if (current.isPlayingDua(duaId)) {
+            app.playbackManager.stop()
+        } else {
+            runCatching {
+                androidx.core.content.ContextCompat.startForegroundService(context.applicationContext, intent)
+            }
+        }
+    }
+}
+

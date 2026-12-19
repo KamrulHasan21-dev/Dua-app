@@ -23,10 +23,12 @@
 15. [Feedback Learning](#feedback-learning)
 16. [Security and Privacy](#security-and-privacy)
 17. [Primary Islamic API (UmmahAPI), Sync & Caching](#primary-islamic-api-ummahapi-sync--caching)
-18. [Build Instructions](#build-instructions)
-19. [Testing](#testing)
-20. [GitHub Actions](#github-actions)
-21. [Changelog](#changelog)
+18. [Voice & Audio Playback (Media3)](#voice--audio-playback-media3)
+19. [Floating AI Bubble & Modal Chat Sheet](#floating-ai-bubble--modal-chat-sheet)
+20. [Build Instructions](#build-instructions)
+21. [Testing](#testing)
+22. [GitHub Actions](#github-actions)
+23. [Changelog](#changelog)
 
 ---
 
@@ -88,6 +90,11 @@ The project follows **Clean MVVM (Model–View–ViewModel)** with unidirectiona
 app/src/main/java/com/example/
 ├── AdaptiveDuaApplication.kt
 ├── MainActivity.kt
+├── audio/
+│   ├── DuaAudioCache.kt
+│   ├── DuaAudioResolver.kt
+│   ├── DuaPlaybackManager.kt
+│   └── DuaPlaybackService.kt
 ├── data/
 │   ├── backup/
 │   ├── local/
@@ -129,17 +136,19 @@ app/src/main/java/com/example/
 ## Screen Descriptions
 
 1. **Home (`HomeScreen`)**:
-   - Emerald mosque emblem, title, Settings action, dawn mosque hero banner, Bengali greeting, animated `HomeRecommendedDuaCard` (180ms crossfade between Duas/pages), Like/Dislike/Favorite/Refresh actions, `+ হোম স্ক্রিনে উইজেট যোগ করুন` CTA, quick-action cards, and **AI চ্যাট** entry card.
+   - Emerald mosque emblem, title, Settings action, dawn mosque hero banner, Bengali greeting, animated `HomeRecommendedDuaCard` (180ms crossfade between Duas/pages), Play/Pause/Stop audio controls, Like/Dislike/Favorite/Refresh actions, `+ হোম স্ক্রিনে উইজেট যোগ করুন` CTA, and quick-action cards (inline **AI চ্যাট** entry replaced by the floating AI bubble).
 2. **Widget Customization (`WidgetCustomizeScreen`, `WidgetCustomizeDialogs`)**:
    - Live responsive preview (`LiveWidgetPreviewCard`) including countdown preview, Content/Design/AI tabs, four independent language switches (`Arabic Original`, `Bengali Meaning`, `Bengali Pronunciation`, `English Translation`), **`"কাউন্টডাউন দেখান"`** toggle (auto-hidden on `2×2`), typography controls, and unlimited backgrounds.
 3. **Dua Library (`DuaLibraryScreen`, `DuaDetailSheet`)**:
-   - Instant local Room v6 normalized `searchBlob` multi-word search, **`"AI দিয়ে খুঁজুন"`** chip (also offered automatically when local results are empty), **`"AI সুপারিশ"`** section with short Bengali reasons backed by a 7-day Room cache (`ai_search_cache`).
-4. **AI Chat (`AiChatScreen`)**:
-   - Persistent chat (last 200 messages in `ai_chat_messages`), continuous local-only learning in `user_memory` (`"AI যা শিখেছে"` editor with add/edit/delete/`"সব মুছুন"`), strictly whitelisted settings agent confirmation chips with **`"পূর্বাবস্থায়"`** undo buttons, and overflow menu displaying the last 20 `agent_action_log` entries.
+   - Instant local Room v7 normalized `searchBlob` multi-word search, **`"AI দিয়ে খুঁজুন"`** chip (also offered automatically when local results are empty), **`"AI সুপারিশ"`** section with short Bengali reasons backed by a 7-day Room cache (`ai_search_cache`), and inline Play/Pause/Stop audio controls on cards and detail sheet.
+4. **AI Chat (`AiChatModalSheet` & `AiChatScreen`)**:
+   - Opened from the draggable **Floating AI Bubble** as a full-height swipeable modal bottom sheet with quick chips (`"আজকের দোয়া সুপারিশ"`, `"ঘুমের দোয়া"`, `"রিফ্রেশ ৩০ মিনিট"`), typing indicator, multiline input, agent confirmation cards with **`"পূর্বাবস্থায়"`** undo, and overflow menu (`শেখা তথ্য`, `অ্যাকশন লগ`, `চ্যাট মুছুন`). Preserves all persistent chat (last 200 messages), `user_memory`, and whitelisted settings agent logic.
 5. **Settings (`SettingsScreen`, `SettingsDialogs`)**:
    - **Custom Refresh Interval**: Preset chips (`15/20/30/60/120/360` min) plus custom numeric input (`>= 15`, error `"সর্বনিম্ন ১৫ মিনিট"`), re-enqueuing `"dua_rotation"` via `RotationScheduler.apply(minutes)`.
-   - **Read-Only `"AI সেট করা সেটিংস"` Card**: Shows AI-applied refresh interval / sleep schedule with edit and reset controls (old bedtime card stays removed).
-   - **AI API Configuration**, **Theme Settings**, **Encrypted Backup & Restore (`.adbak`)**, **Learned Preferences & Reset**, and **Catalog Sync & Import (Advanced)**.
+   - **Voice & Audio (`"ভয়েস ও অডিও প্লেব্যাক"`)**: Reciter selector (Al Quran Cloud editions, default `ar.alafasy`), speed (`0.75/1/1.25`), repeat (`1/3/7`), **`"অর্থ শুনুন"`** (Bengali TTS), **`"অটো-প্লে"`** (default OFF), and **`"অডিও ক্যাশ মুছুন"`**.
+   - **Floating AI Bubble (`"ভাসমান AI বাবল"`)**: Toggle to enable or disable the in-app floating AI bubble.
+   - **Read-Only `"AI সেট করা সেটিংস"` Card**: Shows AI-applied refresh interval / sleep schedule with edit and reset controls.
+   - **AI API Configuration**, **Theme Settings**, **Encrypted Backup & Restore (`.adbak`)**, **Learned Preferences & Reset**, and **Catalog Sync & Import (`"দোয়া সংগ্রহ"`)**.
 
 ---
 
@@ -179,6 +188,7 @@ app/src/main/java/com/example/
 
 - Jetpack Compose BOM + Material 3 + Material Icons Extended
 - Jetpack Glance (`1.1.1`)
+- Media3 (`1.6.1`: `exoplayer`, `session`, `datasource`, `database`, `common`)
 - Navigation Compose (`2.8.9`)
 - Kotlinx Serialization
 - Room (`runtime`, `ktx`, KSP `compiler`)
@@ -277,9 +287,32 @@ All free Islamic data sources implement `DuaSource { suspend fun fetch(): List<D
 **Merge & Upsert-Only Guarantees (`DuaMergeEngine`)**:
 - Stable keys: `quranRef` (e.g. `"2:201"`) or `"hisn:{chapter}:{index}"`. Multiple sources matching the same key merge into **one** dua (prioritizing Quran API Arabic, approved Seed/API Bengali, best audio URL, and combined `sourceName`), rebuilding `searchBlob` and computing **SHA-256** `contentHash` (replacing `String.hashCode()`).
 - Upsert-only: never deletes duas, never removes bundled seed duas, and never overwrites user fields (`isFavorite`, `createdAt`, AI translations).
-- Audio URLs are **stored only** (no playback added in this release).
+- Audio URLs are cached and played on demand via Media3 (see [Voice & Audio Playback](#voice--audio-playback-media3)).
 - **Weekly Background Sync (`CatalogSyncWorker`)**: Runs weekly via WorkManager (`NetworkType.UNMETERED`, `requiresBatteryNotLow = true`), completely separate from `WidgetUpdateWorker`.
 - **Settings > "দোয়া সংগ্রহ" (`DuaCollectionScreen`)**: Shows per-source status (last sync, count, last error), **`"এখনই সিঙ্ক করুন"`**, and the **Coverage Report** (total duas, Quranic duas count, with/without audio URL, Hisn chapters covered, verified/unverified split).
+
+---
+
+## Voice & Audio Playback (Media3)
+
+- **Playback Stack (`audio/`)**: `DuaPlaybackService` extends Media3 `MediaSessionService` backed by `ExoPlayer` (`USAGE_MEDIA`, `AUDIO_CONTENT_TYPE_SPEECH`, automatic audio focus, and becoming-noisy pause handling).
+- **100 MB LRU Cache (`DuaAudioCache`)**: Uses `SimpleCache` (`cacheDir/dua_audio_cache`) with `StandaloneDatabaseProvider` so repeated duas play offline with zero extra data usage. Clearable from Settings (**`"অডিও ক্যাশ মুছুন"`**).
+- **Strict Fallback Order (`DuaAudioResolver`)**:
+  1. `dua.audioUrl` (HTTPS-upgraded; Al Quran Cloud CDN URLs rewritten to the selected reciter with original URL preserved as fallback)
+  2. Android `TextToSpeech` fallback in Arabic (`ar`)
+  3. Optional **`"অর্থ শুনুন"`** reads Bengali meaning with TTS (`bn-BD` if installed; otherwise surfaces a Bengali hint to install the voice)
+- **App Controls (`DuaAudioControls`)**: Play/pause/stop on Home, Dua Library cards, and Detail Sheet; playback speed `0.75× / 1× / 1.25×`; repeat `1× / 3× / 7×`; 6 Al Quran Cloud reciters (default `ar.alafasy`); **`"অটো-প্লে"`** default **OFF**.
+- **Widget Control**: Play/stop icon in the Glance bottom action bar (`ToggleDuaAudioWidgetAction`), automatically hidden on `2×2` and short heights (`WidgetTextFitter` includes it in auto-fit height math). Starts `DuaPlaybackService` as a `mediaPlayback` foreground service (API 34 permissions declared) **only while audio plays**, shows a notification with pause/stop actions, and stops itself when idle.
+- **Background Safety**: `WidgetUpdateWorker` and `CatalogSyncWorker` **never** trigger audio playback.
+
+---
+
+## Floating AI Bubble & Modal Chat Sheet
+
+- **In-App Overlay Only (No `SYSTEM_ALERT_WINDOW`)**: `FloatingAiBubbleOverlay` renders a `56dp` soft green gradient circle with a sparkle icon inside the root `Box` of `AdaptiveDuaNavGraph`. Visible on **Home** and **Dua Library**, hidden on other screens and while the chat sheet is open.
+- **Drag, Snap & Persist**: Draggable across the screen with spring snap to the nearest horizontal edge (`AiBubbleGeometry`). Edge side and vertical fraction are persisted in DataStore (`AiBubbleSettings`) and kept clear of status bar, navigation bar, and IME insets.
+- **Controls & Polish**: Long-press shows **`"লুকান"`** (hidden until next launch), Settings includes an enable/disable toggle, subtle idle breathing scale `1.0–1.04` automatically disabled when system animations are off, and a small indicator dot when AI has a new suggestion.
+- **Full-Height Modal Chat Sheet (`AiChatModalSheet`)**: Tap opens chat as a swipe-to-dismiss `ModalBottomSheet` (`skipPartiallyExpanded = true`) with user-right / AI-left bubbles, typing indicator, quick chips (`"আজকের দোয়া সুপারিশ"`, `"ঘুমের দোয়া"`, `"রিফ্রেশ ৩০ মিনিট"`), multiline input + send button, agent confirmation cards with **`"পূর্বাবস্থায়"`** undo, and overflow menu (`শেখা তথ্য`, `অ্যাকশন লগ`, `চ্যাট মুছুন`). Reuses the existing `AiChatViewModel`, local memory, and settings agent logic intact.
 
 ---
 
@@ -298,7 +331,7 @@ All free Islamic data sources implement `DuaSource { suspend fun fetch(): List<D
 Unit & Robolectric tests (`@Config(sdk = [36])`):
 - **`UmmahApiAndArchitectureTest`**: 3 widget provider metadata & multi-provider `WidgetPinHelper.getActiveWidgetCount`, `WidgetRefreshScheduler` (`"dua_rotation"` 20m/5m battery-not-low no-network), `WidgetUpdateWorker.executeRotation` (0 widgets, manual lock, 19m throttle, last-5 history avoidance, category weighting), normalized Bengali/English/Arabic `DuaRepository` search, `WidgetTextFitter`, UmmahAPI client/repository, AI keep/translate, and reactions.
 - **`BackupAndRestoreRobolectricTest`**: Encrypted `.adbak` export/restore, conflict strategies, Keystore encryption, offline background fallback, pagination, and `MIGRATION_1_2` -> `MIGRATION_4_5` `searchBlob` backfill.
-- **`CoreFeaturesUnitTest`**, **`RecommendationEngineTest`**, **`VerifiedDuaImporterTest`**, **`OpenAiCompatibleProviderTest`**, **`ExampleRobolectricTest`**.
+- **`CoreFeaturesUnitTest`**, **`RecommendationEngineTest`**, **`VerifiedDuaImporterTest`**, **`OpenAiCompatibleProviderTest`**, **`MultiSourceCatalogSyncTest`**, **`VoiceAndAiBubbleTest`**, **`ExampleRobolectricTest`**.
 
 ---
 
@@ -329,3 +362,10 @@ Workflow `.github/workflows/android-build.yml` runs JDK 21 + API 36 unit/Robolec
 - **Room v7 (`MIGRATION_6_7`) & SHA-256 `contentHash`**: Added `quranRef` (indexed), `audioUrl`, `audioSource`, and `sourceName`; replaced `String.hashCode()` with SHA-256 and backfilled existing rows non-destructively.
 - **Upsert-Only `DuaMergeEngine` & Weekly Sync**: Merged multi-source records by stable key without deleting rows or overwriting favorites/user data, rebuilt `searchBlob`, and scheduled weekly unmetered `CatalogSyncWorker`.
 - **Settings > "দোয়া সংগ্রহ" & Source Attribution**: Added coverage report card, per-source status cards, `"এখনই সিঙ্ক করুন"` button, and source/unverified/audio labels across `DuaLibraryScreen` and `DuaDetailBottomSheet`.
+
+### v1.8.0 (Media3 Voice Playback & Floating In-App AI Bubble)
+- **Media3 Audio Playback (`DuaPlaybackService`, `DuaAudioCache`, `DuaAudioResolver`)**: Added `ExoPlayer` + `MediaSessionService` (`foregroundServiceType="mediaPlayback"`), 100 MB LRU `SimpleCache`, fallback order (`audioUrl` with reciter rewrite → Arabic TTS → optional `bn-BD` meaning TTS with missing-voice hint), reciter picker (default `ar.alafasy`), speed `0.75/1/1.25`, repeat `1/3/7`, and `"অটো-প্লে"` default OFF.
+- **Widget & App Audio Controls**: Added play/pause/stop on Home, Dua Library cards, and Detail Sheet, plus a compact widget play/stop button automatically hidden on `2×2` or short widget heights. Background workers never play audio.
+- **Floating In-App AI Bubble (`FloatingAiBubbleOverlay`)**: Replaced Home's inline `"AI চ্যাট"` banner with a draggable, edge-snapping `56dp` green gradient bubble (NO `SYSTEM_ALERT_WINDOW`), persisted edge/height position, long-press `"লুকান"`, Settings toggle, idle breathing scale (respecting animation scale), and suggestion dot.
+- **Modal AI Chat Sheet (`AiChatModalSheet`)**: Opened from the bubble as a full-height swipeable `ModalBottomSheet` with quick chips (`"আজকের দোয়া সুপারিশ"`, `"ঘুমের দোয়া"`, `"রিফ্রেশ ৩০ মিনিট"`), typing indicator, multiline input, undo confirmation cards, and overflow menu (`শেখা তথ্য`, `অ্যাকশন লগ`, `চ্যাট মুছুন`).
+- **Tests (`VoiceAndAiBubbleTest`)**: Added unit tests for audio fallback order, widget audio visibility, manifest permission safety, bubble edge-snapping, and Compose UI tests for drag-snap, hide menu, and chat sheet open/close.

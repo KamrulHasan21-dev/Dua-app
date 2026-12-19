@@ -30,8 +30,11 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Add
@@ -104,6 +107,13 @@ fun HomeScreen(
     onDetailOpened: (DuaEntity) -> Unit = {},
     onToggleFavoriteDua: (DuaEntity) -> Unit = { onToggleFavorite() },
     onConsumeDeepLinkDua: () -> Unit = {},
+    playbackState: com.example.audio.DuaPlaybackState = com.example.audio.DuaPlaybackState(),
+    voiceSettings: com.example.data.local.prefs.VoiceSettings = com.example.data.local.prefs.VoiceSettings(),
+    onToggleAudio: (DuaEntity) -> Unit = {},
+    onAutoPlayDua: (DuaEntity) -> Unit = {},
+    onStopAudio: () -> Unit = {},
+    onSelectAudioSpeed: (Float) -> Unit = {},
+    onSelectAudioRepeat: (Int) -> Unit = {},
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -123,6 +133,15 @@ fun HomeScreen(
         if (msg != null) {
             snackbarHostState.showSnackbar(msg)
             onClearBanner()
+        }
+    }
+
+    var lastAutoPlayedDuaId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.currentDua?.id, voiceSettings.autoPlay) {
+        val d = state.currentDua
+        if (voiceSettings.autoPlay && d != null && d.id != lastAutoPlayedDuaId) {
+            lastAutoPlayedDuaId = d.id
+            onAutoPlayDua(d)
         }
     }
 
@@ -340,6 +359,34 @@ fun HomeScreen(
                                 modifier = Modifier.size(20.dp),
                             )
                         }
+                        val currentId = state.currentDua?.id
+                        val isPlayingCurrent = currentId != null && playbackState.isPlayingDua(currentId)
+                        val isPausedCurrent = currentId != null && playbackState.isPausedDua(currentId)
+                        IconButton(
+                            onClick = { state.currentDua?.let(onToggleAudio) },
+                            enabled = state.currentDua != null,
+                            modifier = Modifier.testTag("home_audio_play_pause_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (isPlayingCurrent) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                contentDescription = if (isPlayingCurrent) "বিরতি দিন" else "দোয়া শুনুন",
+                                tint = if (isPlayingCurrent || isPausedCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        if (isPlayingCurrent || isPausedCurrent) {
+                            IconButton(
+                                onClick = onStopAudio,
+                                modifier = Modifier.testTag("home_audio_stop_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Stop,
+                                    contentDescription = "অডিও বন্ধ করুন",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = onRefresh,
                             enabled = !state.isRefreshing,
@@ -430,66 +477,7 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                val aiChatInteraction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = onNavigateAiChat,
-                    interactionSource = aiChatInteraction,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 22.dp)
-                        .pressScale(animationsEnabled, aiChatInteraction)
-                        .testTag("home_ai_chat_button"),
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "AI চ্যাট",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = "পছন্দ শেখান বা কথা বলেই সেটিংস বদলান",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = "AI চ্যাট খুলুন",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(84.dp))
             }
         }
     }
@@ -510,6 +498,12 @@ fun HomeScreen(
                 onNavigateCustomize()
             },
             onTranslateWithAi = onTranslateWithAi,
+            playbackState = playbackState,
+            voiceSettings = voiceSettings,
+            onTogglePlayPause = { onToggleAudio(currentLive) },
+            onStopAudio = onStopAudio,
+            onSelectSpeed = onSelectAudioSpeed,
+            onSelectRepeat = onSelectAudioRepeat,
         )
     }
 

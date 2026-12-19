@@ -181,3 +181,55 @@ data class AiApiSettings(
     val isConfigured: Boolean
         get() = baseUrl.isNotBlank() && modelName.isNotBlank() && encryptedApiKey.isNotBlank()
 }
+
+@Serializable
+data class ReciterOption(
+    val editionId: String,
+    val labelBn: String,
+    val labelEn: String,
+) {
+    companion object {
+        const val DEFAULT_EDITION_ID = "ar.alafasy"
+
+        val AL_QURAN_CLOUD_RECITERS: List<ReciterOption> = listOf(
+            ReciterOption("ar.alafasy", "মিশারি রশিদ আল-আফাসি", "Mishary Rashid Alafasy"),
+            ReciterOption("ar.husary", "মাহমুদ খলিল আল-হুসারি", "Mahmoud Khalil Al-Husary"),
+            ReciterOption("ar.minshawi", "মুহাম্মদ সিদ্দিক আল-মিনশাউই", "Muhammad Siddiq Al-Minshawi"),
+            ReciterOption("ar.abdurrahmaansudais", "আব্দুর রহমান আস-সুদাইস", "Abdurrahman As-Sudais"),
+            ReciterOption("ar.abdulbasitmurattal", "আব্দুল বাসিত (মুরাত্তাল)", "Abdul Basit (Murattal)"),
+            ReciterOption("ar.saoodshuraym", "সাউদ আশ-শুরাইম", "Saud Al-Shuraim"),
+        )
+
+        fun byId(editionId: String?): ReciterOption =
+            AL_QURAN_CLOUD_RECITERS.firstOrNull { it.editionId == editionId }
+                ?: AL_QURAN_CLOUD_RECITERS.first()
+    }
+}
+
+@Serializable
+data class VoiceSettings(
+    val reciterId: String = ReciterOption.DEFAULT_EDITION_ID,
+    val playbackSpeed: Float = 1.0f,
+    val repeatCount: Int = 1,
+    val autoPlay: Boolean = false,
+    val readBengaliMeaning: Boolean = false,
+) {
+    companion object {
+        val SPEED_OPTIONS: List<Float> = listOf(0.75f, 1.0f, 1.25f)
+        val REPEAT_OPTIONS: List<Int> = listOf(1, 3, 7)
+
+        fun sanitizeSpeed(speed: Float): Float =
+            SPEED_OPTIONS.minByOrNull { kotlin.math.abs(it - speed) } ?: 1.0f
+
+        fun sanitizeRepeat(count: Int): Int =
+            if (count in REPEAT_OPTIONS) count else 1
+    }
+}
+
+@Serializable
+data class AiBubbleSettings(
+    val enabled: Boolean = true,
+    val edgeRight: Boolean = true,
+    val yFraction: Float = 0.72f,
+)
+
