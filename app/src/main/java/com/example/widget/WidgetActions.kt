@@ -76,6 +76,26 @@ class FavoriteDuaWidgetAction : ActionCallback {
     }
 }
 
+class TogglePinDuaWidgetAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters,
+    ) {
+        val duaId = parameters[WidgetActionParams.KEY_DUA_ID] ?: return
+        val app = context.applicationContext as? AdaptiveDuaApplication ?: return
+        val currentPinnedId = app.prefsRepository.getManualPinnedDuaIdSnapshot()
+        if (currentPinnedId == duaId) {
+            app.recommendationRepository.unpinManualDua()
+        } else {
+            val dua = app.duaRepository.getAnyDuaById(duaId) ?: return
+            if (!dua.isEffectivelyVerified) return
+            app.recommendationRepository.pinManualDua(dua)
+        }
+        WidgetUpdater.updateAllWidgets(app, force = true)
+    }
+}
+
 class ToggleDuaAudioWidgetAction : ActionCallback {
     override suspend fun onAction(
         context: Context,

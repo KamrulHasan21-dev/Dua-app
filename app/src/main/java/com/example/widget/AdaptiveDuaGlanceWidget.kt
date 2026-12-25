@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -47,6 +48,7 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -905,19 +907,19 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         val scrimPaint = Paint().apply {
                             shader = LinearGradient(
                                 0f, 0f, 0f, targetH.toFloat(),
-                                0x4A0D2235.toInt(),
-                                0x80091724.toInt(),
+                                0x3D071F19.toInt(),
+                                0x94051512.toInt(),
                                 Shader.TileMode.CLAMP,
                             )
                         }
                         canvas.drawRect(dstRect, scrimPaint)
                     } else {
                         paint.shader = LinearGradient(
-                            0f, 0f, 0f, targetH.toFloat(),
+                            0f, 0f, targetW.toFloat(), targetH.toFloat(),
                             intArrayOf(
-                                (alphaInt shl 24) or 0x00123B59,
-                                (alphaInt shl 24) or 0x00244B68,
-                                (alphaInt shl 24) or 0x0055536E,
+                                (alphaInt shl 24) or 0x000A3D31,
+                                (alphaInt shl 24) or 0x00114E40,
+                                (alphaInt shl 24) or 0x0009262E,
                             ),
                             null,
                             Shader.TileMode.CLAMP,
@@ -926,10 +928,88 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                     }
                 }
             }
+
+            // Frosted Glassmorphism layer: subtle diagonal specular sheen, top-right ambient orb,
+            // minimalist Islamic crescent watermark, and luminous hairline inner rim.
+            drawGlassSurfaceOverlay(
+                canvas = canvas,
+                dstRect = dstRect,
+                targetW = targetW.toFloat(),
+                targetH = targetH.toFloat(),
+                cornerRadiusPx = radiusPx,
+                densityScaled = dm.density * scale,
+            )
+
             if (!isPhotoBg || sourcePhotoBitmap != null) {
                 bgBitmapCache.put(cacheKey, out)
             }
             return out
+        }
+
+        private fun drawGlassSurfaceOverlay(
+            canvas: Canvas,
+            dstRect: RectF,
+            targetW: Float,
+            targetH: Float,
+            cornerRadiusPx: Float,
+            densityScaled: Float,
+        ) {
+            // 1. Diagonal translucent specular light sheen (glass refraction feel)
+            val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, targetW, targetH,
+                    intArrayOf(0x22FFFFFF, 0x06FFFFFF, 0x00FFFFFF, 0x1A000000),
+                    floatArrayOf(0f, 0.35f, 0.65f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(dstRect, sheenPaint)
+
+            // 2. Soft ambient light orb in upper-right corner
+            val orbRadius = max(targetW, targetH) * 0.48f
+            val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    targetW * 0.88f,
+                    targetH * 0.14f,
+                    orbRadius.coerceAtLeast(1f),
+                    intArrayOf(0x1EFFFFFF, 0x0AFFFFFF, 0x00FFFFFF),
+                    floatArrayOf(0f, 0.45f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(dstRect, orbPaint)
+
+            // 3. Minimalist geometric arch / crescent watermark (calm-tech low opacity)
+            val wmRadius = min(targetW, targetH) * 0.28f
+            val wmCx = targetW * 0.88f
+            val wmCy = targetH * 0.24f
+            val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = (1.2f * densityScaled).coerceAtLeast(1f)
+                color = 0x13FFFFFF
+            }
+            canvas.drawCircle(wmCx, wmCy, wmRadius, wmPaint)
+            canvas.drawCircle(wmCx - wmRadius * 0.24f, wmCy - wmRadius * 0.14f, wmRadius * 0.82f, wmPaint)
+
+            // 4. Delicate luminous inner glass rim border
+            val strokePx = (1.25f * densityScaled).coerceAtLeast(1f)
+            val inset = strokePx / 2f
+            val borderRect = RectF(inset, inset, targetW - inset, targetH - inset)
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = strokePx
+                shader = LinearGradient(
+                    0f, 0f, targetW, targetH,
+                    intArrayOf(0x47FFFFFF, 0x18FFFFFF, 0x14FFFFFF, 0x2EFFFFFF),
+                    floatArrayOf(0f, 0.4f, 0.7f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            if (cornerRadiusPx > 0f) {
+                canvas.drawRoundRect(borderRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
+            } else {
+                canvas.drawRect(borderRect, borderPaint)
+            }
         }
 
         private fun centerCropRect(srcW: Int, srcH: Int, dstAspect: Float): Rect {
@@ -987,8 +1067,9 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
         }
 
         val manualPinnedId = app.prefsRepository.getManualPinnedDuaIdSnapshot()
+        val isSpecificDuaPinned = dua != null && manualPinnedId == dua.id
         val isManualLocked = config.backgroundMode == BackgroundUpdateMode.MANUAL || manualPinnedId != null
-        val manualLockLabel = if (manualPinnedId != null) "পিন করা আছে" else "ম্যানুয়াল মোড"
+        val manualLockLabel = if (manualPinnedId != null) "পিন করা আছে • আনপিন" else "ম্যানুয়াল মোড"
 
         provideContent {
             WidgetCardContent(
@@ -1000,6 +1081,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                 playingDuaId = playingDuaId,
                 useAiVoiceFallback = voiceSettings.useAiVoiceFallback,
                 isManualLocked = isManualLocked,
+                isSpecificDuaPinned = isSpecificDuaPinned,
                 manualLockLabel = manualLockLabel,
             )
         }
@@ -1022,7 +1104,8 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
         playingDuaId: String? = null,
         useAiVoiceFallback: Boolean = true,
         isManualLocked: Boolean = false,
-        manualLockLabel: String = "পিন করা আছে",
+        isSpecificDuaPinned: Boolean = false,
+        manualLockLabel: String = "পিন করা আছে • আনপিন",
     ) {
         val context = LocalContext.current
         val size = LocalSize.current
@@ -1110,30 +1193,47 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         actionParametersOf(WidgetActionParams.KEY_OPEN_DUA_ID to dua.id),
                     )
 
-                    // 1. Header Row
+                    val params = actionParametersOf(WidgetActionParams.KEY_DUA_ID to dua.id)
+                    val headerBtnSize = if (isCompact) 22.dp else 26.dp
+                    val headerIconSize = if (isCompact) 12.dp else 14.dp
+
+                    // 1. Modern "Card & Pill" Header Row with frosted badge & circular glass controls
                     Row(
                         modifier = GlanceModifier.fillMaxWidth(),
                         verticalAlignment = Alignment.Vertical.CenterVertically,
                     ) {
                         if (config.showTitle) {
-                            Image(
-                                provider = ImageProvider(R.drawable.ic_widget_dome),
-                                contentDescription = null,
-                                modifier = GlanceModifier.size(if (isCompact) 12.dp else 15.dp),
-                            )
-                            Spacer(modifier = GlanceModifier.width(4.dp))
-                            Text(
-                                text = dua.titleBn,
-                                style = TextStyle(
-                                    color = ColorProvider(secondaryTextColor),
-                                    fontSize = spec.titleFontSizeSp.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFamily = glanceFontFamily,
-                                    fontStyle = glanceFontStyle,
-                                ),
-                                maxLines = 1,
-                                modifier = GlanceModifier.defaultWeight(),
-                            )
+                            Row(
+                                modifier = GlanceModifier
+                                    .defaultWeight()
+                                    .background(ImageProvider(R.drawable.bg_widget_glass_pill))
+                                    .padding(
+                                        horizontal = if (isCompact) 6.dp else 8.dp,
+                                        vertical = if (isCompact) 2.dp else 3.dp,
+                                    )
+                                    .clickable(openFullDuaAction),
+                                verticalAlignment = Alignment.Vertical.CenterVertically,
+                            ) {
+                                Image(
+                                    provider = ImageProvider(R.drawable.ic_widget_dome),
+                                    contentDescription = null,
+                                    modifier = GlanceModifier.size(if (isCompact) 11.dp else 13.dp),
+                                )
+                                Spacer(modifier = GlanceModifier.width(4.dp))
+                                Text(
+                                    text = dua.titleBn,
+                                    style = TextStyle(
+                                        color = ColorProvider(secondaryTextColor),
+                                        fontSize = spec.titleFontSizeSp.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = glanceFontFamily,
+                                        fontStyle = glanceFontStyle,
+                                    ),
+                                    maxLines = 1,
+                                    modifier = GlanceModifier.defaultWeight(),
+                                )
+                            }
+                            Spacer(modifier = GlanceModifier.width(6.dp))
                         } else {
                             Spacer(modifier = GlanceModifier.defaultWeight())
                         }
@@ -1142,21 +1242,48 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                             Image(
                                 provider = ImageProvider(R.drawable.ic_widget_moon),
                                 contentDescription = null,
-                                modifier = GlanceModifier.size(14.dp),
+                                modifier = GlanceModifier.size(13.dp),
                             )
-                            Spacer(modifier = GlanceModifier.width(6.dp))
+                            Spacer(modifier = GlanceModifier.width(5.dp))
                         }
 
+                        // Pin / Unpin toggle button right on the widget header
                         Box(
                             modifier = GlanceModifier
-                                .size(if (isCompact) 22.dp else 26.dp)
+                                .size(headerBtnSize)
+                                .background(
+                                    ImageProvider(
+                                        if (isSpecificDuaPinned) R.drawable.bg_widget_pin_active_circle
+                                        else R.drawable.bg_widget_glass_circle,
+                                    ),
+                                )
+                                .clickable(actionRunCallback<TogglePinDuaWidgetAction>(params)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                provider = ImageProvider(
+                                    if (isSpecificDuaPinned) R.drawable.ic_widget_pin_filled
+                                    else R.drawable.ic_widget_pin,
+                                ),
+                                contentDescription = if (isSpecificDuaPinned) "আনপিন করুন" else "পিন করুন",
+                                modifier = GlanceModifier.size(headerIconSize),
+                            )
+                        }
+
+                        Spacer(modifier = GlanceModifier.width(5.dp))
+
+                        // Circular frosted Refresh / Shuffle button
+                        Box(
+                            modifier = GlanceModifier
+                                .size(headerBtnSize)
+                                .background(ImageProvider(R.drawable.bg_widget_glass_circle))
                                 .clickable(actionRunCallback<RefreshWidgetAction>()),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(
                                 provider = ImageProvider(R.drawable.ic_widget_refresh),
                                 contentDescription = "নতুন দোয়া",
-                                modifier = GlanceModifier.size(if (isCompact) 13.dp else 16.dp),
+                                modifier = GlanceModifier.size(headerIconSize),
                             )
                         }
                     }
@@ -1330,19 +1457,48 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                             horizontalAlignment = horizontalGlanceAlignment,
                         ) {
                             if (isManualLocked) {
-                                Text(
-                                    text = manualLockLabel,
-                                    style = TextStyle(
-                                        color = ColorProvider(countdownColor),
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        fontFamily = glanceFontFamily,
-                                    ),
-                                    maxLines = 1,
-                                )
+                                Row(
+                                    modifier = GlanceModifier
+                                        .background(
+                                            ImageProvider(
+                                                if (isSpecificDuaPinned) R.drawable.bg_widget_pin_active_pill
+                                                else R.drawable.bg_widget_glass_pill,
+                                            ),
+                                        )
+                                        .padding(horizontal = 7.dp, vertical = 1.dp)
+                                        .let { mod ->
+                                            if (isSpecificDuaPinned) {
+                                                mod.clickable(actionRunCallback<TogglePinDuaWidgetAction>(params))
+                                            } else {
+                                                mod
+                                            }
+                                        },
+                                    verticalAlignment = Alignment.Vertical.CenterVertically,
+                                ) {
+                                    if (isSpecificDuaPinned) {
+                                        Image(
+                                            provider = ImageProvider(R.drawable.ic_widget_pin_filled),
+                                            contentDescription = null,
+                                            modifier = GlanceModifier.size(9.dp),
+                                        )
+                                        Spacer(modifier = GlanceModifier.width(3.dp))
+                                    }
+                                    Text(
+                                        text = manualLockLabel,
+                                        style = TextStyle(
+                                            color = ColorProvider(
+                                                if (isSpecificDuaPinned) Color(0xFFFFE082) else countdownColor,
+                                            ),
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            fontFamily = glanceFontFamily,
+                                        ),
+                                        maxLines = 1,
+                                    )
+                                }
                             } else {
                                 Text(
-                                    text = "পরবর্তী দোয়া ~ ",
+                                    text = "পরবর্তী দোয়া • ",
                                     style = TextStyle(
                                         color = ColorProvider(countdownColor),
                                         fontSize = 9.sp,
@@ -1384,8 +1540,7 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
 
                     Spacer(modifier = GlanceModifier.height(2.dp))
 
-                    // 4. Compact Bottom Action Bar — always visible & functional across ALL widget sizes
-                    val params = actionParametersOf(WidgetActionParams.KEY_DUA_ID to dua.id)
+                    // 4. Floating Frosted Glass Pill Action Bar — always visible & functional across ALL widget sizes
                     val isLiked = latestReaction == FeedbackActionType.LIKE
                     val isDisliked = latestReaction == FeedbackActionType.DISLIKE
                     val iconSize = if (isCompact) 13.dp else 15.dp
@@ -1394,7 +1549,9 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                     Row(
                         modifier = GlanceModifier
                             .fillMaxWidth()
-                            .height(barHeight),
+                            .height(barHeight)
+                            .background(ImageProvider(R.drawable.bg_widget_glass_pill))
+                            .padding(horizontal = if (isCompact) 4.dp else 6.dp),
                         horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
                         verticalAlignment = Alignment.Vertical.CenterVertically,
                     ) {

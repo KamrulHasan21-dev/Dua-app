@@ -351,6 +351,10 @@ class RecommendationRepository(
         backgroundRepository.selectAndApplyBackgroundForDua(dua = dua, timeSlot = slot, forceChange = false)
     }
 
+    suspend fun unpinManualDua() {
+        prefsRepo.clearManualPin()
+    }
+
     suspend fun testAiConnection(
         protocol: String,
         baseUrl: String,

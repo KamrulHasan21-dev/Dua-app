@@ -27,8 +27,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,12 +92,14 @@ import com.example.worker.RotationScheduler
 fun WidgetHubScreen(
     previewDua: DuaEntity?,
     refreshIntervalMinutes: Int,
+    isCurrentDuaPinned: Boolean = false,
     statusMessage: String? = null,
     showManualPinDialog: Boolean = false,
     onBack: () -> Unit,
     onOpenContent: () -> Unit,
     onOpenDesign: () -> Unit,
     onApplyRefreshInterval: (Int) -> Unit,
+    onTogglePinCurrentDua: () -> Unit = {},
     onAddWidgetClick: () -> Unit,
     onDismissPinDialog: () -> Unit,
     onClearStatus: () -> Unit,
@@ -170,13 +178,13 @@ fun WidgetHubScreen(
             ) {
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Rounded Widget Preview Card with vector MosqueIllustration
+                // Modern Frosted-Glass Widget Preview Card reflecting the home screen widget redesign
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp)
-                        .height(168.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .height(186.dp)
+                        .clip(RoundedCornerShape(24.dp))
                         .clickable { previewPage = (previewPage + 1) % 4 }
                         .testTag("widget_hub_preview_card"),
                 ) {
@@ -184,49 +192,127 @@ fun WidgetHubScreen(
                         modifier = Modifier.fillMaxSize(),
                         withTextScrim = true,
                     )
-                    Column(
+                    // Subtle frosted inner glass rim & atmospheric sheen
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
+                            .fillMaxSize()
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .padding(12.dp),
                     ) {
-                        Text(
-                            text = previewDua?.titleBn?.ifBlank { previewDua.titleEn }
-                                ?: "সকালের দোয়া",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        if (previewDua != null && previewPage % 2 == 0) {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                Text(
-                                    text = previewDua.arabicText,
-                                    fontFamily = NotoNaskhArabicFontFamily,
-                                    fontSize = 18.sp,
-                                    lineHeight = 28.sp,
-                                    color = Color.White,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                )
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            // Top pill header + circular frosted Pin & Refresh buttons
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.White.copy(alpha = 0.18f))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = previewDua?.titleBn?.ifBlank { previewDua.titleEn }
+                                            ?: "সকালের দোয়া",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isCurrentDuaPinned) Color(0x55FFD54F)
+                                                else Color.White.copy(alpha = 0.18f),
+                                            )
+                                            .clickable { onTogglePinCurrentDua() },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isCurrentDuaPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
+                                            contentDescription = if (isCurrentDuaPinned) "আনপিন করুন" else "পিন করুন",
+                                            tint = if (isCurrentDuaPinned) Color(0xFFFFE082) else Color.White,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Refresh,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
                             }
-                        } else {
-                            Text(
-                                text = previewDua?.primaryDisplayMeaning(preferEnglishIfNoBengali = true)
-                                    ?.ifBlank { previewDua.primaryDisplayPronunciation() }
-                                    .orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium.copy(color = Color.White.copy(alpha = 0.94f)),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                            )
+
+                            // Center Arabic / Bengali typography
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                if (previewDua != null && previewPage % 2 == 0) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        Text(
+                                            text = previewDua.arabicText,
+                                            fontFamily = NotoNaskhArabicFontFamily,
+                                            fontSize = 18.sp,
+                                            lineHeight = 27.sp,
+                                            color = Color.White,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = previewDua?.primaryDisplayMeaning(preferEnglishIfNoBengali = true)
+                                            ?.ifBlank { previewDua.primaryDisplayPronunciation() }
+                                            .orEmpty(),
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            color = Color.White.copy(alpha = 0.94f),
+                                        ),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+
+                            // Bottom floating frosted pill action bar preview
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(30.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.18f))
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Outlined.ThumbUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Outlined.ThumbDown, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                            }
                         }
                     }
                 }
@@ -278,6 +364,18 @@ fun WidgetHubScreen(
                     subtitle = "প্রতি ${QuranSurahEntity.toBengaliDigits(refreshIntervalMinutes)} মিনিটে পরিবর্তন",
                     onClick = { showIntervalDialog = true },
                     testTag = "widget_row_interval",
+                )
+                HorizontalDivider(color = extra.divider, modifier = Modifier.padding(horizontal = 18.dp))
+                WidgetHubRow(
+                    icon = if (isCurrentDuaPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
+                    title = if (isCurrentDuaPinned) "উইজেট থেকে আনপিন করুন" else "বর্তমান দোয়া পিন করুন",
+                    subtitle = if (isCurrentDuaPinned) {
+                        "এই দোয়াটি লক আছে — অটো পরিবর্তন চালু করতে ট্যাপ করুন"
+                    } else {
+                        "অটো পরিবর্তন চলছে — এই দোয়াটি স্থির রাখতে ট্যাপ করুন"
+                    },
+                    onClick = onTogglePinCurrentDua,
+                    testTag = "widget_row_pin_toggle",
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))

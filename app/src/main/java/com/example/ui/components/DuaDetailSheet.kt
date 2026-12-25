@@ -367,7 +367,7 @@ fun DuaDetailBottomSheet(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isPinnedToWidget) "উইজেটে পিন করা" else "উইজেটে সেট করুন")
+                    Text(if (isPinnedToWidget) "আনপিন করুন" else "উইজেটে পিন করুন")
                 }
             }
 

@@ -234,17 +234,27 @@ class LibraryViewModel(
 
     fun pinDuaToHomeAndWidget(dua: DuaEntity) {
         viewModelScope.launch {
+            if (_uiState.value.manualPinnedDuaId == dua.id) {
+                recommendationRepository.unpinManualDua()
+                WidgetUpdater.updateAllWidgets(appContext, force = true)
+                _uiState.update {
+                    it.copy(
+                        statusMessage = "পিন সরানো হয়েছে — অটো পরিবর্তন আবার চালু",
+                    )
+                }
+                return@launch
+            }
             if (!dua.isEffectivelyVerified) {
                 _uiState.update {
-                    it.copy(statusMessage = "শুধুমাত্র যাচাইকৃত দোয়া উইজেটে সেট করা যাবে")
+                    it.copy(statusMessage = "শুধুমাত্র যাচাইকৃত দোয়া উইজেটে পিন করা যাবে")
                 }
                 return@launch
             }
             recommendationRepository.pinManualDua(dua)
-            WidgetUpdater.updateAllWidgets(appContext)
+            WidgetUpdater.updateAllWidgets(appContext, force = true)
             _uiState.update {
                 it.copy(
-                    statusMessage = "‘${dua.titleBn}’ হোম ও উইজেটে সেট করা হয়েছে",
+                    statusMessage = "‘${dua.titleBn}’ হোম ও উইজেটে পিন করা হয়েছে",
                 )
             }
         }

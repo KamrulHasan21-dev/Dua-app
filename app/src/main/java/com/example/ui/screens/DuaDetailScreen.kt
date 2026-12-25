@@ -34,8 +34,10 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,6 +99,7 @@ fun DuaDetailScreen(
     onPrevious: () -> Unit = {},
     onNext: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
+    isPinnedToWidget: Boolean = false,
     onPinToWidget: () -> Unit = {},
     onTranslateWithAi: (TranslationTargetLanguage) -> Unit = {},
 ) {
@@ -460,17 +463,32 @@ fun DuaDetailScreen(
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(2.dp))
-                                    OutlinedButton(
-                                        onClick = onPinToWidget,
-                                        modifier = Modifier.testTag("dua_detail_pin_widget_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.PushPin,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("উইজেটে পিন করুন")
+                                    if (isPinnedToWidget) {
+                                        Button(
+                                            onClick = onPinToWidget,
+                                            modifier = Modifier.testTag("dua_detail_pin_widget_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PushPin,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("উইজেট থেকে আনপিন করুন")
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = onPinToWidget,
+                                            modifier = Modifier.testTag("dua_detail_pin_widget_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.PushPin,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("উইজেটে পিন করুন")
+                                        }
                                     }
                                 }
                             }

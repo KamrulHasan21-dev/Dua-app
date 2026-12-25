@@ -328,16 +328,30 @@ fun AdaptiveDuaNavGraph(
                     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
                     val settingsVm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(app))
                     val settingsState by settingsVm.uiState.collectAsStateWithLifecycle()
+                    val manualPinnedDuaId by app.prefsRepository.manualPinnedDuaId.collectAsStateWithLifecycle(initialValue = null)
+                    val activeDua = homeState.currentDua
+                    val isCurrentDuaPinned = activeDua != null && manualPinnedDuaId == activeDua.id
 
                     WidgetHubScreen(
-                        previewDua = homeState.currentDua,
+                        previewDua = activeDua,
                         refreshIntervalMinutes = settingsState.refreshIntervalMinutes,
+                        isCurrentDuaPinned = isCurrentDuaPinned,
                         statusMessage = homeState.feedbackBanner ?: settingsState.statusMessage,
                         showManualPinDialog = homeState.showManualPinInstructions,
                         onBack = { navController.popBackStack() },
                         onOpenContent = { navController.navigate(WidgetCustomizeRoute(initialTab = "CONTENT")) },
                         onOpenDesign = { navController.navigate(WidgetCustomizeRoute(initialTab = "DESIGN")) },
                         onApplyRefreshInterval = settingsVm::applyRefreshInterval,
+                        onTogglePinCurrentDua = {
+                            scope.launch {
+                                if (isCurrentDuaPinned || manualPinnedDuaId != null) {
+                                    app.recommendationRepository.unpinManualDua()
+                                } else if (activeDua != null && activeDua.isEffectivelyVerified) {
+                                    app.recommendationRepository.pinManualDua(activeDua)
+                                }
+                                WidgetUpdater.updateAllWidgets(app, force = true)
+                            }
+                        },
                         onAddWidgetClick = { homeVm.requestAddWidgetToHomeScreen() },
                         onDismissPinDialog = homeVm::dismissManualPinDialog,
                         onClearStatus = {
@@ -399,9 +413,11 @@ fun AdaptiveDuaNavGraph(
                 composable<DuaDetailRoute> { entry ->
                     val route = entry.toRoute<DuaDetailRoute>()
                     val allDuas by app.duaRepository.allCatalogDuas.collectAsStateWithLifecycle(initialValue = emptyList())
+                    val manualPinnedDuaId by app.prefsRepository.manualPinnedDuaId.collectAsStateWithLifecycle(initialValue = null)
                     val index = allDuas.indexOfFirst { it.id == route.duaId }
                     val dua = if (index >= 0) allDuas[index] else null
                     if (dua != null) {
+                        val isPinnedToWidget = manualPinnedDuaId == dua.id
                         DuaDetailScreen(
                             dua = dua,
                             playbackState = playbackState,
@@ -433,11 +449,15 @@ fun AdaptiveDuaNavGraph(
                                 }
                             },
                             onOpenQueue = { navController.navigate(DuaLibraryRoute(favoritesOnly = false)) },
+                            isPinnedToWidget = isPinnedToWidget,
                             onPinToWidget = {
                                 scope.launch {
-                                    if (dua.isEffectivelyVerified) {
+                                    if (isPinnedToWidget) {
+                                        app.recommendationRepository.unpinManualDua()
+                                        WidgetUpdater.updateAllWidgets(app, force = true)
+                                    } else if (dua.isEffectivelyVerified) {
                                         app.recommendationRepository.pinManualDua(dua)
-                                        WidgetUpdater.updateAllWidgets(app)
+                                        WidgetUpdater.updateAllWidgets(app, force = true)
                                     }
                                 }
                             },
