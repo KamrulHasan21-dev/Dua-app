@@ -2,7 +2,6 @@ package com.example.worker
 
 import android.content.Context
 import androidx.work.Configuration
-import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequest
 import androidx.work.PeriodicWorkRequestBuilder
@@ -14,8 +13,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Single scheduling entrypoint for the low-battery offline widget rotation work.
- * Always enqueues the unique periodic work "dua_rotation" with ExistingPeriodicWorkPolicy.UPDATE.
+ * Single scheduling entrypoint for offline widget rotation work.
+ * Enqueues the unique periodic work "dua_rotation" without network or battery-not-low constraints.
+ * Passive checks pass ExistingPeriodicWorkPolicy.KEEP so active timers are not reset.
  */
 object RotationScheduler {
     const val ROTATION_WORK_NAME = "dua_rotation"

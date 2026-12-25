@@ -178,7 +178,7 @@ class UmmahApiAndArchitectureTest {
     }
 
     @Test
-    fun `widget refresh scheduler enqueues 20m low-battery rotation with no network constraint and cancels legacy works`() {
+    fun `widget refresh scheduler enqueues 20m offline rotation without battery or network constraints and cancels legacy works`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         if (!WorkManager.isInitialized()) {
             WorkManager.initialize(context, Configuration.Builder().build())
@@ -192,7 +192,7 @@ class UmmahApiAndArchitectureTest {
         assertEquals(1, infos.size)
         val info = infos.first()
         assertTrue(info.state == WorkInfo.State.ENQUEUED || info.state == WorkInfo.State.RUNNING)
-        assertTrue(info.constraints.requiresBatteryNotLow())
+        assertFalse(info.constraints.requiresBatteryNotLow())
         assertEquals(NetworkType.NOT_REQUIRED, info.constraints.requiredNetworkType)
         assertEquals(20L * 60_000L, info.periodicityInfo?.repeatIntervalMillis)
         assertEquals(5L * 60_000L, info.periodicityInfo?.flexIntervalMillis)
