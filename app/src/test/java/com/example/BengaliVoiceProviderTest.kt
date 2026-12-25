@@ -243,6 +243,22 @@ class BengaliVoiceProviderTest {
         assertEquals("southeastasia", BengaliCloudVoiceSettings.sanitizeRegion(" SoutheastAsia "))
         assertEquals("", BengaliCloudVoiceSettings.sanitizeRegion("https://evil.example/foo"))
         assertEquals("", BengaliCloudVoiceSettings.sanitizeRegion("eastus;drop"))
+
+        val voiceIds = com.example.data.local.prefs.BengaliCloudVoiceOption.VERIFIED_BN_BD_VOICES
+            .map { it.shortName }
+        assertTrue(voiceIds.contains("bn-BD-NabanitaNeural"))
+        assertTrue(voiceIds.contains("bn-BD-PradeepNeural"))
+        assertTrue(voiceIds.contains("bn-IN-TanishaaNeural"))
+        assertTrue(voiceIds.contains("bn-IN-BashkarNeural"))
+
+        val bnInSsml = AzureCloudBengaliVoiceProvider.buildSsml(
+            voiceName = "bn-IN-TanishaaNeural",
+            text = "বিসমিল্লাহ",
+            speed = 1.0f,
+        )
+        assertTrue(bnInSsml.contains("xml:lang='bn-IN'"))
+        assertTrue(bnInSsml.contains("name='bn-IN-TanishaaNeural'"))
+        assertTrue(ssml.contains("xml:lang='bn-BD'"))
     }
 
     @Test

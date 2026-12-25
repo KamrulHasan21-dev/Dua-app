@@ -4,6 +4,7 @@ import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.UserMemoryType
 import com.example.domain.model.RecommendationContext
 import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,7 +59,7 @@ class OpenAiCompatibleProvider(
         }
 
         val requestPayload = ChatCompletionRequest(
-            model = config.modelName.trim(),
+            model = normalizeModelName(config.modelName),
             messages = listOf(
                 ChatMessageDto(
                     role = "system",
@@ -88,8 +89,10 @@ class OpenAiCompatibleProvider(
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
+                    val detail = extractSafeErrorMessage(response.body?.string(), config.apiKey)
                     return@withContext AiSelectionResponse.Failed(
-                        "API ত্রুটি (HTTP ${response.code})। সংযোগ বা মডেল নাম যাচাই করুন।",
+                        if (detail != null) "API ত্রুটি (HTTP ${response.code}): $detail"
+                        else "API ত্রুটি (HTTP ${response.code})। সংযোগ বা মডেল নাম যাচাই করুন।",
                     )
                 }
                 val rawBody = response.body?.string().orEmpty()
@@ -147,8 +150,9 @@ class OpenAiCompatibleProvider(
             if (dua.sourceReference.isNotBlank()) append("Source reference: ${dua.sourceReference}")
         }
 
+        val normalizedModel = normalizeModelName(config.modelName)
         val payload = ChatCompletionRequest(
-            model = config.modelName.trim(),
+            model = normalizedModel,
             messages = listOf(
                 ChatMessageDto(
                     role = "system",
@@ -177,7 +181,11 @@ class OpenAiCompatibleProvider(
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext AiTranslationResponse.Failure("AI অনুবাদ ব্যর্থ হয়েছে (HTTP ${response.code})।")
+                    val detail = extractSafeErrorMessage(response.body?.string(), config.apiKey)
+                    return@withContext AiTranslationResponse.Failure(
+                        if (detail != null) "AI অনুবাদ ব্যর্থ (HTTP ${response.code}): $detail"
+                        else "AI অনুবাদ ব্যর্থ হয়েছে (HTTP ${response.code})।",
+                    )
                 }
                 val rawBody = response.body?.string().orEmpty()
                 val parsed = responseAdapter.fromJson(rawBody)
@@ -190,7 +198,7 @@ class OpenAiCompatibleProvider(
                 }
                 AiTranslationResponse.Success(
                     translatedText = translated,
-                    modelName = config.modelName.trim(),
+                    modelName = normalizedModel,
                 )
             }
         } catch (_: Exception) {
@@ -233,7 +241,7 @@ class OpenAiCompatibleProvider(
         }
 
         val payload = ChatCompletionRequest(
-            model = config.modelName.trim(),
+            model = normalizeModelName(config.modelName),
             messages = listOf(
                 ChatMessageDto(
                     role = "system",
@@ -259,7 +267,11 @@ class OpenAiCompatibleProvider(
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext AiSearchResponse.Failure("AI সার্চ ব্যর্থ হয়েছে (HTTP ${response.code})।")
+                    val detail = extractSafeErrorMessage(response.body?.string(), config.apiKey)
+                    return@withContext AiSearchResponse.Failure(
+                        if (detail != null) "AI সার্চ ব্যর্থ (HTTP ${response.code}): $detail"
+                        else "AI সার্চ ব্যর্থ হয়েছে (HTTP ${response.code})।",
+                    )
                 }
                 val rawBody = response.body?.string().orEmpty()
                 val parsed = responseAdapter.fromJson(rawBody)
@@ -327,9 +339,9 @@ class OpenAiCompatibleProvider(
         }
 
         val payload = ChatCompletionRequest(
-            model = config.modelName.trim(),
+            model = normalizeModelName(config.modelName),
             messages = messages,
-            maxTokens = 650,
+            maxTokens = 768,
             temperature = 0.3,
         )
 
@@ -347,7 +359,11 @@ class OpenAiCompatibleProvider(
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext AiChatAgentResponse.Failure("AI চ্যাট ব্যর্থ হয়েছে (HTTP ${response.code})।")
+                    val detail = extractSafeErrorMessage(response.body?.string(), config.apiKey)
+                    return@withContext AiChatAgentResponse.Failure(
+                        if (detail != null) "AI চ্যাট ব্যর্থ (HTTP ${response.code}): $detail"
+                        else "AI চ্যাট ব্যর্থ হয়েছে (HTTP ${response.code})।",
+                    )
                 }
                 val rawBody = response.body?.string().orEmpty()
                 val parsed = responseAdapter.fromJson(rawBody)
@@ -393,12 +409,13 @@ class OpenAiCompatibleProvider(
                 return@withContext AiConnectionTestResult.Failure("Model Name খালি রাখা যাবে না।")
             }
 
+            val normalizedModel = normalizeModelName(config.modelName)
             val payload = ChatCompletionRequest(
-                model = config.modelName.trim(),
+                model = normalizedModel,
                 messages = listOf(
                     ChatMessageDto(role = "user", content = "Reply with OK"),
                 ),
-                maxTokens = 8,
+                maxTokens = 64,
                 temperature = 0.0,
             )
             val requestAdapter = moshi.adapter(ChatCompletionRequest::class.java)
@@ -414,8 +431,15 @@ class OpenAiCompatibleProvider(
             try {
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
+                        val detail = extractSafeErrorMessage(response.body?.string(), config.apiKey)
+                        val hint = when {
+                            response.code == 404 && endpoint.contains("generativelanguage.googleapis.com") ->
+                                "মডেল '$normalizedModel' পাওয়া যায়নি বা এই কী-তে সচল নয়। অন্য মডেল (যেমন gemini-2.5-flash) চেষ্টা করুন।"
+                            detail != null -> detail
+                            else -> "Base URL, Model বা Key পরীক্ষা করুন।"
+                        }
                         return@withContext AiConnectionTestResult.Failure(
-                            "সংযোগ ব্যর্থ (HTTP ${response.code})। Base URL, Model বা Key পরীক্ষা করুন।",
+                            "সংযোগ ব্যর্থ (HTTP ${response.code})। $hint",
                         )
                     }
                     val rawBody = response.body?.string().orEmpty()
@@ -424,7 +448,7 @@ class OpenAiCompatibleProvider(
                     if (reply.isNullOrBlank()) {
                         AiConnectionTestResult.Failure("সার্ভার সাড়া দিয়েছে কিন্তু Chat Completion উত্তর খালি।")
                     } else {
-                        AiConnectionTestResult.Success("সংযোগ সফল! মডেল '${config.modelName.trim()}' প্রস্তুত।")
+                        AiConnectionTestResult.Success("সংযোগ সফল! মডেল '$normalizedModel' প্রস্তুত।")
                     }
                 }
             } catch (_: Exception) {
@@ -433,19 +457,47 @@ class OpenAiCompatibleProvider(
         }
 
     fun validateAndBuildChatEndpoint(rawBaseUrl: String): String? {
-        val trimmed = rawBaseUrl.trim().trimEnd('/')
-        if (trimmed.isBlank()) return null
-        val parsed = trimmed.toHttpUrlOrNull() ?: return null
-        val isLocalHost = parsed.host == "localhost" || parsed.host == "127.0.0.1" || parsed.host == "10.0.2.2"
-        if (parsed.scheme != "https" && !(parsed.scheme == "http" && isLocalHost)) {
-            return null
-        }
-        return if (trimmed.endsWith("/chat/completions")) {
-            trimmed
+        val normalizedBase = normalizeBaseUrl(rawBaseUrl) ?: return null
+        return if (normalizedBase.endsWith("/chat/completions")) {
+            normalizedBase
         } else {
-            "$trimmed/chat/completions"
+            "$normalizedBase/chat/completions"
         }
     }
+
+    internal fun extractSafeErrorMessage(rawErrorBody: String?, apiKey: String): String? {
+        if (rawErrorBody.isNullOrBlank()) return null
+        val extracted = runCatching {
+            val trimmed = rawErrorBody.trim()
+            val envelope: ApiErrorEnvelope? = when {
+                trimmed.startsWith("[") -> {
+                    val listType = Types.newParameterizedType(List::class.java, ApiErrorEnvelope::class.java)
+                    moshi.adapter<List<ApiErrorEnvelope>>(listType).fromJson(trimmed)?.firstOrNull()
+                }
+                trimmed.startsWith("{") -> {
+                    moshi.adapter(ApiErrorEnvelope::class.java).fromJson(trimmed)
+                }
+                else -> null
+            }
+            envelope?.error?.message?.takeIf { it.isNotBlank() }
+                ?: envelope?.message?.takeIf { it.isNotBlank() }
+        }.getOrNull() ?: return null
+        var safe = extracted.replace(Regex("\\s+"), " ").trim()
+        val key = apiKey.trim()
+        if (key.length >= 6) {
+            safe = safe.replace(key, "[REDACTED]")
+        }
+        return safe.take(140).ifBlank { null }
+    }
+
+    private data class ApiErrorEnvelope(
+        val error: ApiErrorDetail? = null,
+        val message: String? = null,
+    )
+
+    private data class ApiErrorDetail(
+        val message: String? = null,
+    )
 
     internal fun validateAiSearchMatches(
         payload: AiSearchPayload?,
@@ -475,7 +527,49 @@ class OpenAiCompatibleProvider(
 
     companion object {
         const val AI_TIMEOUT_SECONDS = 15L
+        const val GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+        const val OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val GEMINI_VERSION_PREFIX = Regex("^/(v1|v1beta|v1alpha)(/.*)?$", RegexOption.IGNORE_CASE)
+
+        fun normalizeBaseUrl(rawBaseUrl: String): String? {
+            val trimmed = rawBaseUrl.trim().trimEnd('/')
+            if (trimmed.isBlank()) return null
+            val parsed = trimmed.toHttpUrlOrNull() ?: return null
+            val isLocalHost = parsed.host == "localhost" || parsed.host == "127.0.0.1" || parsed.host == "10.0.2.2"
+            if (parsed.scheme != "https" && !(parsed.scheme == "http" && isLocalHost)) {
+                return null
+            }
+            if (parsed.host.equals("generativelanguage.googleapis.com", ignoreCase = true)) {
+                val cleanPath = parsed.encodedPath.trimEnd('/')
+                    .removeSuffix("/chat/completions")
+                    .trimEnd('/')
+                val versionMatch = GEMINI_VERSION_PREFIX.matchEntire(cleanPath)
+                return when {
+                    cleanPath.isEmpty() -> GEMINI_OPENAI_BASE_URL
+                    cleanPath.equals("/openai", ignoreCase = true) -> GEMINI_OPENAI_BASE_URL
+                    versionMatch != null -> {
+                        val version = versionMatch.groupValues[1].lowercase()
+                        val rest = versionMatch.groupValues[2].trimEnd('/')
+                        when {
+                            rest.equals("/openai", ignoreCase = true) ->
+                                "https://generativelanguage.googleapis.com/$version/openai"
+                            rest.isEmpty() || rest.startsWith("/models", ignoreCase = true) ->
+                                GEMINI_OPENAI_BASE_URL
+                            rest.endsWith("/openai", ignoreCase = true) ->
+                                "https://generativelanguage.googleapis.com$cleanPath"
+                            else -> "https://generativelanguage.googleapis.com$cleanPath"
+                        }
+                    }
+                    cleanPath.startsWith("/models", ignoreCase = true) -> GEMINI_OPENAI_BASE_URL
+                    else -> "https://generativelanguage.googleapis.com$cleanPath"
+                }
+            }
+            return trimmed
+        }
+
+        fun normalizeModelName(rawModel: String): String =
+            rawModel.trim().removePrefix("models/").trim()
 
         fun defaultClient(): OkHttpClient =
             com.example.data.remote.sources.SourceHttpHelper.sharedClient()

@@ -271,6 +271,18 @@ data class BengaliTranslatorOption(
                 editionKey = "bengali",
             ),
             BengaliTranslatorOption(
+                id = "rj:bn-zakaria",
+                labelBn = "আবু বকর যাকারিয়া (quran-json)",
+                providerName = "quran-json",
+                editionKey = "bn-zakaria",
+            ),
+            BengaliTranslatorOption(
+                id = "rj:bn-rwwad",
+                labelBn = "রোওয়াদ অনুবাদ (quran-json)",
+                providerName = "quran-json",
+                editionKey = "bn-rwwad",
+            ),
+            BengaliTranslatorOption(
                 id = "ummah:bengali",
                 labelBn = "বাংলা অনুবাদ",
                 providerName = "UmmahAPI",
@@ -292,8 +304,10 @@ data class BengaliCloudVoiceOption(
     companion object {
         const val DEFAULT_VOICE = "bn-BD-NabanitaNeural"
         val VERIFIED_BN_BD_VOICES: List<BengaliCloudVoiceOption> = listOf(
-            BengaliCloudVoiceOption("bn-BD-NabanitaNeural", "নবনিতা (নারী)", "Female"),
-            BengaliCloudVoiceOption("bn-BD-PradeepNeural", "প্রদ্বীপ (পুরুষ)", "Male"),
+            BengaliCloudVoiceOption("bn-BD-NabanitaNeural", "নবনিতা (নারী • BD)", "Female"),
+            BengaliCloudVoiceOption("bn-BD-PradeepNeural", "প্রদ্বীপ (পুরুষ • BD)", "Male"),
+            BengaliCloudVoiceOption("bn-IN-TanishaaNeural", "তানিশা (নারী • IN)", "Female"),
+            BengaliCloudVoiceOption("bn-IN-BashkarNeural", "ভাস্কর (পুরুষ • IN)", "Male"),
         )
     }
 }

@@ -171,6 +171,60 @@ class FreeQuranSourcesAndHostedAudioTest {
     }
 
     @Test
+    fun hostedProvider_detectsQuranJsonAndHtmlWithHelpfulMessage() = runBlocking {
+        assertTrue(HostedBengaliAudioProvider.isQuranJsonCatalogHost("https://quran-json.risanb.com"))
+        assertTrue(HostedBengaliAudioProvider.isQuranJsonCatalogHost("https://quran-json.risanb.com/"))
+        assertFalse(HostedBengaliAudioProvider.isQuranJsonCatalogHost("https://example.com/quran-bn"))
+
+        val provider = HostedBengaliAudioProvider(baseUrlProvider = { "" })
+        val res = provider.testServer("https://quran-json.risanb.com")
+        assertFalse(res.ok)
+        assertTrue(res.messageBn.contains("quran-json.risanb.com"))
+        assertTrue(res.messageBn.contains("বাংলা অনুবাদক"))
+        assertFalse(res.messageBn.contains("manifest.json অবৈধ"))
+
+        val htmlClient = fakeJsonHttpClient { 200 to "<!doctype html><html><body>Not a manifest</body></html>" }
+        val htmlProvider = HostedBengaliAudioProvider(
+            baseUrlProvider = { "https://custom.example.com" },
+            client = htmlClient,
+        )
+        val htmlRes = htmlProvider.testServer("https://custom.example.com")
+        assertFalse(htmlRes.ok)
+        assertTrue(htmlRes.messageBn.contains("manifest.json"))
+    }
+
+    @Test
+    fun quranJsonRisanbSource_parsesBengaliChapterJsonAndResolvesSlug() = runBlocking {
+        val sampleJson = """
+            {
+              "id": 1,
+              "name": "الفاتحة",
+              "verses": [
+                { "id": 1, "translation": "শুরু করছি আল্লাহর নামে যিনি পরম দয়ালু।" },
+                { "id": 2, "translation": "সকল প্রশংসা জগতসমূহের প্রতিপালক আল্লাহর জন্য।" }
+              ]
+            }
+        """.trimIndent()
+        val requestedUrls = mutableListOf<String>()
+        val client = fakeJsonHttpClient { url ->
+            requestedUrls.add(url)
+            200 to sampleJson
+        }
+        val source = com.example.data.remote.sources.QuranJsonRisanbSource(client = client)
+        val parsed = source.fetchSurah(1, "rj:bn-rwwad")
+        assertNotNull(parsed)
+        assertEquals("rj:bn-rwwad", parsed!!.editionId)
+        assertEquals("quran-json", parsed.providerName)
+        assertEquals(2, parsed.textByAyah.size)
+        assertEquals("শুরু করছি আল্লাহর নামে যিনি পরম দয়ালু।", parsed.textByAyah[1])
+        assertTrue(parsed.audioUrlByAyah.isEmpty())
+        assertEquals(
+            "https://quran-json.risanb.com/translations/bn-rwwad/chapters/1.json",
+            requestedUrls.first(),
+        )
+    }
+
+    @Test
     fun quranApiAudioParsing_prefersOriginalUrlOverGithubPagesUrl() {
         val source = QuranApiPagesDevSource()
         val json = """

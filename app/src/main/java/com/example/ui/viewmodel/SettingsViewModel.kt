@@ -323,6 +323,15 @@ class SettingsViewModel(
             }
             return
         }
+        if (com.example.data.remote.sources.HostedBengaliAudioProvider.isQuranJsonCatalogHost(normalized)) {
+            _uiState.update {
+                it.copy(
+                    hostedServerTestSuccess = false,
+                    hostedServerTestMessage = com.example.data.remote.sources.HostedBengaliAudioProvider.QURAN_JSON_HELP_BN,
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             val next = _uiState.value.voiceSettings.copy(hostedBengaliAudioBaseUrl = normalized)
             prefsRepository.saveVoiceSettings(next)
@@ -540,16 +549,23 @@ class SettingsViewModel(
             _uiState.update { it.copy(statusMessage = "API Key দিন") }
             return
         }
+        val normalizedUrl = com.example.data.remote.OpenAiCompatibleProvider
+            .normalizeBaseUrl(state.baseUrl)
+            ?: state.baseUrl.trim().trimEnd('/')
+        val normalizedModel = com.example.data.remote.OpenAiCompatibleProvider
+            .normalizeModelName(state.modelName)
         viewModelScope.launch {
             prefsRepository.saveAiApiConfig(
                 protocol = state.aiProtocol,
-                baseUrl = state.baseUrl,
-                modelName = state.modelName,
-                rawApiKey = state.apiKeyInput.ifBlank { null },
+                baseUrl = normalizedUrl,
+                modelName = normalizedModel,
+                rawApiKey = state.apiKeyInput.trim().ifBlank { null },
                 aiEnabled = true,
             )
             _uiState.update {
                 it.copy(
+                    baseUrl = normalizedUrl,
+                    modelName = normalizedModel,
                     apiKeyInput = "",
                     hasStoredApiKey = true,
                     isEditingApi = false,
@@ -561,13 +577,25 @@ class SettingsViewModel(
 
     fun testApiConnection() {
         val state = _uiState.value
+        val normalizedUrl = com.example.data.remote.OpenAiCompatibleProvider
+            .normalizeBaseUrl(state.baseUrl)
+            ?: state.baseUrl.trim()
+        val normalizedModel = com.example.data.remote.OpenAiCompatibleProvider
+            .normalizeModelName(state.modelName)
         viewModelScope.launch {
-            _uiState.update { it.copy(isTestingConnection = true, connectionTestMessage = null) }
+            _uiState.update {
+                it.copy(
+                    baseUrl = normalizedUrl,
+                    modelName = normalizedModel,
+                    isTestingConnection = true,
+                    connectionTestMessage = null,
+                )
+            }
             val result = recommendationRepository.testAiConnection(
                 protocol = state.aiProtocol,
-                baseUrl = state.baseUrl,
-                rawApiKey = state.apiKeyInput,
-                modelName = state.modelName,
+                baseUrl = normalizedUrl,
+                rawApiKey = state.apiKeyInput.trim(),
+                modelName = normalizedModel,
             )
             when (result) {
                 is AiConnectionTestResult.Success -> _uiState.update {

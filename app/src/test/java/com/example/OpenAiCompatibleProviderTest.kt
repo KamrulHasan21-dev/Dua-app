@@ -35,6 +35,74 @@ class OpenAiCompatibleProviderTest {
         )
         assertNull(provider.validateAndBuildChatEndpoint("http://insecure.example.com/v1"))
         assertNull(provider.validateAndBuildChatEndpoint("not-a-url"))
+
+        // Gemini OpenAI-compatible URL normalization
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            provider.validateAndBuildChatEndpoint("https://generativelanguage.googleapis.com/v1beta"),
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            provider.validateAndBuildChatEndpoint("https://generativelanguage.googleapis.com/v1beta/"),
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            provider.validateAndBuildChatEndpoint("https://generativelanguage.googleapis.com/v1"),
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            provider.validateAndBuildChatEndpoint("https://generativelanguage.googleapis.com"),
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            provider.validateAndBuildChatEndpoint("https://generativelanguage.googleapis.com/v1beta/openai/"),
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            provider.validateAndBuildChatEndpoint("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"),
+        )
+        assertEquals("gemini-2.5-flash-lite", OpenAiCompatibleProvider.normalizeModelName("models/gemini-2.5-flash-lite"))
+    }
+
+    @Test
+    fun `extracts and redacts api key from http error bodies`() = runTest {
+        val fakeClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                assertEquals(
+                    "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                    url,
+                )
+                val body = """[{"error":{"code":404,"message":"Model not found for key AIzaSySecretKey12345"}}]"""
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(404)
+                    .message("Not Found")
+                    .body(body.toResponseBody())
+                    .build()
+            }
+            .build()
+
+        val provider = OpenAiCompatibleProvider(client = fakeClient)
+        val res = provider.testConnection(
+            AiApiConfig(
+                protocol = "OpenAI-Compatible",
+                baseUrl = "https://generativelanguage.googleapis.com/v1beta",
+                apiKey = "AIzaSySecretKey12345",
+                modelName = "models/gemini-2.5-flash-lite",
+            ),
+        )
+        assertTrue(res is AiConnectionTestResult.Failure)
+        val msg = (res as AiConnectionTestResult.Failure).userSafeMessage
+        assertTrue(msg.contains("HTTP 404"))
+        assertTrue(!msg.contains("AIzaSySecretKey12345"))
+
+        val redacted = provider.extractSafeErrorMessage(
+            """{"error":{"message":"Bad key AIzaSySecretKey12345"}}""",
+            "AIzaSySecretKey12345",
+        )
+        assertEquals("Bad key [REDACTED]", redacted)
     }
 
     @Test

@@ -92,6 +92,18 @@ internal data class FawazVerseItem(
     @Json(name = "text") val text: String? = null,
 )
 
+@JsonClass(generateAdapter = true)
+internal data class QuranJsonRisanbChapterEnvelope(
+    @Json(name = "id") val id: Int? = null,
+    @Json(name = "verses") val verses: List<QuranJsonRisanbVerseItem>? = null,
+)
+
+@JsonClass(generateAdapter = true)
+internal data class QuranJsonRisanbVerseItem(
+    @Json(name = "id") val id: Int? = null,
+    @Json(name = "translation") val translation: String? = null,
+)
+
 /**
  * Provider (a): Al Quran Cloud (https://api.alquran.cloud/v1)
  * - Bengali text editions: bn.bengali (Muhiuddin Khan), bn.hoque (Zohurul Hoque if present),
@@ -437,7 +449,75 @@ class FawazAhmedBengaliMeaningSource(
 }
 
 /**
- * Coordinates the provider chain (Al Quran Cloud -> Quran.com v4 -> fawazahmed0 jsDelivr).
+ * Provider for https://quran-json.risanb.com static JSON Bengali translations:
+ *  - bn-zakaria (Abu Bakr Zakaria)
+ *  - bn-rwwad (Rowwad Translation Center)
+ * Note: quran-json hosts Bengali TEXT translations and Arabic reciter URL templates only (no Bengali audio MP3s).
+ */
+class QuranJsonRisanbSource(
+    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val client: OkHttpClient = SourceHttpHelper.sharedClient(),
+    private val moshi: Moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build(),
+) : BengaliMeaningSource {
+    override val providerName: String = PROVIDER_NAME
+
+    private val chapterAdapter = moshi.adapter(QuranJsonRisanbChapterEnvelope::class.java)
+
+    override suspend fun listAvailableEditions(): List<BengaliTranslatorOption> =
+        BengaliTranslatorOption.DEFAULTS.filter { it.providerName == PROVIDER_NAME }
+
+    override suspend fun fetchSurah(surahNumber: Int, preferredEditionId: String?): BengaliSurahResult? =
+        withContext(Dispatchers.IO) {
+            if (surahNumber !in 1..114) return@withContext null
+            val candidates = buildList {
+                if (!preferredEditionId.isNullOrBlank() && preferredEditionId.startsWith("rj:")) {
+                    add(preferredEditionId.removePrefix("rj:"))
+                }
+                add("bn-zakaria")
+                add("bn-rwwad")
+            }.distinct()
+
+            for (slug in candidates) {
+                val url = "${baseUrl.trimEnd('/')}/translations/$slug/chapters/$surahNumber.json"
+                val parsed = runCatching {
+                    val raw = SourceHttpHelper.getStringWithRetry(client, url, maxAttempts = 1)
+                    parseChapterJson(raw)
+                }.getOrDefault(emptyMap())
+                if (parsed.isNotEmpty()) {
+                    val opt = BengaliTranslatorOption.byId("rj:$slug")
+                    return@withContext BengaliSurahResult(
+                        surahNumber = surahNumber,
+                        textByAyah = parsed,
+                        audioUrlByAyah = emptyMap(),
+                        translatorName = opt.labelBn,
+                        providerName = PROVIDER_NAME,
+                        editionId = "rj:$slug",
+                    )
+                }
+            }
+            null
+        }
+
+    internal fun parseChapterJson(rawJson: String): Map<Int, String> {
+        val env = runCatching { chapterAdapter.fromJson(rawJson.removePrefix("\uFEFF")) }.getOrNull()
+            ?: return emptyMap()
+        val out = LinkedHashMap<Int, String>()
+        env.verses.orEmpty().forEach { item ->
+            val num = item.id ?: return@forEach
+            val text = item.translation?.trim().orEmpty()
+            if (text.isNotBlank()) out[num] = text
+        }
+        return out
+    }
+
+    companion object {
+        const val PROVIDER_NAME = "quran-json"
+        const val DEFAULT_BASE_URL = "https://quran-json.risanb.com"
+    }
+}
+
+/**
+ * Coordinates the provider chain (Al Quran Cloud -> Quran API -> UmmahAPI -> quran-json -> Quran.com v4 -> fawazahmed0 jsDelivr).
  * - Prioritizes the user's selected translator edition's provider first.
  * - Always prefers REAL Bengali audio from ANY provider in the chain over TTS.
  * - Caches winning result per (surahNumber, preferredEditionId) in memory.
@@ -447,6 +527,7 @@ class BengaliMeaningSourceChain(
         AlQuranCloudBengaliMeaningSource(),
         QuranApiPagesDevSource(),
         UmmahApiQuranSource(),
+        QuranJsonRisanbSource(),
         QuranComBengaliMeaningSource(),
         FawazAhmedBengaliMeaningSource(),
     ),
@@ -517,6 +598,7 @@ class BengaliMeaningSourceChain(
             preferredEditionId.isNullOrBlank() -> null
             preferredEditionId.startsWith("qapi:") -> QuranApiPagesDevSource.PROVIDER_NAME
             preferredEditionId.startsWith("ummah:") -> UmmahApiQuranSource.PROVIDER_NAME
+            preferredEditionId.startsWith("rj:") -> QuranJsonRisanbSource.PROVIDER_NAME
             preferredEditionId.startsWith("qc:") -> "Quran.com"
             preferredEditionId.startsWith("fw:") -> "fawazahmed0"
             else -> "Al Quran Cloud"

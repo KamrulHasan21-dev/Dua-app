@@ -138,6 +138,13 @@ class HostedBengaliAudioProvider(
                 messageBn = "সঠিক HTTP/HTTPS সার্ভার URL দিন",
             )
         }
+        if (isQuranJsonCatalogHost(base)) {
+            lastFailureReason = QURAN_JSON_HELP_BN
+            return@withContext HostedBengaliTestResult(
+                ok = false,
+                messageBn = QURAN_JSON_HELP_BN,
+            )
+        }
         manifestCache.remove(base)
         val manifest = fetchManifest(base)
             ?: return@withContext HostedBengaliTestResult(
@@ -202,9 +209,22 @@ class HostedBengaliAudioProvider(
     }
 
     private suspend fun fetchManifest(cleanBase: String): HostedBengaliManifest? {
+        if (isQuranJsonCatalogHost(cleanBase)) {
+            lastFailureReason = QURAN_JSON_HELP_BN
+            return null
+        }
         val url = "$cleanBase/manifest.json"
         return try {
             val raw = SourceHttpHelper.getStringWithRetry(client, url, maxAttempts = 1)
+            val trimmed = raw.removePrefix("\uFEFF").trimStart()
+            if (trimmed.isEmpty() || !trimmed.startsWith("{")) {
+                lastFailureReason = if (looksLikeQuranJsonApi(cleanBase)) {
+                    QURAN_JSON_HELP_BN
+                } else {
+                    "এই সার্ভারে বৈধ manifest.json পাওয়া যায়নি (শুধু নিজস্ব বাংলা অডিও সার্ভারের জন্য)"
+                }
+                return null
+            }
             val parsed = parseManifest(raw)
             if (parsed == null || !parsed.isValid) {
                 lastFailureReason = "manifest.json অবৈধ (version=1, pattern এবং surahs প্রয়োজন)"
@@ -215,9 +235,24 @@ class HostedBengaliAudioProvider(
                 parsed
             }
         } catch (e: Exception) {
-            lastFailureReason = "সার্ভার পাওয়া যায়নি ($url): ${e.message ?: "নেটওয়ার্ক ত্রুটি"}"
+            lastFailureReason = if (looksLikeQuranJsonApi(cleanBase)) {
+                QURAN_JSON_HELP_BN
+            } else {
+                "সার্ভার পাওয়া যায়নি ($url): ${e.message ?: "নেটওয়ার্ক ত্রুটি"}"
+            }
             null
         }
+    }
+
+    private suspend fun looksLikeQuranJsonApi(cleanBase: String): Boolean {
+        return runCatching {
+            val raw = SourceHttpHelper.getStringWithRetry(
+                client = client,
+                url = "$cleanBase/translations/index.json",
+                maxAttempts = 1,
+            )
+            raw.contains("bn-zakaria") || raw.contains("bn-rwwad")
+        }.getOrDefault(false)
     }
 
     private suspend fun verifyReachable(url: String): Boolean {
@@ -247,6 +282,19 @@ class HostedBengaliAudioProvider(
     }.getOrNull()
 
     companion object {
+        const val QURAN_JSON_HOST = "quran-json.risanb.com"
+        const val QURAN_JSON_HELP_BN =
+            "quran-json.risanb.com বাংলা টেক্সট অনুবাদ ও আরবি তিলাওয়াতের API — এতে বাংলা অডিও MP3 ফাইল নেই। " +
+                "টেক্সটের জন্য ‘বাংলা অনুবাদক’ থেকে quran-json বেছে নিন এবং কণ্ঠের জন্য নিচের বাংলা ভয়েস মডেল ব্যবহার করুন।"
+
+        fun isQuranJsonCatalogHost(rawUrl: String): Boolean {
+            val normalized = normalizeBaseUrl(rawUrl)
+            if (normalized.isBlank()) return false
+            val withoutScheme = normalized.substringAfter("://", "")
+            val host = withoutScheme.substringBefore('/').substringBefore(':').lowercase(Locale.ROOT)
+            return host == QURAN_JSON_HOST || host.endsWith(".$QURAN_JSON_HOST")
+        }
+
         fun normalizeBaseUrl(raw: String): String {
             val trimmed = raw.trim().trimEnd('/')
             if (trimmed.isBlank()) return ""

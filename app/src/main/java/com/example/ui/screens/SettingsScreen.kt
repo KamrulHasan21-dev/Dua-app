@@ -768,6 +768,11 @@ private fun AudioSettingsSheetContent(
 
         // Hosted Bengali audio server
         Text("বাংলা অডিও সার্ভার (ঐচ্ছিক)", style = MaterialTheme.typography.titleSmall)
+        Text(
+            text = "শুধু নিজস্ব manifest.json বাংলা অডিও সার্ভারের জন্য। quran-json.risanb.com এখন ‘বাংলা অনুবাদক’-এ যুক্ত আছে।",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         OutlinedTextField(
             value = state.hostedServerUrlInput,
             onValueChange = onUpdateHostedServerUrl,
@@ -825,6 +830,11 @@ private fun AudioSettingsSheetContent(
 
         // Azure Cloud Bengali voice
         Text("বাংলা ভয়েস (ক্লাউড)", style = MaterialTheme.typography.titleSmall)
+        Text(
+            text = "বাংলা Neural মডেল: bn-BD (নবনিতা/প্রদ্বীপ) এবং bn-IN (তানিশা/ভাস্কর)",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         OutlinedTextField(
             value = state.cloudVoiceKeyInput,
             onValueChange = { key -> onUpdateCloudVoiceFields(key, state.cloudVoiceRegionInput, state.cloudVoiceNameInput) },
@@ -849,6 +859,7 @@ private fun AudioSettingsSheetContent(
                     selected = state.cloudVoiceNameInput == voice.shortName,
                     onClick = { onUpdateCloudVoiceFields(state.cloudVoiceKeyInput, state.cloudVoiceRegionInput, voice.shortName) },
                     label = { Text(voice.labelBn, maxLines = 1) },
+                    modifier = Modifier.testTag("cloud_voice_chip_${voice.shortName}"),
                 )
             }
         }
@@ -969,17 +980,66 @@ private fun AiSettingsSheetContent(
                 }
             }
         } else {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = state.baseUrl.contains("generativelanguage.googleapis.com", ignoreCase = true),
+                    onClick = {
+                        val nextModel = if (state.modelName.isBlank() || state.modelName.startsWith("gpt-")) {
+                            "gemini-2.5-flash"
+                        } else {
+                            state.modelName
+                        }
+                        onUpdateApiFields(
+                            com.example.data.remote.OpenAiCompatibleProvider.GEMINI_OPENAI_BASE_URL,
+                            nextModel,
+                            state.apiKeyInput,
+                            state.aiProtocol,
+                        )
+                    },
+                    label = { Text("Gemini (OpenAI)") },
+                    modifier = Modifier.testTag("settings_preset_gemini"),
+                )
+                FilterChip(
+                    selected = state.baseUrl.contains("api.openai.com", ignoreCase = true),
+                    onClick = {
+                        val nextModel = if (state.modelName.isBlank() || state.modelName.startsWith("gemini-")) {
+                            "gpt-4o-mini"
+                        } else {
+                            state.modelName
+                        }
+                        onUpdateApiFields(
+                            com.example.data.remote.OpenAiCompatibleProvider.OPENAI_DEFAULT_BASE_URL,
+                            nextModel,
+                            state.apiKeyInput,
+                            state.aiProtocol,
+                        )
+                    },
+                    label = { Text("OpenAI") },
+                    modifier = Modifier.testTag("settings_preset_openai"),
+                )
+            }
             OutlinedTextField(
                 value = state.baseUrl,
                 onValueChange = { onUpdateApiFields(it, state.modelName, state.apiKeyInput, state.aiProtocol) },
                 label = { Text("Base URL") },
-                singleLine = true,
+                placeholder = { Text("https://generativelanguage.googleapis.com/v1beta/openai") },
+                supportingText = if (
+                    state.baseUrl.contains("generativelanguage.googleapis.com", ignoreCase = true) &&
+                    !state.baseUrl.contains("/openai", ignoreCase = true)
+                ) {
+                    { Text("Gemini-র জন্য স্বয়ংক্রিয়ভাবে /v1beta/openai ব্যবহার হবে") }
+                } else null,
+                maxLines = 2,
                 modifier = Modifier.fillMaxWidth().testTag("settings_base_url_input"),
             )
             OutlinedTextField(
                 value = state.modelName,
                 onValueChange = { onUpdateApiFields(state.baseUrl, it, state.apiKeyInput, state.aiProtocol) },
                 label = { Text("Model Name") },
+                placeholder = { Text("gemini-2.5-flash") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("settings_model_input"),
             )

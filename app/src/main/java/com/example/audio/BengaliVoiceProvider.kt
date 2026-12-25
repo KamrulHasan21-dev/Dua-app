@@ -274,13 +274,15 @@ class AzureCloudBengaliVoiceProvider(
                 val body = resp.body?.string().orEmpty()
                 val parsed = voiceListAdapter.fromJson(body).orEmpty()
                 parsed.filter {
-                    it.locale.equals("bn-BD", ignoreCase = true) && !it.shortName.isNullOrBlank()
+                    it.locale?.startsWith("bn-", ignoreCase = true) == true && !it.shortName.isNullOrBlank()
                 }.map { item ->
                     val short = item.shortName!!.trim()
                     val label = when {
-                        short.contains("Nabanita", ignoreCase = true) -> "নবনিতা (নারী)"
-                        short.contains("Pradeep", ignoreCase = true) -> "প্রদ্বীপ (পুরুষ)"
-                        else -> "${item.localName?.takeIf { it.isNotBlank() } ?: item.displayName ?: short} (${item.gender.orEmpty()})"
+                        short.contains("Nabanita", ignoreCase = true) -> "নবনিতা (নারী • BD)"
+                        short.contains("Pradeep", ignoreCase = true) -> "প্রদ্বীপ (পুরুষ • BD)"
+                        short.contains("Tanishaa", ignoreCase = true) -> "তানিশা (নারী • IN)"
+                        short.contains("Bashkar", ignoreCase = true) -> "ভাস্কর (পুরুষ • IN)"
+                        else -> "${item.localName?.takeIf { it.isNotBlank() } ?: item.displayName ?: short} (${item.locale.orEmpty()})"
                     }
                     BengaliCloudVoiceOption(
                         shortName = short,
@@ -411,6 +413,15 @@ class AzureCloudBengaliVoiceProvider(
     }
 
     companion object {
+        fun voiceLocaleFor(voiceName: String): String {
+            val clean = voiceName.trim()
+            return when {
+                clean.startsWith("bn-IN", ignoreCase = true) -> "bn-IN"
+                clean.startsWith("bn-BD", ignoreCase = true) -> "bn-BD"
+                else -> "bn-BD"
+            }
+        }
+
         fun buildSsml(voiceName: String, text: String, speed: Float): String {
             val safeSpeed = VoiceSettings.sanitizeBengaliSpeed(speed)
             val ratePercent = when {
@@ -420,8 +431,9 @@ class AzureCloudBengaliVoiceProvider(
             }
             val escapedText = escapeXml(text)
             val safeVoice = escapeXml(voiceName.ifBlank { BengaliCloudVoiceOption.DEFAULT_VOICE })
-            return "<speak version='1.0' xml:lang='bn-BD'>" +
-                "<voice xml:lang='bn-BD' name='$safeVoice'>" +
+            val locale = voiceLocaleFor(safeVoice)
+            return "<speak version='1.0' xml:lang='$locale'>" +
+                "<voice xml:lang='$locale' name='$safeVoice'>" +
                 "<prosody rate='$ratePercent'>$escapedText</prosody>" +
                 "</voice></speak>"
         }
