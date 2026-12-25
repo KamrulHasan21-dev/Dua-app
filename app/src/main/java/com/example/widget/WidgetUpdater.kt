@@ -19,6 +19,7 @@ object WidgetUpdater {
         playingDuaId: String?,
         useAiVoiceFallback: Boolean,
         nextRotationBucketMinute: Long = 0L,
+        isManualLocked: Boolean = false,
     ): String {
         val duaPart = if (dua == null) {
             "null"
@@ -44,6 +45,7 @@ object WidgetUpdater {
             playingDuaId.orEmpty(),
             useAiVoiceFallback,
             if (config.showCountdown) nextRotationBucketMinute else 0L,
+            isManualLocked,
         ).joinToString("|")
     }
 
@@ -76,6 +78,9 @@ object WidgetUpdater {
                     null
                 }
             }
+            val isManualLocked =
+                config.backgroundMode == com.example.data.local.prefs.BackgroundUpdateMode.MANUAL ||
+                    app.prefsRepository.getManualPinnedDuaIdSnapshot() != null
             val nextBucket = app.prefsRepository.getNextRotationAtSnapshot() / 60_000L
             val fp = computeRenderFingerprint(
                 dua = dua,
@@ -84,6 +89,7 @@ object WidgetUpdater {
                 playingDuaId = playingDuaId,
                 useAiVoiceFallback = voice.useAiVoiceFallback,
                 nextRotationBucketMinute = nextBucket,
+                isManualLocked = isManualLocked,
             )
             if (!force && shouldSkipUpdate(lastRenderFingerprint, fp)) {
                 return
@@ -104,6 +110,9 @@ object WidgetUpdater {
             forceRefresh = forceRefresh,
             allowAiCall = allowAiCall,
         )
+        if (forceRefresh) {
+            app.prefsRepository.saveLastRotationAt(System.currentTimeMillis())
+        }
         updateAllWidgets(app, force = forceRefresh)
     }
 }

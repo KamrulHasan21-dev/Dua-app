@@ -47,6 +47,17 @@ object RotationScheduler {
         return (safeInterval - 1L).coerceAtLeast(1L) * 60_000L
     }
 
+    /**
+     * Minimum gap used by [WidgetUpdateWorker] so legitimate WorkManager flex wakeups
+     * (e.g. T+10m for a 15m interval with 5m flex) are not dropped as SkippedTooSoon.
+     */
+    fun computeWorkerMinGapMs(intervalMinutes: Int): Long {
+        val safeInterval = intervalMinutes.coerceIn(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES).toLong()
+        val flexMinutes = computeWorkManagerFlexMinutes(safeInterval.toInt())
+        val effectiveMinutes = (safeInterval - flexMinutes).coerceAtLeast(5L)
+        return (effectiveMinutes * 60_000L - 30_000L).coerceAtLeast(60_000L)
+    }
+
     fun computeNextRotationAt(baseTimestampMs: Long, intervalMinutes: Int): Long {
         val safeInterval = intervalMinutes.coerceIn(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES)
         return baseTimestampMs + safeInterval.toLong() * 60_000L
@@ -73,24 +84,24 @@ object RotationScheduler {
         return valid
     }
 
-    fun enqueuePeriodicWork(context: Context, minutes: Int = DEFAULT_INTERVAL_MINUTES) {
+    fun enqueuePeriodicWork(
+        context: Context,
+        minutes: Int = DEFAULT_INTERVAL_MINUTES,
+        policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE,
+    ) {
         val safeMinutes = minutes.coerceIn(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES)
         val flexMinutes = computeWorkManagerFlexMinutes(safeMinutes)
-        val constraints = Constraints.Builder()
-            .setRequiresBatteryNotLow(true)
-            .build()
+        // Offline widget rotation is lightweight; do not freeze it on battery-saver / low battery.
         val request = PeriodicWorkRequestBuilder<WidgetUpdateWorker>(
             safeMinutes.toLong(),
             TimeUnit.MINUTES,
             flexMinutes,
             TimeUnit.MINUTES,
-        )
-            .setConstraints(constraints)
-            .build()
+        ).build()
 
         getWorkManager(context).enqueueUniquePeriodicWork(
             ROTATION_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            policy,
             request,
         )
     }

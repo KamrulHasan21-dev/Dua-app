@@ -21,12 +21,15 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -167,9 +170,18 @@ fun AiChatScreen(
         }
     }
 
-    LaunchedEffect(state.messages.size) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val imeVisible = imeBottomPx > 0
+
+    LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.id, state.isSending, imeVisible) {
         if (state.messages.isNotEmpty()) {
-            listState.animateScrollToItem(state.messages.lastIndex)
+            if (imeVisible) {
+                kotlinx.coroutines.delay(120)
+            }
+            // Scroll to the trailing bottom anchor item so even tall assistant bubbles are fully visible
+            val totalItems = state.messages.size + (if (state.isSending) 1 else 0) + 1
+            listState.animateScrollToItem(totalItems - 1)
         }
     }
 
@@ -186,7 +198,10 @@ fun AiChatScreen(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = if (inBottomNavTab) Modifier else Modifier.navigationBarsPadding(),
+                modifier = Modifier.windowInsetsPadding(
+                    if (inBottomNavTab && !imeVisible) WindowInsets(0, 0, 0, 0)
+                    else WindowInsets.navigationBars.union(WindowInsets.ime),
+                ),
             )
         },
         topBar = {
@@ -262,8 +277,10 @@ fun AiChatScreen(
                 color = MaterialTheme.colorScheme.background,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .let { if (inBottomNavTab) it else it.navigationBarsPadding() }
-                    .imePadding(),
+                    .windowInsetsPadding(
+                        if (inBottomNavTab && !imeVisible) WindowInsets(0, 0, 0, 0)
+                        else WindowInsets.navigationBars.union(WindowInsets.ime),
+                    ),
             ) {
                 Row(
                     modifier = Modifier
@@ -464,6 +481,9 @@ fun AiChatScreen(
                                     }
                                 }
                             }
+                        }
+                        item(key = "bottom_anchor") {
+                            Spacer(modifier = Modifier.height(4.dp))
                         }
                     }
                 }

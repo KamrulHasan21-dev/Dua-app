@@ -34,14 +34,18 @@ object WidgetRefreshScheduler {
         wm.cancelUniqueWork(LEGACY_ONE_TIME_WORK_NAME)
     }
 
-    fun scheduleRotation(context: Context, intervalMinutes: Int = RotationScheduler.DEFAULT_INTERVAL_MINUTES) {
-        RotationScheduler.enqueuePeriodicWork(context, intervalMinutes)
+    fun scheduleRotation(
+        context: Context,
+        intervalMinutes: Int = RotationScheduler.DEFAULT_INTERVAL_MINUTES,
+        policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE,
+    ) {
+        RotationScheduler.enqueuePeriodicWork(context, intervalMinutes, policy)
     }
 
     fun ensureRotationIfWidgetsExist(context: Context, intervalMinutes: Int = RotationScheduler.DEFAULT_INTERVAL_MINUTES) {
         cancelLegacyWork(context)
         if (WidgetPinHelper.getActiveWidgetCount(context) > 0) {
-            scheduleRotation(context, intervalMinutes)
+            scheduleRotation(context, intervalMinutes, ExistingPeriodicWorkPolicy.KEEP)
         }
     }
 

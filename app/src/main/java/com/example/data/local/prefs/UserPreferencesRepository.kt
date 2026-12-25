@@ -494,13 +494,9 @@ class UserPreferencesRepository(
         val safe = minutes.coerceIn(15, 1440)
         val now = System.currentTimeMillis()
         context.adaptiveDuaDataStore.edit { prefs ->
-            val last = prefs[Keys.LAST_ROTATION_AT]?.takeIf { it > 0L } ?: now
             prefs[Keys.REFRESH_INTERVAL_MIN] = safe
-            prefs[Keys.NEXT_ROTATION_AT] = if (last + safe * 60_000L > now) {
-                last + safe * 60_000L
-            } else {
-                now + safe * 60_000L
-            }
+            // RotationScheduler.apply enqueues UPDATE starting from now, so mirror that in nextRotationAt.
+            prefs[Keys.NEXT_ROTATION_AT] = now + safe * 60_000L
             if (setByAi != null) {
                 prefs[Keys.AI_SET_INTERVAL] = setByAi
             }
@@ -604,8 +600,14 @@ class UserPreferencesRepository(
     }
 
     suspend fun clearManualPin() {
+        val now = System.currentTimeMillis()
         context.adaptiveDuaDataStore.edit { prefs ->
             prefs.remove(Keys.MANUAL_PINNED_DUA_ID)
+            val interval = (prefs[Keys.REFRESH_INTERVAL_MIN] ?: 20).coerceIn(15, 1440)
+            val existingNext = prefs[Keys.NEXT_ROTATION_AT] ?: 0L
+            if (existingNext <= now) {
+                prefs[Keys.NEXT_ROTATION_AT] = now + interval * 60_000L
+            }
             prefs[Keys.WIDGET_REVISION] = (prefs[Keys.WIDGET_REVISION] ?: 0L) + 1L
         }
     }

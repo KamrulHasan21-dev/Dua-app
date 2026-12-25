@@ -54,7 +54,7 @@ class WidgetUpdateWorker(
             val manualPinnedId = app.prefsRepository.getManualPinnedDuaIdSnapshot()
             val lastRotationAt = app.prefsRepository.getLastRotationAtSnapshot()
             val sleepSchedule = app.prefsRepository.getSleepScheduleSnapshot()
-            val minGapMs = RotationScheduler.computeMinGapMs(widgetConfig.refreshIntervalMinutes)
+            val minGapMs = RotationScheduler.computeWorkerMinGapMs(widgetConfig.refreshIntervalMinutes)
 
             return if (activeWidgetCount == 0) {
                 RotationWorkerOutcome.SkippedNoWidgets
@@ -124,7 +124,7 @@ class WidgetUpdateWorker(
                     forceChange = picked.id != currentActiveId,
                 )
                 if (updateWidgets) {
-                    WidgetUpdater.updateAllWidgets(app)
+                    WidgetUpdater.updateAllWidgets(app, force = true)
                 }
                 RotationWorkerOutcome.Rotated(picked.id, sleepWindowActive = inSleepWindow)
             }

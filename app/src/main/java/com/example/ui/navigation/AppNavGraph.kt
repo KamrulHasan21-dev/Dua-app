@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -736,7 +738,10 @@ fun AdaptiveDuaNavGraph(
             }
 
             // 5-item Bottom Navigation Bar (Home, Dua, Quran, AI, More)
-            if (isTopLevelTab) {
+            // Hide while IME keyboard is open on AI Chat so the input bar sits flush above the keyboard.
+            val imeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+            val hideBottomNavForIme = currentRoute.contains("AiChatRoute") && imeVisible
+            if (isTopLevelTab && !hideBottomNavForIme) {
                 AppBottomNavBar(
                     selectedTab = selectedTab,
                     onSelectTab = { tab ->

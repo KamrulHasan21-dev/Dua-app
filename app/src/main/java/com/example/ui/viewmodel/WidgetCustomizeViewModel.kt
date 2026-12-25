@@ -294,7 +294,7 @@ class WidgetCustomizeViewModel(
                 recommendationRepository.ensurePreferredLanguageTranslation(preview, cfg)
             }
             WidgetRefreshScheduler.ensureRotationIfWidgetsExist(appContext, cfg.refreshIntervalMinutes)
-            WidgetUpdater.updateAllWidgets(appContext)
+            WidgetUpdater.updateAllWidgets(appContext, force = true)
             _uiState.update {
                 it.copy(
                     isSaving = false,

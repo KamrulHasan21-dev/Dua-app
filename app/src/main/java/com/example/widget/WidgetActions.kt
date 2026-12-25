@@ -51,10 +51,13 @@ class DislikeDuaWidgetAction : ActionCallback {
         val app = context.applicationContext as? AdaptiveDuaApplication ?: return
         val dua = app.duaRepository.getAnyDuaById(duaId) ?: return
         app.duaRepository.recordDislike(dua, ContextTimeSlot.current().key)
-        // Immediately rotate away from a disliked dua locally (zero AI tokens)
-        app.recommendationRepository.getOrComputeCurrentDua(forceRefresh = true, allowAiCall = false)
+        // Immediately rotate away from a disliked dua locally (zero AI tokens) and reset countdown
         app.prefsRepository.bumpWidgetRevision()
-        WidgetUpdater.updateAllWidgets(app)
+        WidgetUpdater.refreshAndUpdateWidgets(
+            context = app,
+            forceRefresh = true,
+            allowAiCall = false,
+        )
     }
 }
 

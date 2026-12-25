@@ -100,6 +100,6 @@ class AndroidSettingsAgentGateway(
     }
 
     override suspend fun onWidgetStateChanged() {
-        WidgetUpdater.updateAllWidgets(appContext)
+        WidgetUpdater.updateAllWidgets(appContext, force = true)
     }
 }

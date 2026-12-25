@@ -72,6 +72,7 @@ import com.example.R
 import com.example.data.local.db.DuaAudioType
 import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.FeedbackActionType
+import com.example.data.local.prefs.BackgroundUpdateMode
 import com.example.data.local.prefs.WidgetBackgroundType
 import com.example.data.local.prefs.WidgetConfig
 import com.example.data.local.prefs.WidgetFontWeight
@@ -985,6 +986,10 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
             }
         }
 
+        val manualPinnedId = app.prefsRepository.getManualPinnedDuaIdSnapshot()
+        val isManualLocked = config.backgroundMode == BackgroundUpdateMode.MANUAL || manualPinnedId != null
+        val manualLockLabel = if (manualPinnedId != null) "পিন করা আছে" else "ম্যানুয়াল মোড"
+
         provideContent {
             WidgetCardContent(
                 dua = dua,
@@ -994,6 +999,8 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                 nextRotationAtMs = nextRotationAt,
                 playingDuaId = playingDuaId,
                 useAiVoiceFallback = voiceSettings.useAiVoiceFallback,
+                isManualLocked = isManualLocked,
+                manualLockLabel = manualLockLabel,
             )
         }
     }
@@ -1014,6 +1021,8 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
         nextRotationAtMs: Long = 0L,
         playingDuaId: String? = null,
         useAiVoiceFallback: Boolean = true,
+        isManualLocked: Boolean = false,
+        manualLockLabel: String = "পিন করা আছে",
     ) {
         val context = LocalContext.current
         val size = LocalSize.current
@@ -1320,34 +1329,9 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                             verticalAlignment = Alignment.Vertical.CenterVertically,
                             horizontalAlignment = horizontalGlanceAlignment,
                         ) {
-                            Text(
-                                text = "পরবর্তী দোয়া ~ ",
-                                style = TextStyle(
-                                    color = ColorProvider(countdownColor),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    fontFamily = glanceFontFamily,
-                                ),
-                                maxLines = 1,
-                            )
-                            if (remainingMs > 0L) {
-                                val chronometerViews = RemoteViews(
-                                    context.packageName,
-                                    R.layout.widget_countdown_chronometer,
-                                ).apply {
-                                    setChronometerCountDown(R.id.widget_countdown_chronometer, true)
-                                    setChronometer(
-                                        R.id.widget_countdown_chronometer,
-                                        SystemClock.elapsedRealtime() + remainingMs,
-                                        "%s",
-                                        true,
-                                    )
-                                    setTextColor(R.id.widget_countdown_chronometer, countdownArgb)
-                                }
-                                AndroidRemoteViews(remoteViews = chronometerViews)
-                            } else {
+                            if (isManualLocked) {
                                 Text(
-                                    text = "শীঘ্রই বদলাবে",
+                                    text = manualLockLabel,
                                     style = TextStyle(
                                         color = ColorProvider(countdownColor),
                                         fontSize = 9.sp,
@@ -1356,6 +1340,44 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                                     ),
                                     maxLines = 1,
                                 )
+                            } else {
+                                Text(
+                                    text = "পরবর্তী দোয়া ~ ",
+                                    style = TextStyle(
+                                        color = ColorProvider(countdownColor),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        fontFamily = glanceFontFamily,
+                                    ),
+                                    maxLines = 1,
+                                )
+                                if (remainingMs > 0L) {
+                                    val chronometerViews = RemoteViews(
+                                        context.packageName,
+                                        R.layout.widget_countdown_chronometer,
+                                    ).apply {
+                                        setChronometerCountDown(R.id.widget_countdown_chronometer, true)
+                                        setChronometer(
+                                            R.id.widget_countdown_chronometer,
+                                            SystemClock.elapsedRealtime() + remainingMs,
+                                            "%s",
+                                            true,
+                                        )
+                                        setTextColor(R.id.widget_countdown_chronometer, countdownArgb)
+                                    }
+                                    AndroidRemoteViews(remoteViews = chronometerViews)
+                                } else {
+                                    Text(
+                                        text = "শীঘ্রই বদলাবে",
+                                        style = TextStyle(
+                                            color = ColorProvider(countdownColor),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            fontFamily = glanceFontFamily,
+                                        ),
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
