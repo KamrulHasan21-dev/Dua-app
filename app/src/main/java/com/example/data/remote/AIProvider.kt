@@ -2,6 +2,8 @@ package com.example.data.remote
 
 import com.example.data.local.db.DuaEntity
 import com.example.domain.model.RecommendationContext
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
 
 data class AiApiConfig(
     val protocol: String,
@@ -67,11 +69,19 @@ data class AiMemoryUpdateCommand(
     val text: String,
 )
 
+@JsonClass(generateAdapter = true)
+data class AiWebSource(
+    @Json(name = "title") val title: String,
+    @Json(name = "url") val url: String,
+)
+
 sealed class AiChatAgentResponse {
     data class Success(
         val reply: String,
         val memoryUpdates: List<AiMemoryUpdateCommand>,
         val actions: List<AiAgentActionDto>,
+        val webSources: List<AiWebSource> = emptyList(),
+        val usedWebSearch: Boolean = false,
     ) : AiChatAgentResponse()
 
     data class Failure(val userSafeMessage: String) : AiChatAgentResponse()
@@ -112,6 +122,7 @@ interface AIProvider {
         userMemoryLines: List<String>,
         settingsSnapshot: String,
         catalogSummaryLines: List<String> = emptyList(),
+        enableWebSearch: Boolean = true,
     ): AiChatAgentResponse = AiChatAgentResponse.Failure("এই প্রোভাইডার AI চ্যাট সমর্থন করে না।")
 
     suspend fun testConnection(config: AiApiConfig): AiConnectionTestResult

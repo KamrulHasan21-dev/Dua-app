@@ -729,6 +729,7 @@ fun AdaptiveDuaNavGraph(
                         onClearAllMemories = chatVm::clearAllMemories,
                         onClearChat = chatVm::clearChat,
                         onClearStatus = chatVm::clearStatusMessage,
+                        onToggleWebSearch = chatVm::toggleWebSearch,
                         inBottomNavTab = true,
                     )
                 }

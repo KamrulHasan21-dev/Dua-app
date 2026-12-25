@@ -13,6 +13,9 @@ import com.example.data.remote.AIProvider
 import com.example.data.remote.AiApiConfig
 import com.example.data.remote.AiChatAgentResponse
 import com.example.data.remote.AiChatHistoryMessage
+import com.example.data.remote.AiWebSource
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
 import com.example.data.repository.AiChatRepository
 import com.example.data.repository.AiMemoryRepository
 import com.example.data.repository.DuaRepository
@@ -30,12 +33,21 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@JsonClass(generateAdapter = true)
+internal data class ChatMetadataEnvelope(
+    @Json(name = "chips") val chips: List<AppliedAgentChip> = emptyList(),
+    @Json(name = "sources") val sources: List<AiWebSource> = emptyList(),
+    @Json(name = "usedWebSearch") val usedWebSearch: Boolean = false,
+)
+
 data class ChatMessageUiItem(
     val id: Long,
     val role: String,
     val content: String,
     val chips: List<AppliedAgentChip>,
     val createdAt: Long,
+    val webSources: List<AiWebSource> = emptyList(),
+    val usedWebSearch: Boolean = false,
 )
 
 data class AiChatUiState(
@@ -45,6 +57,7 @@ data class AiChatUiState(
     val undoneLogIds: Set<Long> = emptySet(),
     val isAiConfigured: Boolean = false,
     val isSending: Boolean = false,
+    val webSearchEnabled: Boolean = true,
     val statusMessage: String? = null,
 )
 
@@ -60,6 +73,7 @@ class AiChatViewModel(
     private val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
     private val chipListType = Types.newParameterizedType(List::class.java, AppliedAgentChip::class.java)
     private val chipListAdapter = moshi.adapter<List<AppliedAgentChip>>(chipListType)
+    private val metadataEnvelopeAdapter = moshi.adapter(ChatMetadataEnvelope::class.java)
 
     private val _uiState = MutableStateFlow(AiChatUiState())
     val uiState: StateFlow<AiChatUiState> = _uiState.asStateFlow()
@@ -145,6 +159,7 @@ class AiChatViewModel(
                     userMemoryLines = memoryLines,
                     settingsSnapshot = settingsSnapshot,
                     catalogSummaryLines = catalogSummary,
+                    enableWebSearch = _uiState.value.webSearchEnabled,
                 )
 
                 when (response) {
@@ -182,11 +197,23 @@ class AiChatViewModel(
                                 append(")")
                             }
                         }
-                        val chipsJson = runCatching { chipListAdapter.toJson(appliedChips) }.getOrDefault("[]")
+                        val metaJson = if (response.webSources.isNotEmpty() || response.usedWebSearch) {
+                            runCatching {
+                                metadataEnvelopeAdapter.toJson(
+                                    ChatMetadataEnvelope(
+                                        chips = appliedChips,
+                                        sources = response.webSources,
+                                        usedWebSearch = response.usedWebSearch,
+                                    ),
+                                )
+                            }.getOrDefault("[]")
+                        } else {
+                            runCatching { chipListAdapter.toJson(appliedChips) }.getOrDefault("[]")
+                        }
                         chatRepository.appendMessage(
                             role = "assistant",
                             content = replyBody,
-                            appliedActionsJson = chipsJson,
+                            appliedActionsJson = metaJson,
                         )
                     }
 
@@ -270,6 +297,16 @@ class AiChatViewModel(
         }
     }
 
+    fun toggleWebSearch() {
+        _uiState.update { state ->
+            val next = !state.webSearchEnabled
+            state.copy(
+                webSearchEnabled = next,
+                statusMessage = if (next) "Google ওয়েব সার্চ চালু হয়েছে" else "Google ওয়েব সার্চ বন্ধ হয়েছে",
+            )
+        }
+    }
+
     fun clearStatusMessage() {
         _uiState.update { it.copy(statusMessage = null) }
     }
@@ -294,10 +331,27 @@ class AiChatViewModel(
     }
 
     private fun mapMessage(entity: AiChatMessageEntity): ChatMessageUiItem {
-        val chips = if (entity.appliedActionsJson.isBlank() || entity.appliedActionsJson == "[]") {
-            emptyList()
-        } else {
-            runCatching { chipListAdapter.fromJson(entity.appliedActionsJson) }.getOrNull().orEmpty()
+        val raw = entity.appliedActionsJson.trim()
+        val chips: List<AppliedAgentChip>
+        val sources: List<AiWebSource>
+        val usedWebSearch: Boolean
+        when {
+            raw.isBlank() || raw == "[]" -> {
+                chips = emptyList()
+                sources = emptyList()
+                usedWebSearch = false
+            }
+            raw.startsWith("{") -> {
+                val env = runCatching { metadataEnvelopeAdapter.fromJson(raw) }.getOrNull()
+                chips = env?.chips.orEmpty()
+                sources = env?.sources.orEmpty()
+                usedWebSearch = env?.usedWebSearch == true
+            }
+            else -> {
+                chips = runCatching { chipListAdapter.fromJson(raw) }.getOrNull().orEmpty()
+                sources = emptyList()
+                usedWebSearch = false
+            }
         }
         return ChatMessageUiItem(
             id = entity.id,
@@ -305,6 +359,8 @@ class AiChatViewModel(
             content = entity.content,
             chips = chips,
             createdAt = entity.createdAt,
+            webSources = sources,
+            usedWebSearch = usedWebSearch,
         )
     }
 

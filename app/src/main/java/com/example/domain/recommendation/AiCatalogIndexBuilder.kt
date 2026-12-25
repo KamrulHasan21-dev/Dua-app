@@ -76,10 +76,42 @@ object AiCatalogIndexBuilder {
         return score
     }
 
-    private fun tokenize(raw: String): Set<String> =
-        raw.lowercase()
+    private val SYNONYM_GROUPS: List<Set<String>> = listOf(
+        setOf("pora", "porar", "porashona", "poda", "পড়া", "পড়ার", "পড়াশোনা", "পড়া", "শিক্ষা", "জ্ঞান", "পরীক্ষা", "exam", "study", "knowledge", "ilm", "ইলম", "learning", "read", "reading"),
+        setOf("suror", "surur", "shuru", "shurur", "ager", "age", "আগের", "আগে", "শুরু", "শুরুর", "before", "start", "starting"),
+        setOf("ghum", "ghumanor", "ghumer", "ঘুম", "ঘুমানোর", "ঘুমের", "sleep", "sleeping", "night", "rat", "রাত"),
+        setOf("khawa", "khawar", "khabar", "খাবার", "খাওয়ার", "খাওয়া", "eat", "eating", "meal", "food"),
+        setOf("safar", "sofor", "bhromon", "সফর", "ভ্রমণ", "travel", "journey"),
+        setOf("masjid", "mosque", "মসজিদ", "নামাজ", "namaj", "namaz", "prayer", "salat", "salah"),
+        setOf("shanti", "monti", "mon", "chinta", "কষ্ট", "চিন্তা", "অশান্তি", "শান্তি", "মন", "anxiety", "stress", "peace", "distress"),
+        setOf("rizik", "rizq", "রিজিক", "জীবিকা", "sustenance", "provision", "barkat", "বরকত"),
+        setOf("maa", "baba", "pita", "mata", "paribar", "পরিবার", "পিতা", "মাতা", "parents", "family"),
+        setOf("rog", "susthota", "osukh", "রোগ", "সুস্থতা", "অসুখ", "healing", "sick", "illness", "health"),
+        setOf("sokal", "morning", "সকাল", "সকালের"),
+        setOf("sondha", "evening", "সন্ধ্যা", "বিকাল"),
+        setOf("tawba", "toba", "khoma", "ক্ষমা", "তওবা", "forgiveness", "istighfar"),
+        setOf("khatam", "khotom", "sesh", "শেষ", "খতম", "completing", "complete", "finish"),
+    )
+
+    internal fun expandTokens(tokens: Set<String>): Set<String> {
+        if (tokens.isEmpty()) return emptySet()
+        val expanded = LinkedHashSet<String>(tokens)
+        for (tok in tokens) {
+            for (group in SYNONYM_GROUPS) {
+                if (tok in group) {
+                    expanded.addAll(group)
+                }
+            }
+        }
+        return expanded
+    }
+
+    private fun tokenize(raw: String): Set<String> {
+        val base = raw.lowercase()
             .split(Regex("[\\s,.;:/\\-()]+"))
             .map { it.trim() }
             .filter { it.length >= 2 }
             .toSet()
+        return expandTokens(base)
+    }
 }

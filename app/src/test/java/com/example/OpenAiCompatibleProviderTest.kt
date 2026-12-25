@@ -211,4 +211,111 @@ class OpenAiCompatibleProviderTest {
         )
         assertTrue(failRes is AiTranslationResponse.Failure)
     }
+
+    @Test
+    fun `chatWithAgent uses Gemini Google Search grounding with header key and returns verified web sources`() = runTest {
+        var capturedUrl = ""
+        var capturedHeaderKey = ""
+        var capturedBody = ""
+
+        val groundingClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                capturedUrl = chain.request().url.toString()
+                capturedHeaderKey = chain.request().header("x-goog-api-key").orEmpty()
+                val buf = okio.Buffer()
+                chain.request().body?.writeTo(buf)
+                capturedBody = buf.readUtf8()
+                val json = """
+                    {
+                      "candidates": [
+                        {
+                          "content": {
+                            "parts": [
+                              { "text": "পড়া শুরুর আগে রাব্বি যিদনি ইলমা (সূরা ত্বাহা ২০:১১৪) পড়া উত্তম - ummah_126।" }
+                            ]
+                          },
+                          "groundingMetadata": {
+                            "webSearchQueries": ["পড়া শুরুর আগের দোয়া"],
+                            "groundingChunks": [
+                              { "web": { "uri": "https://quran.com/20/114", "title": "Surah Taha 20:114" } },
+                              { "web": { "uri": "javascript:alert(1)", "title": "Bad Link" } }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                """.trimIndent()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(json.toResponseBody())
+                    .build()
+            }
+            .build()
+
+        val provider = OpenAiCompatibleProvider(client = groundingClient)
+        val res = provider.chatWithAgent(
+            config = AiApiConfig(
+                protocol = "OpenAI-Compatible",
+                baseUrl = OpenAiCompatibleProvider.GEMINI_OPENAI_BASE_URL,
+                apiKey = "AIzaSyTestHeaderKey999",
+                modelName = "models/gemini-2.5-flash",
+            ),
+            historyLast12 = listOf(
+                com.example.data.remote.AiChatHistoryMessage(role = "user", content = "pora suror ager Dua"),
+            ),
+            userMemoryLines = emptyList(),
+            settingsSnapshot = "",
+            catalogSummaryLines = listOf("ummah_126|Dua Upon Completing the Quran|Completing Quran|quran|khatam"),
+            enableWebSearch = true,
+        )
+
+        assertTrue(res is com.example.data.remote.AiChatAgentResponse.Success)
+        val ok = res as com.example.data.remote.AiChatAgentResponse.Success
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+            capturedUrl,
+        )
+        assertTrue(!capturedUrl.contains("AIzaSyTestHeaderKey999"))
+        assertEquals("AIzaSyTestHeaderKey999", capturedHeaderKey)
+        assertTrue(capturedBody.contains("google_search"))
+        assertTrue(ok.usedWebSearch)
+        assertEquals(1, ok.webSources.size)
+        assertEquals("https://quran.com/20/114", ok.webSources.first().url)
+        assertTrue(!ok.reply.contains("ummah_126"))
+        assertTrue(ok.reply.contains("রাব্বি যিদনি ইলমা"))
+    }
+
+    @Test
+    fun `parseChatAgentContent rescues plain text and truncated JSON and strips leaked ids`() {
+        val provider = OpenAiCompatibleProvider()
+
+        val plainRes = provider.parseChatAgentContent(
+            "পড়া শুরুর দোয়া: রাব্বি যিদনি ইলমা (ummah_126)",
+        )
+        assertTrue(plainRes is com.example.data.remote.AiChatAgentResponse.Success)
+        val plainOk = plainRes as com.example.data.remote.AiChatAgentResponse.Success
+        assertTrue(plainOk.reply.contains("রাব্বি যিদনি ইলমা"))
+        assertTrue(!plainOk.reply.contains("ummah_126"))
+
+        val truncatedRes = provider.parseChatAgentContent(
+            """{"reply":"পড়া শুরুর আগে পড়ুন: রাব্বি যিদনি ইলমা।","actions":[{"name":"pi""",
+        )
+        assertTrue(truncatedRes is com.example.data.remote.AiChatAgentResponse.Success)
+        assertEquals(
+            "পড়া শুরুর আগে পড়ুন: রাব্বি যিদনি ইলমা।",
+            (truncatedRes as com.example.data.remote.AiChatAgentResponse.Success).reply,
+        )
+
+        assertTrue(OpenAiCompatibleProvider.isLikelySettingsOrActionRequest("রিফ্রেশ ৩০ মিনিট"))
+        assertTrue(!OpenAiCompatibleProvider.isLikelySettingsOrActionRequest("pora suror ager Dua"))
+        assertTrue(!OpenAiCompatibleProvider.isLikelySettingsOrActionRequest("পড়া শুরুর আগের দোয়া"))
+
+        val expanded = com.example.domain.recommendation.AiCatalogIndexBuilder.expandTokens(setOf("pora", "suror"))
+        assertTrue(expanded.contains("knowledge"))
+        assertTrue(expanded.contains("study"))
+        assertTrue(expanded.contains("before"))
+    }
 }

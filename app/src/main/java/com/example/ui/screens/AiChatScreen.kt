@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.Add
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
@@ -88,6 +90,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -131,6 +134,7 @@ fun AiChatScreen(
     onClearAllMemories: () -> Unit,
     onClearChat: () -> Unit,
     onClearStatus: () -> Unit,
+    onToggleWebSearch: () -> Unit = {},
     inBottomNavTab: Boolean = false,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
@@ -214,6 +218,18 @@ fun AiChatScreen(
                                 onClick = {
                                     showOverflowMenu = false
                                     showMemorySheet = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (state.webSearchEnabled) "Google সার্চ: চালু" else "Google সার্চ: বন্ধ")
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Language, contentDescription = null)
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onToggleWebSearch()
                                 },
                             )
                             DropdownMenuItem(
@@ -441,7 +457,7 @@ fun AiChatScreen(
                                             color = MaterialTheme.colorScheme.primary,
                                         )
                                         Text(
-                                            text = "উত্তর তৈরি হচ্ছে…",
+                                            text = if (state.webSearchEnabled) "তথ্য খোঁজা হচ্ছে…" else "উত্তর তৈরি হচ্ছে…",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -663,6 +679,66 @@ private fun ChatBubbleItem(
                 },
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             )
+        }
+
+        if (!isUser && (message.usedWebSearch || message.webSources.isNotEmpty())) {
+            val uriHandler = LocalUriHandler.current
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (message.usedWebSearch) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Language,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = "Google সার্চ",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+                message.webSources.forEach { src ->
+                    AssistChip(
+                        onClick = {
+                            if (src.url.startsWith("https://", ignoreCase = true) ||
+                                src.url.startsWith("http://", ignoreCase = true)
+                            ) {
+                                runCatching { uriHandler.openUri(src.url) }
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = src.title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 180.dp),
+                            )
+                        },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = "ওয়েব লিংক খুলুন",
+                                modifier = Modifier.size(14.dp),
+                            )
+                        },
+                    )
+                }
+            }
         }
 
         if (!isUser && message.chips.isNotEmpty()) {
