@@ -139,6 +139,12 @@ class AdaptiveDuaApplication : Application() {
         )
     }
 
+    val collectionRepository: com.example.data.repository.CollectionRepository by lazy {
+        com.example.data.repository.CollectionRepository(
+            collectionDao = database.collectionDao(),
+        )
+    }
+
     val ummahApiClient: UmmahApiClient by lazy {
         UmmahApiClient()
     }

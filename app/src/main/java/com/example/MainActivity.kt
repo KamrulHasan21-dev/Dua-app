@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.navigation.AdaptiveDuaNavGraph
 import com.example.ui.theme.AdaptiveDuaTheme
+import com.example.ui.theme.AppAccentColor
 import com.example.ui.theme.AppThemeMode
 import com.example.widget.WidgetActionParams
 
@@ -27,7 +28,17 @@ class MainActivity : ComponentActivity() {
             val themeMode by app.prefsRepository.themeMode.collectAsStateWithLifecycle(
                 initialValue = AppThemeMode.SYSTEM,
             )
-            AdaptiveDuaTheme(themeMode = themeMode) {
+            val accentColor by app.prefsRepository.accentColor.collectAsStateWithLifecycle(
+                initialValue = AppAccentColor.GREEN,
+            )
+            val appFontScale by app.prefsRepository.appFontScale.collectAsStateWithLifecycle(
+                initialValue = 1.0f,
+            )
+            AdaptiveDuaTheme(
+                themeMode = themeMode,
+                accentColor = accentColor,
+                appFontScale = appFontScale,
+            ) {
                 AdaptiveDuaNavGraph(
                     openDuaIdRequest = openDuaIdRequest,
                     onOpenDuaRequestHandled = { openDuaIdRequest = null },

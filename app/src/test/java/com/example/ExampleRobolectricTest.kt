@@ -54,8 +54,11 @@ class ExampleRobolectricTest {
     fun `home screen navigates to customize with four independent language toggles and no resizer`() {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("home_recommended_dua_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("add_widget_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("quick_action_quran").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_action_customize").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("widget_hub_preview_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("widget_row_content").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("live_widget_preview_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("toggle_show_arabic").performScrollTo().assertIsDisplayed()
@@ -69,6 +72,8 @@ class ExampleRobolectricTest {
     fun `dua library uses simplified search, category filters, and favorites without technical chips`() {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("quick_action_library").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("library_search_toggle_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("library_search_input").assertIsDisplayed()
         composeTestRule.onNodeWithTag("filter_all_chip").assertIsDisplayed()

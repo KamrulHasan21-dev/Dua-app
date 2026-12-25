@@ -34,6 +34,7 @@ data class QuranListUiState(
     val fullDownloadCompleted: Int = 0,
     val fullDownloadTotal: Int = QuranRepository.TOTAL_SURAHS,
     val bookmarkedCount: Int = 0,
+    val bookmarkedAyahs: List<QuranAyahEntity> = emptyList(),
     val statusMessage: String? = null,
 )
 
@@ -81,8 +82,8 @@ class QuranViewModel(
                 quranRepository.lastRead,
                 quranRepository.bookmarkedAyahs,
             ) { surahs, dlCount, lastRead, bookmarks ->
-                Quad(surahs, dlCount, lastRead, bookmarks.size)
-            }.collect { (surahs, dlCount, lastRead, bookmarkCount) ->
+                Quad(surahs, dlCount, lastRead, bookmarks)
+            }.collect { (surahs, dlCount, lastRead, bookmarks) ->
                 _listState.update { state ->
                     val filtered = QuranRepository.filterSurahs(
                         surahs = surahs,
@@ -94,7 +95,8 @@ class QuranViewModel(
                         filteredSurahs = filtered,
                         downloadedCount = dlCount,
                         lastRead = lastRead,
-                        bookmarkedCount = bookmarkCount,
+                        bookmarkedCount = bookmarks.size,
+                        bookmarkedAyahs = bookmarks,
                     )
                 }
             }

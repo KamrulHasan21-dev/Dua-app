@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,10 +82,7 @@ import com.example.audio.DuaPlaybackState
 import com.example.audio.PlaybackStatus
 import com.example.data.local.db.DuaAudioType
 import com.example.data.local.db.QuranSurahEntity
-import com.example.ui.theme.DarkPrimary
-import com.example.ui.theme.DarkPrimaryContainer
-import com.example.ui.theme.LightPrimary
-import com.example.ui.theme.LightPrimaryDark
+import com.example.ui.theme.LocalAdaptiveColors
 import com.example.ui.theme.NAV_TRANSITION_DURATION_MS
 import com.example.ui.theme.rememberAnimationsEnabled
 import kotlinx.coroutines.delay
@@ -120,11 +118,13 @@ fun FloatingPlayerBubbleOverlay(
     modifier: Modifier = Modifier,
     autoCollapseDelayMs: Long = 4_000L,
     overrideVisible: Boolean? = null,
+    bottomExclusionDp: Dp = 0.dp,
+    onOpenFullPlayer: () -> Unit = {},
 ) {
     val visible = overrideVisible ?: (playbackState.isActive || playbackState.audioUnavailable)
     val animationsEnabled = rememberAnimationsEnabled()
     val density = LocalDensity.current
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val extraColors = LocalAdaptiveColors.current
 
     var edgeRight by remember(initialEdgeRight) { mutableStateOf(initialEdgeRight) }
     var yFraction by remember(initialYFraction) { mutableFloatStateOf(initialYFraction.coerceIn(0.06f, 0.94f)) }
@@ -189,17 +189,17 @@ fun FloatingPlayerBubbleOverlay(
         playbackState.activeTitleBn.ifBlank { "দোয়া চলছে" }
     }
 
-    val gradientColors = if (isDark) {
-        listOf(DarkPrimary, DarkPrimaryContainer)
-    } else {
-        listOf(LightPrimary, LightPrimaryDark)
-    }
+    val gradientColors = listOf(
+        MaterialTheme.colorScheme.primary,
+        extraColors.primaryDark,
+    )
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
+            .padding(bottom = bottomExclusionDp)
             .imePadding(),
     ) {
         val bubblePx = with(density) { BubbleLayoutManager.PLAYER_BUBBLE_SIZE_DP.dp.toPx() }
@@ -342,6 +342,10 @@ fun FloatingPlayerBubbleOverlay(
                         onOpenSettings = {
                             isExpanded = false
                             onOpenSettings()
+                        },
+                        onOpenFullPlayer = {
+                            isExpanded = false
+                            onOpenFullPlayer()
                         },
                     )
                 }
@@ -551,6 +555,10 @@ fun FloatingPlayerBubbleOverlay(
                             isExpanded = false
                             onOpenSettings()
                         },
+                        onOpenFullPlayer = {
+                            isExpanded = false
+                            onOpenFullPlayer()
+                        },
                     )
                 }
             }
@@ -566,6 +574,7 @@ private fun ExpandedPlayerPill(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenFullPlayer: () -> Unit,
 ) {
     AnimatedVisibility(
         visible = true,
@@ -620,7 +629,10 @@ private fun ExpandedPlayerPill(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .padding(horizontal = 2.dp),
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onOpenFullPlayer)
+                        .padding(horizontal = 4.dp, vertical = 10.dp)
+                        .testTag("player_pill_open_full_button"),
                 )
                 IconButton(
                     onClick = onNext,

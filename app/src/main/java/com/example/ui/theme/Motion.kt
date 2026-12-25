@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 
 const val NAV_TRANSITION_DURATION_MS = 220
-const val CARD_FADE_DURATION_MS = 180
+const val CARD_FADE_DURATION_MS = 220
 
 val NAV_ENTER_SLIDE_SPEC: FiniteAnimationSpec<IntOffset> = tween(
     durationMillis = NAV_TRANSITION_DURATION_MS,

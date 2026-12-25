@@ -26,6 +26,8 @@ class UserPreferencesRepository(
 ) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ACCENT_COLOR = stringPreferencesKey("accent_color")
+        val APP_FONT_SCALE = floatPreferencesKey("app_font_scale")
         val SEED_INITIALIZED = booleanPreferencesKey("seed_initialized")
         val BG_SEED_INITIALIZED = booleanPreferencesKey("bg_seed_initialized")
         val ACTIVE_DUA_ID = stringPreferencesKey("active_dua_id")
@@ -160,6 +162,14 @@ class UserPreferencesRepository(
 
     val themeMode: Flow<AppThemeMode> = context.adaptiveDuaDataStore.data.map { prefs ->
         AppThemeMode.fromKey(prefs[Keys.THEME_MODE])
+    }
+
+    val accentColor: Flow<com.example.ui.theme.AppAccentColor> = context.adaptiveDuaDataStore.data.map { prefs ->
+        com.example.ui.theme.AppAccentColor.fromKey(prefs[Keys.ACCENT_COLOR])
+    }
+
+    val appFontScale: Flow<Float> = context.adaptiveDuaDataStore.data.map { prefs ->
+        (prefs[Keys.APP_FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.35f)
     }
 
     val widgetConfig: Flow<WidgetConfig> = context.adaptiveDuaDataStore.data.map { prefs ->
@@ -533,6 +543,14 @@ class UserPreferencesRepository(
 
     suspend fun saveThemeMode(mode: AppThemeMode) {
         context.adaptiveDuaDataStore.edit { it[Keys.THEME_MODE] = mode.key }
+    }
+
+    suspend fun saveAccentColor(color: com.example.ui.theme.AppAccentColor) {
+        context.adaptiveDuaDataStore.edit { it[Keys.ACCENT_COLOR] = color.key }
+    }
+
+    suspend fun saveAppFontScale(scale: Float) {
+        context.adaptiveDuaDataStore.edit { it[Keys.APP_FONT_SCALE] = scale.coerceIn(0.85f, 1.35f) }
     }
 
     suspend fun saveWidgetConfig(config: WidgetConfig) {

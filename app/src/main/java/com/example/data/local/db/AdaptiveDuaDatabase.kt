@@ -23,8 +23,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AgentActionLogEntity::class,
         QuranSurahEntity::class,
         QuranAyahEntity::class,
+        DuaCollectionEntity::class,
+        DuaCollectionCrossRef::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class AdaptiveDuaDatabase : RoomDatabase() {
@@ -37,6 +39,7 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
     abstract fun aiChatDao(): AiChatDao
     abstract fun agentActionLogDao(): AgentActionLogDao
     abstract fun quranDao(): QuranDao
+    abstract fun collectionDao(): CollectionDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -316,6 +319,34 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS dua_collections (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS dua_collection_items (
+                        collectionId TEXT NOT NULL,
+                        duaId TEXT NOT NULL,
+                        addedAt INTEGER NOT NULL,
+                        PRIMARY KEY(collectionId, duaId),
+                        FOREIGN KEY(collectionId) REFERENCES dua_collections(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_dua_collection_items_collectionId ON dua_collection_items(collectionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_dua_collection_items_duaId ON dua_collection_items(duaId)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AdaptiveDuaDatabase? = null
 
@@ -336,6 +367,7 @@ abstract class AdaptiveDuaDatabase : RoomDatabase() {
                         MIGRATION_6_7,
                         MIGRATION_7_8,
                         MIGRATION_8_9,
+                        MIGRATION_9_10,
                     )
                     .build()
                     .also { INSTANCE = it }

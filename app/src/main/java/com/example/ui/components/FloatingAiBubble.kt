@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalAdaptiveColors
@@ -96,6 +98,10 @@ fun FloatingAiBubbleOverlay(
     onHideUntilNextLaunch: () -> Unit,
     onPositionCommitted: (edgeRight: Boolean, yFraction: Float) -> Unit,
     modifier: Modifier = Modifier,
+    playerBubbleVisible: Boolean = false,
+    playerEdgeRight: Boolean = true,
+    playerYFraction: Float = 0.56f,
+    bottomExclusionDp: Dp = 0.dp,
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
     val adaptiveColors = LocalAdaptiveColors.current
@@ -129,18 +135,36 @@ fun FloatingAiBubbleOverlay(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
+            .padding(bottom = bottomExclusionDp)
             .imePadding(),
     ) {
-        val bubblePx = with(density) { AiBubbleGeometry.BUBBLE_SIZE_DP.dp.toPx() }
-        val marginPx = with(density) { AiBubbleGeometry.EDGE_MARGIN_DP.dp.toPx() }
+        val bubblePx = with(density) { BubbleLayoutManager.AI_BUBBLE_SIZE_DP.dp.toPx() }
+        val playerPx = with(density) { BubbleLayoutManager.PLAYER_BUBBLE_SIZE_DP.dp.toPx() }
+        val marginPx = with(density) { BubbleLayoutManager.EDGE_MARGIN_DP.dp.toPx() }
+        val gapPx = with(density) { BubbleLayoutManager.MIN_VERTICAL_GAP_DP.dp.toPx() }
         val containerWPx = constraints.maxWidth.toFloat()
         val containerHPx = constraints.maxHeight.toFloat()
         val minX = marginPx.coerceAtLeast(0f)
         val maxX = (containerWPx - bubblePx - marginPx).coerceAtLeast(minX)
         val maxY = (containerHPx - bubblePx - marginPx).coerceAtLeast(0f)
 
-        val targetX = if (isDragging) dragX.coerceIn(minX, maxX) else if (edgeRight) maxX else minX
-        val targetY = if (isDragging) dragY.coerceIn(0f, maxY) else (yFraction * maxY).coerceIn(0f, maxY)
+        val dual = BubbleLayoutManager.computeDualLayout(
+            containerWidthPx = containerWPx,
+            containerHeightPx = containerHPx,
+            aiSizePx = bubblePx,
+            playerSizePx = playerPx,
+            marginPx = marginPx,
+            gapPx = gapPx,
+            aiVisible = visible,
+            aiEdgeRight = edgeRight,
+            aiYFraction = yFraction,
+            playerVisible = playerBubbleVisible,
+            playerEdgeRight = playerEdgeRight,
+            playerYFraction = playerYFraction,
+        )
+
+        val targetX = if (isDragging) dragX.coerceIn(minX, maxX) else dual.ai.xPx
+        val targetY = if (isDragging) dragY.coerceIn(0f, maxY) else dual.ai.yPx
 
         val animatedX by animateFloatAsState(
             targetValue = targetX,

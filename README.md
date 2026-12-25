@@ -136,24 +136,22 @@ app/src/main/java/com/example/
 
 ## Screen Descriptions
 
-1. **Home (`HomeScreen`)**:
-   - Emerald mosque emblem, title, Settings action, dawn mosque hero banner, Bengali greeting, animated `HomeRecommendedDuaCard` (180ms crossfade between Duas/pages), Play/Pause/Stop audio controls, Like/Dislike/Favorite/Refresh actions, `+ হোম স্ক্রিনে উইজেট যোগ করুন` CTA, and quick-action cards (inline **AI চ্যাট** entry replaced by the floating AI bubble).
-2. **Widget Customization (`WidgetCustomizeScreen`, `WidgetCustomizeDialogs`)**:
-   - Live responsive preview (`LiveWidgetPreviewCard`) including countdown preview, Content/Design/AI tabs, four independent language switches (`Arabic Original`, `Bengali Meaning`, `Bengali Pronunciation`, `English Translation`), **`"কাউন্টডাউন দেখান"`** toggle (auto-hidden on `2×2`), typography controls, and unlimited backgrounds.
-3. **Dua Library (`DuaLibraryScreen`, `DuaDetailSheet`)**:
-   - Instant local Room v7 normalized `searchBlob` multi-word search, **`"AI দিয়ে খুঁজুন"`** chip (also offered automatically when local results are empty), **`"AI সুপারিশ"`** section with short Bengali reasons backed by a 7-day Room cache (`ai_search_cache`), and inline Play/Pause/Stop audio controls on cards and detail sheet.
-4. **AI Chat (`AiChatModalSheet` & `AiChatScreen`)**:
-   - Opened from the draggable **Floating AI Bubble** as a full-height swipeable modal bottom sheet with quick chips (`"আজকের দোয়া সুপারিশ"`, `"ঘুমের দোয়া"`, `"রিফ্রেশ ৩০ মিনিট"`), typing indicator, multiline input, agent confirmation cards with **`"পূর্বাবস্থায়"`** undo, and overflow menu (`শেখা তথ্য`, `অ্যাকশন লগ`, `চ্যাট মুছুন`). Preserves all persistent chat (last 200 messages), `user_memory`, and whitelisted settings agent logic.
-5. **Settings (`SettingsScreen`, `SettingsDialogs`)**:
-   - **Custom Refresh Interval**: Preset chips (`15/20/30/60/120/360` min) plus custom numeric input (`>= 15`, error `"সর্বনিম্ন ১৫ মিনিট"`), re-enqueuing `"dua_rotation"` via `RotationScheduler.apply(minutes)`.
-   - **Voice & Audio (`"ভয়েস ও অডিও প্লেব্যাক"`)**: Reciter selector (Al Quran Cloud editions, default `ar.alafasy`), speed (`0.75/1/1.25`), repeat (`1/3/7`), **`"অর্থ শুনুন"`** (Bengali TTS), **`"অটো-প্লে"`** (default OFF), and **`"অডিও ক্যাশ মুছুন"`**.
-   - **Floating AI Bubble (`"ভাসমান AI বাবল"`)**: Toggle to enable or disable the in-app floating AI bubble.
-   - **Sleep Timer Default (`"ঘুমের টাইমার ডিফল্ট"`)**: Default Quran sleep timer (`বন্ধ`, `১৫/৩০/৪৫/৬০ মিনিট`, `এই সূরা শেষে`).
-   - **Read-Only `"AI সেট করা সেটিংস"` Card**: Shows AI-applied refresh interval / sleep schedule with edit and reset controls.
-   - **AI API Configuration**, **Theme Settings**, **Encrypted Backup & Restore (`.adbak`)**, **Learned Preferences & Reset**, and **Catalog Sync & Import (`"দোয়া সংগ্রহ"`)**.
-6. **Quran Tab (`QuranListScreen` & `QuranReaderScreen`)**:
-   - Bottom-nav tab **`"কুরআন"`** alongside **`"হোম"`** and **`"দোয়া"`**. Shows all 114 surahs with Arabic/Bengali/English names, ayah count, মাক্কী/মাদানী badge, normalized multilingual search, Juz 1–30 jump chips, **`"সম্পূর্ণ কুরআন ডাউনলোড"`** progress card, and **`"পড়া চালিয়ে যান"`** resume card.
-   - Reader displays large RTL Arabic (`Noto Naskh Arabic`), Bengali/English translation toggles, font-size stepper, ayah bookmarks, auto-scrolling Media3 playlist playback, repeat (`একবার` / `আয়াত রিপিট` / `সূরা রিপিট`), offline surah audio caching, and sleep timer sheet.
+1. **Splash (`SplashScreen`)**: Centered mosque logo badge, app title, `"Dua • Quran • AI"` subtitle, subtle green waves, and Android 12+ SplashScreen API integration (`ic_splash_mosque.xml`).
+2. **Home (`HomeScreen`)**: Top bar with mosque badge, notification & search actions, filter chips (`All` / `Dua` / `Quran` / `AI`), `"Today's Dua"` gradient hero card with play/pause button, four flat rows (`Dua Library`, `Quran`, `AI Chat`, `Widget`), and the 5-item bottom navigation bar (`Home`, `Dua`, `Quran`, `AI`, `More`).
+3. **Dua Detail (`DuaDetailScreen`)**: Full-screen view with mint category pill, large RTL Arabic (`Noto Naskh Arabic`), `উচ্চারণ` / `অর্থ` / `তথ্য` segmented tabs, favorite heart, previous/next/play/pause controls, and widget pinning.
+4. **Dua Library (`DuaLibraryScreen`)**: Collapsible normalized multi-word search, category filter chips, colored outline category icons, and compact round play buttons on each dua row.
+5. **Quran Home (`QuranListScreen`)**: `সূরা` / `পারা` / `বুকমার্ক` segmented tabs, ornamental 8-point rosette surah number badges, resume shortcut, and resumable offline full-Quran download progress.
+6. **Surah Reader (`QuranReaderScreen`)**: Bismillah header (hidden for surahs 1 & 9), RTL Arabic with optional Bengali/English meanings, playing-ayah highlight, reader settings dialog, bottom playback controls, and overflow menu (sleep timer, repeat mode, offline downloads).
+7. **AI Chat (`AiChatScreen` & `AiChatModalSheet`)**: Welcome card with green sparkle avatar, 3 outline-icon suggestion chips, pill input `"প্রশ্ন লিখুন..."` with voice input mic button and round send button, plus overflow menu for learned memory, action log, and undo chips.
+8. **Widget (`WidgetHubScreen` & `WidgetCustomizeScreen`)**: Live mosque-gradient preview card with 4 pager dots, `কনটেন্ট` / `ডিজাইন` / `আপডেট সময়` (presets `15/20/30/60/120/360` min + custom `>= 15`), and full-width `"উইজেট যুক্ত করুন"` pin button.
+9. **My Collection (`MyCollectionScreen`)**: `"প্রিয় দোয়া"` and `"সংগ্রহসমূহ"` segmented tabs backed by **Room v10** (`dua_collections` & `dua_collection_items`), supporting full custom collection CRUD (create, rename, delete, add/remove/move duas).
+10. **Full Player (`FullPlayerScreen`)**: Opened by expanding and tapping the floating player bubble pill. Features large rounded mosque artwork, progress slider, shuffle/previous/play-pause/next/repeat controls, and Speed / Sleep Timer / Playlist action tiles.
+11. **Settings (`SettingsScreen`)**: Clean flat 6-row layout (`বিজ্ঞপ্তি`, `অডিও`, `AI সেটিংস`, `উইজেট`, `ব্যাকআপ ও পুনরুদ্ধার`, `অ্যাপ সম্পর্কে`), each opening a focused Material 3 sheet/dialog (sleep schedule, reciter, Bengali voice, AI Keystore API config, encrypted `.adbak` backup/restore, and read-only `"সর্বশেষ আপডেট"` line in About). Manual update/data-source sync screens are not exposed in navigation.
+12. **Appearance (`AppearanceScreen`)**: Theme cards (`আলো` / `অন্ধকার` / `সিস্টেম`), 5 dynamic app-wide accent color swatches (`green`, `blue`, `purple`, `pink`, `orange`), and font-size slider (`0.85f..1.35f`) with live Arabic + Bengali preview persisted in DataStore.
+
+**Bottom Navigation `More` Sheet**: Tapping `More` opens a modal bottom sheet linking to `আমার সংগ্রহ`, `উইজেট`, `চেহারার ধরন`, and `সেটিংস`.
+
+**Coordinated Floating Bubbles**: `FloatingAiBubbleOverlay` and `FloatingPlayerBubbleOverlay` share `BubbleLayoutManager.computeDualLayout(...)` with bottom-bar exclusion padding so they never overlap each other or cover the bottom navigation bar.
 
 ---
 

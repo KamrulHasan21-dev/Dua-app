@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,28 +25,33 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -68,14 +80,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.db.AgentActionLogEntity
@@ -83,12 +100,22 @@ import com.example.data.local.db.UserMemoryEntity
 import com.example.data.local.db.UserMemorySource
 import com.example.data.local.db.UserMemoryType
 import com.example.domain.agent.AppliedAgentChip
+import com.example.ui.components.AppTopBar
+import com.example.ui.theme.AdaptiveDuaTheme
+import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalAdaptiveColors
 import com.example.ui.viewmodel.AiChatUiState
 import com.example.ui.viewmodel.ChatMessageUiItem
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private data class AiSuggestionPrompt(
+    val icon: ImageVector,
+    val label: String,
+    val prompt: String,
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -104,15 +131,29 @@ fun AiChatScreen(
     onClearAllMemories: () -> Unit,
     onClearChat: () -> Unit,
     onClearStatus: () -> Unit,
+    inBottomNavTab: Boolean = false,
 ) {
     val adaptiveColors = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     var inputText by rememberSaveable { mutableStateOf("") }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showMemorySheet by remember { mutableStateOf(false) }
     var showActionLogDialog by remember { mutableStateOf(false) }
     var showClearChatConfirm by remember { mutableStateOf(false) }
+
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotEmpty()) {
+                inputText = if (inputText.isBlank()) spoken else "$inputText $spoken"
+            }
+        }
+    }
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage
@@ -128,62 +169,28 @@ fun AiChatScreen(
         }
     }
 
+    val sendCurrent: () -> Unit = {
+        if (inputText.isNotBlank() && !state.isSending) {
+            onSendMessage(inputText)
+            inputText = ""
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.navigationBarsPadding(),
+                modifier = if (inBottomNavTab) Modifier else Modifier.navigationBarsPadding(),
             )
         },
         topBar = {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(0.5.dp, adaptiveColors.border),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("ai_chat_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "ফিরে যান",
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "AI চ্যাট",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (state.isAiConfigured) "লোকাল মেমোরি ও সেটিংস এজেন্ট" else "API সেট করা নেই",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    IconButton(
-                        onClick = { showMemorySheet = true },
-                        modifier = Modifier.testTag("ai_chat_memory_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Psychology,
-                            contentDescription = "AI যা শিখেছে",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+            AppTopBar(
+                title = "AI চ্যাট",
+                onBack = onBack,
+                backTestTag = "ai_chat_back_button",
+                actions = {
                     Box {
                         IconButton(
                             onClick = { showOverflowMenu = true },
@@ -192,6 +199,7 @@ fun AiChatScreen(
                             Icon(
                                 imageVector = Icons.Outlined.MoreVert,
                                 contentDescription = "আরও অপশন",
+                                tint = MaterialTheme.colorScheme.onBackground,
                             )
                         }
                         DropdownMenu(
@@ -230,65 +238,104 @@ fun AiChatScreen(
                             )
                         }
                     }
-                }
-            }
+                },
+            )
         },
         bottomBar = {
             Surface(
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(0.5.dp, adaptiveColors.border),
+                color = MaterialTheme.colorScheme.background,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
+                    .let { if (inBottomNavTab) it else it.navigationBarsPadding() }
                     .imePadding(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = { inputText = it },
-                        placeholder = {
-                            Text(
-                                text = "লিখুন… (যেমন: ৩০ মিনিট পরপর দোয়া দেখাও)",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        singleLine = false,
-                        maxLines = 3,
-                        shape = RoundedCornerShape(24.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(
-                            onSend = {
-                                if (inputText.isNotBlank() && !state.isSending) {
-                                    onSendMessage(inputText)
-                                    inputText = ""
-                                }
-                            },
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("ai_chat_input"),
-                    )
+                    // Rounded white input pill with trailing mic button
                     Surface(
-                        onClick = {
-                            if (inputText.isNotBlank() && !state.isSending) {
-                                onSendMessage(inputText)
-                                inputText = ""
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, adaptiveColors.border),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 18.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 12.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (inputText.isEmpty()) {
+                                    Text(
+                                        text = "প্রশ্ন লিখুন...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = inputText,
+                                    onValueChange = { inputText = it },
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    maxLines = 3,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                    keyboardActions = KeyboardActions(onSend = { sendCurrent() }),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("ai_chat_input"),
+                                )
                             }
-                        },
-                        enabled = inputText.isNotBlank() && !state.isSending,
-                        shape = RoundedCornerShape(24.dp),
-                        color = if (inputText.isNotBlank() && !state.isSending) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
+                            IconButton(
+                                onClick = {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(
+                                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                        )
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD")
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "আপনার প্রশ্ন বলুন…")
+                                    }
+                                    runCatching {
+                                        speechLauncher.launch(intent)
+                                    }.onFailure {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("এই ডিভাইসে ভয়েস ইনপুট উপলব্ধ নেই।")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("ai_chat_mic_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Mic,
+                                    contentDescription = "ভয়েস ইনপুট",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // Round green send button matching Screen 7
+                    Surface(
+                        onClick = sendCurrent,
+                        enabled = !state.isSending && inputText.isNotBlank(),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("ai_chat_send_button"),
@@ -298,17 +345,13 @@ fun AiChatScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = MaterialTheme.colorScheme.onPrimary,
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
                                     contentDescription = "পাঠান",
-                                    tint = if (inputText.isNotBlank()) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -333,13 +376,13 @@ fun AiChatScreen(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f)),
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -349,7 +392,6 @@ fun AiChatScreen(
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.weight(1f),
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
                             TextButton(onClick = onOpenSettings) {
                                 Text("সেটিংস")
                             }
@@ -386,7 +428,7 @@ fun AiChatScreen(
                             item(key = "typing_indicator") {
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    color = adaptiveColors.surfaceSubtle,
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -396,6 +438,7 @@ fun AiChatScreen(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(16.dp),
                                             strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary,
                                         )
                                         Text(
                                             text = "উত্তর তৈরি হচ্ছে…",
@@ -460,52 +503,123 @@ private fun AiChatEmptyState(
     onPickPrompt: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val suggestions = listOf(
-        "আমি ঘুমানোর আগে শান্তির দোয়া পছন্দ করি",
-        "উইজেট প্রতি ৩০ মিনিট পরপর বদলাবে",
-        "রাত ১১টা থেকে সকাল ৫টা ঘুমের সময় সেট করো",
-        "উইজেটে শুধু আরবি ও বাংলা অর্থ দেখাও",
-    )
+    val adaptiveColors = LocalAdaptiveColors.current
+    val suggestions = remember {
+        listOf(
+            AiSuggestionPrompt(
+                icon = Icons.Outlined.Search,
+                label = "মন শান্তির জন্য দোয়া",
+                prompt = "মন শান্তির জন্য সহীহ দোয়া ও পরামর্শ দাও",
+            ),
+            AiSuggestionPrompt(
+                icon = Icons.Outlined.FavoriteBorder,
+                label = "রিজিক বৃদ্ধির দোয়া",
+                prompt = "রিজিক বৃদ্ধি ও বরকতের জন্য দোয়া দাও",
+            ),
+            AiSuggestionPrompt(
+                icon = Icons.AutoMirrored.Outlined.Article,
+                label = "পরিবারের জন্য দোয়া",
+                prompt = "পরিবার ও পিতা-মাতার জন্য দোয়া দেখাও",
+            ),
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.Start,
     ) {
-        Icon(
-            imageVector = Icons.Outlined.AutoAwesome,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(40.dp),
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(
-            text = "আপনার ব্যক্তিগত দোয়া সহকারী",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "আপনার পছন্দ বলুন, কিংবা সরাসরি উইজেট সেটিংস পরিবর্তন করতে বলুন। আপনার মেমোরি শুধু এই ফোনেই সংরক্ষিত থাকে।",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        suggestions.forEach { sample ->
-            OutlinedButton(
-                onClick = { onPickPrompt(sample) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                shape = RoundedCornerShape(14.dp),
+        // Welcome card with green sparkle avatar (Screen 7)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ai_welcome_card"),
+            shape = RoundedCornerShape(18.dp),
+            color = adaptiveColors.surfaceSubtle,
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(
-                    text = sample,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "আসসালামু আলাইকুম!",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "আমি আপনার Adaptive Dua সহকারী। যেকোনো বিষয়ে দোয়া জানতে বা উইজেট সেটিংস পরিবর্তন করতে লিখুন।",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.5.sp,
+                            lineHeight = 23.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // Three suggestion rows as rounded white chips with outline icons
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            suggestions.forEachIndexed { index, item ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, adaptiveColors.border),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onPickPrompt(item.prompt) }
+                        .testTag("ai_suggestion_chip_$index"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
@@ -700,7 +814,7 @@ private fun LearnedMemoryBottomSheet(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "এই তথ্য শুধু আপনার ডিভাইসেই সংরক্ষিত থাকে। যেকোনো সময় সম্পাদনা বা মুছে ফেলতে পারেন।",
+                        text = "এই তথ্য শুধু আপনার ডিভাইসেই সংরক্ষিত থাকে। যেকোনো সময় সম্পাদনা বা মুছে ফেলতে পারেন।",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -709,7 +823,7 @@ private fun LearnedMemoryBottomSheet(
 
             if (memories.isEmpty()) {
                 Text(
-                    text = "এখনও কোনো মেমোরি জমা হয়নি। চ্যাটে কথা বললে বা দোয়া লাইক/ডিসলাইক করলে AI এখানে আপনার পছন্দ শিখে রাখবে।",
+                    text = "এখনও কোনো মেমোরি জমা হয়নি। চ্যাটে কথা বললে বা দোয়া লাইক/ডিসলাইক করলে AI এখানে আপনার পছন্দ শিখে রাখবে।",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 20.dp),
@@ -814,7 +928,7 @@ private fun LearnedMemoryBottomSheet(
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
             title = { Text("সব মেমোরি মুছবেন?") },
-            text = { Text("AI এর শেখা সব পছন্দ ও তথ্য এই ডিভাইস থেকে স্থায়ীভাবে মুছে যাবে।") },
+            text = { Text("AI এর শেখা সব পছন্দ ও তথ্য এই ডিভাইস থেকে স্থায়ীভাবে মুছে যাবে।") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -959,7 +1073,7 @@ private fun ActionLogDialog(
 private fun memoryTypeLabel(type: String): String = when (type) {
     UserMemoryType.LIKE -> "পছন্দ"
     UserMemoryType.DISLIKE -> "অপছন্দ"
-    UserMemoryType.TOPIC -> "বিষয়"
+    UserMemoryType.TOPIC -> "বিষয়"
     UserMemoryType.ROUTINE -> "রুটিন"
     UserMemoryType.STYLE -> "স্টাইল"
     else -> type
@@ -967,7 +1081,47 @@ private fun memoryTypeLabel(type: String): String = when (type) {
 
 private fun memorySourceLabel(source: String): String = when (source) {
     UserMemorySource.CHAT -> "চ্যাট"
-    UserMemorySource.FEEDBACK -> "প্রতিক্রিয়া"
-    UserMemorySource.MANUAL -> "ম্যানুয়াল"
+    UserMemorySource.FEEDBACK -> "প্রতিক্রিয়া"
+    UserMemorySource.MANUAL -> "ম্যানুয়াল"
     else -> source
+}
+
+@Preview(showBackground = true, name = "AI Chat Light")
+@Composable
+private fun AiChatScreenLightPreview() {
+    AdaptiveDuaTheme(themeMode = AppThemeMode.LIGHT) {
+        AiChatScreen(
+            state = AiChatUiState(isAiConfigured = true),
+            onBack = {},
+            onOpenSettings = {},
+            onSendMessage = {},
+            onUndoAction = {},
+            onAddMemory = { _, _ -> },
+            onUpdateMemory = { _, _, _ -> },
+            onDeleteMemory = {},
+            onClearAllMemories = {},
+            onClearChat = {},
+            onClearStatus = {},
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "AI Chat Dark")
+@Composable
+private fun AiChatScreenDarkPreview() {
+    AdaptiveDuaTheme(themeMode = AppThemeMode.DARK) {
+        AiChatScreen(
+            state = AiChatUiState(isAiConfigured = true),
+            onBack = {},
+            onOpenSettings = {},
+            onSendMessage = {},
+            onUndoAction = {},
+            onAddMemory = { _, _ -> },
+            onUpdateMemory = { _, _, _ -> },
+            onDeleteMemory = {},
+            onClearAllMemories = {},
+            onClearChat = {},
+            onClearStatus = {},
+        )
+    }
 }
