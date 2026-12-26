@@ -28,12 +28,11 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.ThumbDown
-import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.db.DuaEntity
 import com.example.data.local.db.QuranSurahEntity
+import com.example.domain.model.ContextTimeSlot
 import com.example.ui.components.AppTopBar
 import com.example.ui.components.MosqueIllustration
 import com.example.ui.theme.AdaptiveDuaTheme
@@ -178,7 +178,8 @@ fun WidgetHubScreen(
             ) {
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Modern Frosted-Glass Widget Preview Card reflecting the home screen widget redesign
+                // Minimalist Widget Preview Card matching the home screen widget redesign
+                val currentSlotLabel = remember { ContextTimeSlot.current().labelBn }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -192,82 +193,69 @@ fun WidgetHubScreen(
                         modifier = Modifier.fillMaxSize(),
                         withTextScrim = true,
                     )
-                    // Subtle frosted inner glass rim & atmospheric sheen
+                    // Subtle whisper-thin scrim for clean legibility without heavy glass pills
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .padding(12.dp),
+                            .background(Color.Black.copy(alpha = 0.14f))
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                     ) {
                         Column(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.SpaceBetween,
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            // Top pill header + circular frosted Pin & Refresh buttons
+                            // Quiet top row: plain title on left, subtle time label (or tiny gold pin when pinned) on right
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color.White.copy(alpha = 0.18f))
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                                ) {
-                                    Text(
-                                        text = previewDua?.titleBn?.ifBlank { previewDua.titleEn }
-                                            ?: "সকালের দোয়া",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = previewDua?.titleBn?.ifBlank { previewDua.titleEn }
+                                        ?: "সকালের দোয়া",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White.copy(alpha = 0.78f),
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                if (isCurrentDuaPinned) {
                                     Box(
                                         modifier = Modifier
                                             .size(28.dp)
                                             .clip(CircleShape)
-                                            .background(
-                                                if (isCurrentDuaPinned) Color(0x55FFD54F)
-                                                else Color.White.copy(alpha = 0.18f),
-                                            )
                                             .clickable { onTogglePinCurrentDua() },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
-                                            imageVector = if (isCurrentDuaPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
-                                            contentDescription = if (isCurrentDuaPinned) "আনপিন করুন" else "পিন করুন",
-                                            tint = if (isCurrentDuaPinned) Color(0xFFFFE082) else Color.White,
+                                            imageVector = Icons.Rounded.PushPin,
+                                            contentDescription = "আনপিন করুন",
+                                            tint = Color(0xFFFFE082),
                                             modifier = Modifier.size(14.dp),
                                         )
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.18f)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Refresh,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                    }
+                                } else {
+                                    Text(
+                                        text = currentSlotLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = Color.White.copy(alpha = 0.58f),
+                                        ),
+                                        maxLines = 1,
+                                    )
                                 }
                             }
 
-                            // Center Arabic / Bengali typography
+                            // Center Arabic / Bengali typography with generous negative space
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 8.dp),
+                                    .weight(1f)
+                                    .padding(horizontal = 6.dp),
+                                verticalArrangement = Arrangement.Center,
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 if (previewDua != null && previewPage % 2 == 0) {
@@ -275,8 +263,8 @@ fun WidgetHubScreen(
                                         Text(
                                             text = previewDua.arabicText,
                                             fontFamily = NotoNaskhArabicFontFamily,
-                                            fontSize = 18.sp,
-                                            lineHeight = 27.sp,
+                                            fontSize = 20.sp,
+                                            lineHeight = 30.sp,
                                             color = Color.White,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
@@ -298,20 +286,46 @@ fun WidgetHubScreen(
                                 }
                             }
 
-                            // Bottom floating frosted pill action bar preview
+                            // Minimalist bottom row: quiet source on left, 3 bare floating icons on right
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(30.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.White.copy(alpha = 0.18f))
-                                    .padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                    .height(26.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Outlined.ThumbUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                Icon(Icons.Outlined.ThumbDown, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = previewDua?.sourceReference.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        color = Color.White.copy(alpha = 0.56f),
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PlayArrow,
+                                        contentDescription = "অডিও চালান",
+                                        tint = Color.White.copy(alpha = 0.88f),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.FavoriteBorder,
+                                        contentDescription = "প্রিয়",
+                                        tint = Color.White.copy(alpha = 0.88f),
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.MoreHoriz,
+                                        contentDescription = "সম্পূর্ণ দোয়া দেখুন",
+                                        tint = Color.White.copy(alpha = 0.88f),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                     }

@@ -210,9 +210,11 @@ fun AdaptiveDuaNavGraph(
     val hasNewSuggestion = !showChatSheet && assistantCount > hasSeenSuggestionCount && assistantCount > 0
 
     LaunchedEffect(openDuaIdRequest) {
-        if (!openDuaIdRequest.isNullOrBlank()) {
-            navController.navigate(DuaDetailRoute(openDuaIdRequest)) {
+        val targetId = openDuaIdRequest
+        if (!targetId.isNullOrBlank()) {
+            navController.navigate(DuaDetailRoute(targetId)) {
                 launchSingleTop = true
+                restoreState = false
             }
             onOpenDuaRequestHandled()
         }

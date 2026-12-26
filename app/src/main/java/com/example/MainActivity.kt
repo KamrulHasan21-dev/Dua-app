@@ -56,6 +56,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun extractOpenDuaId(intent: Intent?): String? =
-        intent?.getStringExtra(WidgetActionParams.KEY_OPEN_DUA_ID.name)?.takeIf { it.isNotBlank() }
+    private fun extractOpenDuaId(intent: Intent?): String? {
+        val fromExtra = intent?.getStringExtra(WidgetActionParams.KEY_OPEN_DUA_ID.name)
+            ?.takeIf { it.isNotBlank() }
+        if (fromExtra != null) return fromExtra
+        val uri = intent?.data ?: return null
+        if (uri.scheme == "adaptivedua" && uri.host == "dua") {
+            return uri.lastPathSegment?.takeIf { it.isNotBlank() }
+        }
+        return null
+    }
 }

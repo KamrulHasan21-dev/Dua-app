@@ -1,6 +1,7 @@
 package com.example.widget
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -46,6 +47,7 @@ import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity as appWidgetActionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -1087,56 +1089,25 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
             cornerRadiusPx: Float,
             densityScaled: Float,
         ) {
-            // 1. Diagonal translucent specular light sheen (glass refraction feel)
-            val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            // Ultra-minimal calm scrim for effortless Arabic & Bengali legibility
+            val calmScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
-                    0f, 0f, targetW, targetH,
-                    intArrayOf(0x22FFFFFF, 0x06FFFFFF, 0x00FFFFFF, 0x1A000000),
-                    floatArrayOf(0f, 0.35f, 0.65f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-            }
-            canvas.drawRect(dstRect, sheenPaint)
-
-            // 2. Soft ambient light orb in upper-right corner
-            val orbRadius = max(targetW, targetH) * 0.48f
-            val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    targetW * 0.88f,
-                    targetH * 0.14f,
-                    orbRadius.coerceAtLeast(1f),
-                    intArrayOf(0x1EFFFFFF, 0x0AFFFFFF, 0x00FFFFFF),
+                    0f, 0f, 0f, targetH,
+                    intArrayOf(0x14000000, 0x0A000000, 0x26000000),
                     floatArrayOf(0f, 0.45f, 1f),
                     Shader.TileMode.CLAMP,
                 )
             }
-            canvas.drawRect(dstRect, orbPaint)
+            canvas.drawRect(dstRect, calmScrimPaint)
 
-            // 3. Minimalist geometric arch / crescent watermark (calm-tech low opacity)
-            val wmRadius = min(targetW, targetH) * 0.28f
-            val wmCx = targetW * 0.88f
-            val wmCy = targetH * 0.24f
-            val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = (1.2f * densityScaled).coerceAtLeast(1f)
-                color = 0x13FFFFFF
-            }
-            canvas.drawCircle(wmCx, wmCy, wmRadius, wmPaint)
-            canvas.drawCircle(wmCx - wmRadius * 0.24f, wmCy - wmRadius * 0.14f, wmRadius * 0.82f, wmPaint)
-
-            // 4. Delicate luminous inner glass rim border
-            val strokePx = (1.25f * densityScaled).coerceAtLeast(1f)
+            // Whisper-thin outer rim so edges look crisp against any wallpaper
+            val strokePx = (0.9f * densityScaled).coerceAtLeast(1f)
             val inset = strokePx / 2f
             val borderRect = RectF(inset, inset, targetW - inset, targetH - inset)
             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = strokePx
-                shader = LinearGradient(
-                    0f, 0f, targetW, targetH,
-                    intArrayOf(0x47FFFFFF, 0x18FFFFFF, 0x14FFFFFF, 0x2EFFFFFF),
-                    floatArrayOf(0f, 0.4f, 0.7f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
+                color = 0x26FFFFFF
             }
             if (cornerRadiusPx > 0f) {
                 canvas.drawRoundRect(borderRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
@@ -1322,140 +1293,87 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         )
                     }
                 } else {
-                    val openFullDuaAction = actionStartActivity<MainActivity>(
-                        actionParametersOf(WidgetActionParams.KEY_OPEN_DUA_ID to dua.id),
-                    )
+                    // Explicit unique-URI Intent so PendingIntent caching never opens a stale Dua
+                    val openDuaIntent = Intent(context, MainActivity::class.java).apply {
+                        action = Intent.ACTION_VIEW
+                        data = Uri.parse("adaptivedua://dua/${Uri.encode(dua.id)}")
+                        putExtra(WidgetActionParams.KEY_OPEN_DUA_ID.name, dua.id)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    val openFullDuaAction = appWidgetActionStartActivity(openDuaIntent)
 
                     val params = actionParametersOf(WidgetActionParams.KEY_DUA_ID to dua.id)
                     val density = context.resources.displayMetrics.density
-                    val headerBtnSize = if (isCompact) 22.dp else 26.dp
-                    val headerBtnPx = (headerBtnSize.value * density).roundToInt()
-                    val headerIconPx = ((if (isCompact) 12f else 14f) * density).roundToInt()
-                    val domeIconDp = if (isCompact) 11.dp else 13.dp
-                    val domeIconPx = (domeIconDp.value * density).roundToInt()
+                    val currentSlot = ContextTimeSlot.current()
 
-                    // 1. Modern "Card & Pill" Header Row using pure Color pills & self-contained Bitmaps
+                    // 1. Minimalist Header Row — plain quiet title on left, subtle time label (or tiny pin) on right
                     Row(
-                        modifier = GlanceModifier.fillMaxWidth(),
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.Vertical.CenterVertically,
                     ) {
                         if (config.showTitle) {
-                            Row(
+                            Text(
+                                text = dua.titleBn.ifBlank { dua.titleEn },
+                                style = TextStyle(
+                                    color = ColorProvider(textColor.copy(alpha = 0.76f)),
+                                    fontSize = spec.titleFontSizeSp.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = glanceFontFamily,
+                                    fontStyle = glanceFontStyle,
+                                ),
+                                maxLines = 1,
                                 modifier = GlanceModifier
                                     .defaultWeight()
-                                    .background(Color(0x2BFFFFFF))
-                                    .let { mod ->
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                            mod.cornerRadius(50.dp)
-                                        } else {
-                                            mod
-                                        }
-                                    }
-                                    .padding(
-                                        horizontal = if (isCompact) 6.dp else 8.dp,
-                                        vertical = if (isCompact) 2.dp else 3.dp,
-                                    )
                                     .clickable(openFullDuaAction),
-                                verticalAlignment = Alignment.Vertical.CenterVertically,
-                            ) {
-                                Image(
-                                    provider = ImageProvider(
-                                        renderIconBitmap(context, R.drawable.ic_widget_dome, domeIconPx),
-                                    ),
-                                    contentDescription = null,
-                                    modifier = GlanceModifier.size(domeIconDp),
-                                )
-                                Spacer(modifier = GlanceModifier.width(4.dp))
-                                Text(
-                                    text = dua.titleBn,
-                                    style = TextStyle(
-                                        color = ColorProvider(secondaryTextColor),
-                                        fontSize = spec.titleFontSizeSp.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        fontFamily = glanceFontFamily,
-                                        fontStyle = glanceFontStyle,
-                                    ),
-                                    maxLines = 1,
-                                    modifier = GlanceModifier.defaultWeight(),
-                                )
-                            }
-                            Spacer(modifier = GlanceModifier.width(6.dp))
+                            )
+                            Spacer(modifier = GlanceModifier.width(8.dp))
                         } else {
                             Spacer(modifier = GlanceModifier.defaultWeight())
                         }
 
-                        if (spec.showDecorativeMoon) {
-                            val moonPx = (13f * density).roundToInt()
-                            Image(
-                                provider = ImageProvider(
-                                    renderIconBitmap(context, R.drawable.ic_widget_moon, moonPx),
+                        if (isSpecificDuaPinned) {
+                            val pinSmPx = (12f * density).roundToInt()
+                            Box(
+                                modifier = GlanceModifier
+                                    .size(24.dp)
+                                    .clickable(actionRunCallback<TogglePinDuaWidgetAction>(params)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    provider = ImageProvider(
+                                        renderIconBitmap(context, R.drawable.ic_widget_pin_filled, pinSmPx),
+                                    ),
+                                    contentDescription = "আনপিন করুন",
+                                    modifier = GlanceModifier.size(12.dp),
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = currentSlot.labelBn,
+                                style = TextStyle(
+                                    color = ColorProvider(textColor.copy(alpha = 0.56f)),
+                                    fontSize = (if (isCompact) 9f else 10f).sp,
+                                    fontWeight = FontWeight.Normal,
+                                    fontFamily = glanceFontFamily,
                                 ),
-                                contentDescription = null,
-                                modifier = GlanceModifier.size(13.dp),
-                            )
-                            Spacer(modifier = GlanceModifier.width(5.dp))
-                        }
-
-                        // Pin / Unpin toggle button baked as a single frosted circular Bitmap
-                        val pinChipBitmap = remember(isSpecificDuaPinned, headerBtnPx, headerIconPx) {
-                            renderGlassIconChipBitmap(
-                                context = context,
-                                iconResId = if (isSpecificDuaPinned) R.drawable.ic_widget_pin_filled else R.drawable.ic_widget_pin,
-                                chipSizePx = headerBtnPx,
-                                iconSizePx = headerIconPx,
-                                density = density,
-                                isGoldActive = isSpecificDuaPinned,
-                            )
-                        }
-                        Box(
-                            modifier = GlanceModifier
-                                .size(headerBtnSize)
-                                .clickable(actionRunCallback<TogglePinDuaWidgetAction>(params)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Image(
-                                provider = ImageProvider(pinChipBitmap),
-                                contentDescription = if (isSpecificDuaPinned) "আনপিন করুন" else "পিন করুন",
-                                modifier = GlanceModifier.size(headerBtnSize),
-                            )
-                        }
-
-                        Spacer(modifier = GlanceModifier.width(5.dp))
-
-                        // Circular frosted Refresh / Shuffle button baked as a single Bitmap
-                        val refreshChipBitmap = remember(headerBtnPx, headerIconPx) {
-                            renderGlassIconChipBitmap(
-                                context = context,
-                                iconResId = R.drawable.ic_widget_refresh,
-                                chipSizePx = headerBtnPx,
-                                iconSizePx = headerIconPx,
-                                density = density,
-                                isGoldActive = false,
-                            )
-                        }
-                        Box(
-                            modifier = GlanceModifier
-                                .size(headerBtnSize)
-                                .clickable(actionRunCallback<RefreshWidgetAction>()),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Image(
-                                provider = ImageProvider(refreshChipBitmap),
-                                contentDescription = "নতুন দোয়া",
-                                modifier = GlanceModifier.size(headerBtnSize),
+                                maxLines = 1,
                             )
                         }
                     }
 
-                    Spacer(modifier = GlanceModifier.height(2.dp))
+                    Spacer(modifier = GlanceModifier.height(if (isCompact) 2.dp else 6.dp))
 
-                    // 2. Main Dua Content — Top-aligned so any overflow only clips at the bottom, never pushing controls
+                    // 2. Main Dua Content — generous breathing room, tap anywhere to view full details
                     Column(
                         modifier = GlanceModifier
                             .fillMaxWidth()
                             .defaultWeight()
                             .clickable(openFullDuaAction),
-                        verticalAlignment = Alignment.Vertical.Top,
+                        verticalAlignment = Alignment.Vertical.CenterVertically,
                         horizontalAlignment = horizontalGlanceAlignment,
                     ) {
                         if (textBitmap != null) {
@@ -1596,255 +1514,99 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                         }
                     }
 
-                    // 3b. Optional Countdown Footer (hidden automatically on 2x2 COMPACT tier)
-                    if (spec.showCountdownRow) {
-                        Spacer(modifier = GlanceModifier.height(2.dp))
-                        val nowMs = System.currentTimeMillis()
-                        val remainingMs = nextRotationAtMs - nowMs
-                        val countdownColor = textColor.copy(alpha = 0.80f)
-                        val countdownArgb = android.graphics.Color.argb(
-                            (0.82f * 255).roundToInt(),
-                            android.graphics.Color.red(config.textColorHex.toInt()),
-                            android.graphics.Color.green(config.textColorHex.toInt()),
-                            android.graphics.Color.blue(config.textColorHex.toInt()),
-                        )
-                        Row(
-                            modifier = GlanceModifier
-                                .fillMaxWidth()
-                                .height(spec.countdownRowHeightDp.dp),
-                            verticalAlignment = Alignment.Vertical.CenterVertically,
-                            horizontalAlignment = horizontalGlanceAlignment,
-                        ) {
-                            if (isManualLocked) {
-                                Row(
-                                    modifier = GlanceModifier
-                                        .background(
-                                            if (isSpecificDuaPinned) Color(0x3DFFCC33)
-                                            else Color(0x28FFFFFF),
-                                        )
-                                        .let { mod ->
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                                mod.cornerRadius(50.dp)
-                                            } else {
-                                                mod
-                                            }
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 1.dp)
-                                        .let { mod ->
-                                            if (isSpecificDuaPinned) {
-                                                mod.clickable(actionRunCallback<TogglePinDuaWidgetAction>(params))
-                                            } else {
-                                                mod
-                                            }
-                                        },
-                                    verticalAlignment = Alignment.Vertical.CenterVertically,
-                                ) {
-                                    if (isSpecificDuaPinned) {
-                                        val pinSmPx = (9f * density).roundToInt()
-                                        Image(
-                                            provider = ImageProvider(
-                                                renderIconBitmap(context, R.drawable.ic_widget_pin_filled, pinSmPx),
-                                            ),
-                                            contentDescription = null,
-                                            modifier = GlanceModifier.size(9.dp),
-                                        )
-                                        Spacer(modifier = GlanceModifier.width(3.dp))
-                                    }
-                                    Text(
-                                        text = manualLockLabel,
-                                        style = TextStyle(
-                                            color = ColorProvider(
-                                                if (isSpecificDuaPinned) Color(0xFFFFE082) else countdownColor,
-                                            ),
-                                            fontSize = 8.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            fontFamily = glanceFontFamily,
-                                        ),
-                                        maxLines = 1,
-                                    )
-                                }
-                            } else {
-                                val currentSlot = ContextTimeSlot.current()
-                                Row(
-                                    modifier = GlanceModifier
-                                        .background(Color(0x28FFFFFF))
-                                        .let { mod ->
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                                mod.cornerRadius(50.dp)
-                                            } else {
-                                                mod
-                                            }
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 1.dp),
-                                    verticalAlignment = Alignment.Vertical.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "${currentSlot.labelBn} • ${currentSlot.sceneCueBn}",
-                                        style = TextStyle(
-                                            color = ColorProvider(countdownColor),
-                                            fontSize = 8.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            fontFamily = glanceFontFamily,
-                                        ),
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    // 3. Minimalist Bottom Bar — bare floating icons only (no heavy pill box, no thumbs clutter)
+                    val iconSize = if (isCompact) 14.dp else 16.dp
+                    val iconPx = (iconSize.value * density).roundToInt()
+                    val barHeight = if (isCompact) 26.dp else 30.dp
+                    val isPlayingThis = playingDuaId == dua.id
 
                     Spacer(modifier = GlanceModifier.height(2.dp))
 
-                    // 4. Floating Frosted Glass Pill Action Bar — rendered as crisp Bitmap + Bitmap icons
-                    val isLiked = latestReaction == FeedbackActionType.LIKE
-                    val isDisliked = latestReaction == FeedbackActionType.DISLIKE
-                    val iconSize = if (isCompact) 13.dp else 15.dp
-                    val iconPx = (iconSize.value * density).roundToInt()
-                    val badgePx = (10f * density).roundToInt()
-                    val barHeight = spec.bottomBarHeightDp.dp
-                    val barHeightPx = (spec.bottomBarHeightDp * density).roundToInt()
-                    val pillBgBitmap = remember(spec.availableWidthPx, barHeightPx, density) {
-                        renderGlassPillBitmap(
-                            widthPx = spec.availableWidthPx.coerceAtLeast(120),
-                            heightPx = barHeightPx.coerceAtLeast(28),
-                            density = density,
-                        )
-                    }
-
-                    Box(
+                    Row(
                         modifier = GlanceModifier
                             .fillMaxWidth()
-                            .height(barHeight),
-                        contentAlignment = Alignment.Center,
+                            .height(barHeight)
+                            .padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.Vertical.CenterVertically,
                     ) {
-                        Image(
-                            provider = ImageProvider(pillBgBitmap),
-                            contentDescription = null,
-                            contentScale = ContentScale.FillBounds,
-                            modifier = GlanceModifier.fillMaxSize(),
-                        )
-                        Row(
-                            modifier = GlanceModifier
-                                .fillMaxSize()
-                                .padding(horizontal = if (isCompact) 4.dp else 6.dp),
-                            horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
-                            verticalAlignment = Alignment.Vertical.CenterVertically,
-                        ) {
-                            Box(
+                        // Quiet source reference on the left (only when not already inside the body)
+                        if (!isCompact && !spec.showSourceReference && dua.sourceReference.isNotBlank()) {
+                            Text(
+                                text = dua.sourceReference,
+                                style = TextStyle(
+                                    color = ColorProvider(textColor.copy(alpha = 0.56f)),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    fontFamily = glanceFontFamily,
+                                ),
+                                maxLines = 1,
                                 modifier = GlanceModifier
                                     .defaultWeight()
-                                    .height(barHeight)
-                                    .clickable(actionRunCallback<LikeDuaWidgetAction>(params)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Image(
-                                    provider = ImageProvider(
-                                        renderIconBitmap(
-                                            context,
-                                            if (isLiked) R.drawable.ic_widget_thumb_up_filled
-                                            else R.drawable.ic_widget_thumb_up,
-                                            iconPx,
-                                        ),
-                                    ),
-                                    contentDescription = "পছন্দ",
-                                    modifier = GlanceModifier.size(iconSize),
-                                )
-                            }
-                            Box(
-                                modifier = GlanceModifier
-                                    .defaultWeight()
-                                    .height(barHeight)
-                                    .clickable(actionRunCallback<DislikeDuaWidgetAction>(params)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Image(
-                                    provider = ImageProvider(
-                                        renderIconBitmap(
-                                            context,
-                                            if (isDisliked) R.drawable.ic_widget_thumb_down_filled
-                                            else R.drawable.ic_widget_thumb_down,
-                                            iconPx,
-                                        ),
-                                    ),
-                                    contentDescription = "অপছন্দ",
-                                    modifier = GlanceModifier.size(iconSize),
-                                )
-                            }
-                            Box(
-                                modifier = GlanceModifier
-                                    .defaultWeight()
-                                    .height(barHeight)
-                                    .clickable(actionRunCallback<FavoriteDuaWidgetAction>(params)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Image(
-                                    provider = ImageProvider(
-                                        renderIconBitmap(
-                                            context,
-                                            if (dua.isFavorite) R.drawable.ic_widget_heart_filled
-                                            else R.drawable.ic_widget_heart_outline,
-                                            iconPx,
-                                        ),
-                                    ),
-                                    contentDescription = "প্রিয়",
-                                    modifier = GlanceModifier.size(iconSize),
-                                )
-                            }
-                            if (spec.showAudioButton) {
-                                val isPlayingThis = playingDuaId == dua.id
-                                val audioType = dua.effectiveAudioType(useAiVoiceFallback)
-                                Row(
-                                    modifier = GlanceModifier
-                                        .defaultWeight()
-                                        .height(barHeight)
-                                        .clickable(actionRunCallback<ToggleDuaAudioWidgetAction>(params)),
-                                    horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
-                                    verticalAlignment = Alignment.Vertical.CenterVertically,
-                                ) {
-                                    Image(
-                                        provider = ImageProvider(
-                                            renderIconBitmap(
-                                                context,
-                                                if (isPlayingThis) R.drawable.ic_widget_stop
-                                                else R.drawable.ic_widget_play,
-                                                iconPx,
-                                            ),
-                                        ),
-                                        contentDescription = if (isPlayingThis) "অডিও বন্ধ করুন" else "অডিও চালান",
-                                        modifier = GlanceModifier.size(iconSize),
-                                    )
-                                    if (audioType != DuaAudioType.NONE) {
-                                        Spacer(modifier = GlanceModifier.width(2.dp))
-                                        Image(
-                                            provider = ImageProvider(
-                                                renderIconBitmap(
-                                                    context,
-                                                    if (audioType == DuaAudioType.REAL) R.drawable.ic_widget_real_voice
-                                                    else R.drawable.ic_widget_ai_voice,
-                                                    badgePx,
-                                                ),
-                                            ),
-                                            contentDescription = audioType.labelBn,
-                                            modifier = GlanceModifier.size(10.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            Box(
-                                modifier = GlanceModifier
-                                    .defaultWeight()
-                                    .height(barHeight)
                                     .clickable(openFullDuaAction),
+                            )
+                        } else {
+                            Spacer(modifier = GlanceModifier.defaultWeight())
+                        }
+
+                        // Minimal essential actions: Play/Stop, Favorite, Three-dot (Full Dua Details)
+                        if (spec.showAudioButton) {
+                            Box(
+                                modifier = GlanceModifier
+                                    .size(width = 34.dp, height = barHeight)
+                                    .clickable(actionRunCallback<ToggleDuaAudioWidgetAction>(params)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Image(
                                     provider = ImageProvider(
-                                        renderIconBitmap(context, R.drawable.ic_widget_more, iconPx),
+                                        renderIconBitmap(
+                                            context,
+                                            if (isPlayingThis) R.drawable.ic_widget_stop
+                                            else R.drawable.ic_widget_play,
+                                            iconPx,
+                                        ),
                                     ),
-                                    contentDescription = "সম্পূর্ণ দোয়া দেখুন",
+                                    contentDescription = if (isPlayingThis) "অডিও বন্ধ করুন" else "অডিও চালান",
                                     modifier = GlanceModifier.size(iconSize),
                                 )
                             }
+                            Spacer(modifier = GlanceModifier.width(4.dp))
+                        }
+
+                        Box(
+                            modifier = GlanceModifier
+                                .size(width = 34.dp, height = barHeight)
+                                .clickable(actionRunCallback<FavoriteDuaWidgetAction>(params)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                provider = ImageProvider(
+                                    renderIconBitmap(
+                                        context,
+                                        if (dua.isFavorite) R.drawable.ic_widget_heart_filled
+                                        else R.drawable.ic_widget_heart_outline,
+                                        iconPx,
+                                    ),
+                                ),
+                                contentDescription = "প্রিয়",
+                                modifier = GlanceModifier.size(iconSize),
+                            )
+                        }
+
+                        Spacer(modifier = GlanceModifier.width(4.dp))
+
+                        Box(
+                            modifier = GlanceModifier
+                                .size(width = 34.dp, height = barHeight)
+                                .clickable(openFullDuaAction),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                provider = ImageProvider(
+                                    renderIconBitmap(context, R.drawable.ic_widget_more, iconPx),
+                                ),
+                                contentDescription = "সম্পূর্ণ দোয়া দেখুন",
+                                modifier = GlanceModifier.size(iconSize),
+                            )
                         }
                     }
                 }
