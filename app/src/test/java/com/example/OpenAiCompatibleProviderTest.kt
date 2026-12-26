@@ -317,5 +317,72 @@ class OpenAiCompatibleProviderTest {
         assertTrue(expanded.contains("knowledge"))
         assertTrue(expanded.contains("study"))
         assertTrue(expanded.contains("before"))
+
+        val durudExpanded = com.example.domain.recommendation.AiCatalogIndexBuilder.expandTokens(setOf("durud"))
+        assertTrue(durudExpanded.contains("salawat"))
+        assertTrue(durudExpanded.contains("দরুদ"))
+    }
+
+    @Test
+    fun `handles null message content, classifies timeout and json errors honestly, and fails fast on Gemini 401`() = runTest {
+        val nullContentClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val json = """{"choices":[{"message":{"role":"assistant","content":null},"finish_reason":"length"}]}"""
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(json.toResponseBody())
+                    .build()
+            }
+            .build()
+
+        val provider = OpenAiCompatibleProvider(client = nullContentClient)
+        val cfg = AiApiConfig("OpenAI-Compatible", "https://api.openai.com/v1", "sk-test", "gpt-4o-mini")
+        val res = provider.searchDuasWithAi(
+            config = cfg,
+            query = "durud",
+            catalogIndex = listOf(com.example.data.remote.AiCatalogIndexItem("d1", "দরুদ", "Durood", "Salawat", listOf("durud"))),
+            userMemoryLines = emptyList(),
+        )
+        assertTrue(res is com.example.data.remote.AiSearchResponse.Failure)
+        assertTrue((res as com.example.data.remote.AiSearchResponse.Failure).userSafeMessage.contains("অসম্পূর্ণ"))
+
+        assertTrue(
+            provider.classifyExceptionMessage(java.net.SocketTimeoutException("timeout"), "AI সার্চ").contains("টাইমআউট"),
+        )
+        assertTrue(
+            provider.classifyExceptionMessage(com.squareup.moshi.JsonDataException("bad"), "AI চ্যাট").contains("ফরম্যাট"),
+        )
+        assertTrue(
+            provider.classifyExceptionMessage(java.net.UnknownHostException("offline"), "AI চ্যাট").contains("DNS"),
+        )
+
+        var callCount = 0
+        val authFailClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                callCount++
+                val body = """{"error":{"message":"API key not valid"}}"""
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(401)
+                    .message("Unauthorized")
+                    .body(body.toResponseBody())
+                    .build()
+            }
+            .build()
+        val geminiRes = OpenAiCompatibleProvider(client = authFailClient).chatWithAgent(
+            config = AiApiConfig("OpenAI-Compatible", OpenAiCompatibleProvider.GEMINI_OPENAI_BASE_URL, "bad-key", "gemini-2.5-flash"),
+            historyLast12 = listOf(com.example.data.remote.AiChatHistoryMessage(role = "user", content = "Hello")),
+            userMemoryLines = emptyList(),
+            settingsSnapshot = "",
+            catalogSummaryLines = emptyList(),
+            enableWebSearch = true,
+        )
+        assertTrue(geminiRes is com.example.data.remote.AiChatAgentResponse.Failure)
+        assertTrue((geminiRes as com.example.data.remote.AiChatAgentResponse.Failure).userSafeMessage.contains("HTTP 401"))
+        assertEquals(1, callCount)
     }
 }

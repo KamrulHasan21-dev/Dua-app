@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 object UserMemoryType {
@@ -86,6 +87,12 @@ interface AiSearchCacheDao {
     @Query("DELETE FROM ai_search_cache WHERE createdAt < :minCreatedAt")
     suspend fun deleteOlderThan(minCreatedAt: Long)
 
+    @Transaction
+    suspend fun upsertAndPrune(entry: AiSearchCacheEntity, minCreatedAt: Long) {
+        upsert(entry)
+        deleteOlderThan(minCreatedAt)
+    }
+
     @Query("DELETE FROM ai_search_cache")
     suspend fun clearAll()
 }
@@ -134,6 +141,13 @@ interface AiChatDao {
         """,
     )
     suspend fun trimToLatest(keepCount: Int = 200)
+
+    @Transaction
+    suspend fun insertAndTrim(message: AiChatMessageEntity, keepCount: Int = 200): Long {
+        val id = insert(message)
+        trimToLatest(keepCount)
+        return id
+    }
 
     @Query("DELETE FROM ai_chat_messages")
     suspend fun clearAll()

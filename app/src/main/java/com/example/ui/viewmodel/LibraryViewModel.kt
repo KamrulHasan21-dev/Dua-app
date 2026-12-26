@@ -18,14 +18,17 @@ import com.example.data.repository.DuaRepository
 import com.example.data.repository.RecommendationRepository
 import com.example.data.repository.UmmahApiRepository
 import com.example.widget.WidgetUpdater
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -65,6 +68,7 @@ class LibraryViewModel(
     private val favoritesOnlyFlow = MutableStateFlow(initialFavoritesOnly)
     private val pageLimitFlow = MutableStateFlow(PAGE_SIZE)
 
+    private var aiSearchJob: Job? = null
     private val _uiState = MutableStateFlow(LibraryUiState(favoritesOnly = initialFavoritesOnly))
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
@@ -96,33 +100,41 @@ class LibraryViewModel(
                 )
                 val hasMore = paged.size > filter.limit
                 val displayed = if (hasMore) paged.take(filter.limit) else paged
+                val categories = snapAllCategories(filter.allCatalog)
                 LibrarySnapshot(
                     all = filter.allCatalog,
                     displayed = displayed,
+                    categories = categories,
                     hasMore = hasMore,
                     pinnedId = pinnedId,
                     appliedQuery = filter.query,
+                    selectedCategory = filter.category,
+                    favoritesOnly = filter.favoritesOnly,
                 )
-            }.collect { snap ->
-                _uiState.update { state ->
-                    val refreshedDetail = state.selectedDuaForDetail?.let { sel ->
-                        snap.all.firstOrNull { it.id == sel.id }
+            }.flowOn(Dispatchers.IO)
+                .collect { snap ->
+                    _uiState.update { state ->
+                        val refreshedDetail = state.selectedDuaForDetail?.let { sel ->
+                            snap.all.firstOrNull { it.id == sel.id }
+                        }
+                        state.copy(
+                            allDuas = snap.all,
+                            filteredDuas = snap.displayed,
+                            categories = snap.categories,
+                            searchQuery = snap.appliedQuery,
+                            selectedCategory = snap.selectedCategory,
+                            favoritesOnly = snap.favoritesOnly,
+                            hasMorePages = snap.hasMore,
+                            selectedDuaForDetail = refreshedDetail,
+                            manualPinnedDuaId = snap.pinnedId,
+                        )
                     }
-                    state.copy(
-                        allDuas = snap.all,
-                        filteredDuas = snap.displayed,
-                        categories = snap.all.map { it.category }.distinct().sorted(),
-                        searchQuery = snap.appliedQuery,
-                        selectedCategory = categoryFlow.value,
-                        favoritesOnly = favoritesOnlyFlow.value,
-                        hasMorePages = snap.hasMore,
-                        selectedDuaForDetail = refreshedDetail,
-                        manualPinnedDuaId = snap.pinnedId,
-                    )
                 }
-            }
         }
     }
+
+    private fun snapAllCategories(items: List<DuaEntity>): List<String> =
+        items.asSequence().map { it.category }.distinct().sorted().toList()
 
     fun setSearchQuery(query: String) {
         pageLimitFlow.value = PAGE_SIZE
@@ -139,7 +151,8 @@ class LibraryViewModel(
             return
         }
         val repo = aiSearchRepository ?: return
-        viewModelScope.launch {
+        aiSearchJob?.cancel()
+        aiSearchJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isAiSearching = true,
@@ -168,6 +181,8 @@ class LibraryViewModel(
     }
 
     fun clearAiSearch() {
+        aiSearchJob?.cancel()
+        aiSearchJob = null
         _uiState.update {
             it.copy(
                 aiSearchResults = emptyList(),
@@ -299,9 +314,12 @@ class LibraryViewModel(
     private data class LibrarySnapshot(
         val all: List<DuaEntity>,
         val displayed: List<DuaEntity>,
+        val categories: List<String>,
         val hasMore: Boolean,
         val pinnedId: String?,
         val appliedQuery: String,
+        val selectedCategory: String?,
+        val favoritesOnly: Boolean,
     )
 
     companion object {

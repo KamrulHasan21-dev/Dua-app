@@ -55,10 +55,19 @@ class AndroidKeyStoreCryptoManager(
         }
     }
 
+    @Volatile
+    private var cachedSecretKey: SecretKey? = null
+
     private fun getOrCreateSecretKey(): SecretKey {
-        val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
-        val existing = keyStore.getKey(keyAlias, null) as? SecretKey
-        if (existing != null) return existing
+        cachedSecretKey?.let { return it }
+        return synchronized(this) {
+            cachedSecretKey?.let { return@synchronized it }
+            val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
+            val existing = keyStore.getKey(keyAlias, null) as? SecretKey
+            if (existing != null) {
+                cachedSecretKey = existing
+                return@synchronized existing
+            }
 
         val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE)
         val spec = KeyGenParameterSpec.Builder(
@@ -69,8 +78,9 @@ class AndroidKeyStoreCryptoManager(
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .build()
-        keyGenerator.init(spec)
-        return keyGenerator.generateKey()
+            keyGenerator.init(spec)
+            keyGenerator.generateKey().also { cachedSecretKey = it }
+        }
     }
 
     companion object {

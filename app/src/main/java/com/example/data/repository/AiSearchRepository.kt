@@ -13,6 +13,9 @@ import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class AiRecommendedDuaItem(
     val dua: DuaEntity,
@@ -52,66 +55,77 @@ class AiSearchRepository(
     suspend fun search(
         rawQuery: String,
         nowMs: Long = System.currentTimeMillis(),
-    ): AiSearchOutcome {
+    ): AiSearchOutcome = withContext(Dispatchers.IO) {
         val normalizedKey = normalizeQueryKey(rawQuery)
         if (normalizedKey.isBlank()) {
-            return AiSearchOutcome.Error("AI সার্চের জন্য কিছু লিখুন।")
+            return@withContext AiSearchOutcome.Error("AI সার্চের জন্য কিছু লিখুন।")
         }
 
         val verifiedDuas = duaRepository.getVerifiedDuas()
         val duaById = verifiedDuas.associateBy { it.id }
 
-        // 1. Check 7-day Room cache first
+        // 1. Check 7-day Room cache first (never serve stale empty cache entries)
         val cached = searchCacheDao.getByQueryKey(normalizedKey)
         if (cached != null && (nowMs - cached.createdAt) < CACHE_TTL_MS) {
             val decoded = runCatching { cacheAdapter.fromJson(cached.resultsJson) }.getOrNull()
             if (decoded != null) {
                 val hydrated = hydrateAndFilterVerified(decoded.results, duaById)
-                return AiSearchOutcome.Success(items = hydrated, fromCache = true)
+                if (hydrated.isNotEmpty()) {
+                    return@withContext AiSearchOutcome.Success(items = hydrated, fromCache = true)
+                }
             }
         }
 
         // 2. Verify AI provider settings
         val aiSettings = prefsRepo.getAiSettingsSnapshot()
         if (!aiSettings.isConfigured) {
-            return AiSearchOutcome.Error("AI সার্চের জন্য সেটিংস থেকে AI API কনফিগার করুন।")
+            return@withContext AiSearchOutcome.Error("AI সার্চের জন্য সেটিংস থেকে AI API কনফিগার করুন।")
         }
         val apiKey = prefsRepo.decryptApiKey(aiSettings)
         if (apiKey.isBlank()) {
-            return AiSearchOutcome.Error("সঠিক AI API Key পাওয়া যায়নি।")
+            return@withContext AiSearchOutcome.Error("সঠিক AI API Key পাওয়া যায়নি।")
         }
 
         // 3. Build compact catalog index (max 150 else pre-filter top 100) + memory lines
         val catalogIndex = AiCatalogIndexBuilder.build(verifiedDuas, rawQuery)
         val memoryLines = memoryRepository.getPromptLines(maxItems = 16)
 
-        val response = aiProvider.searchDuasWithAi(
-            config = AiApiConfig(
-                protocol = aiSettings.protocol,
-                baseUrl = aiSettings.baseUrl,
-                apiKey = apiKey,
-                modelName = aiSettings.modelName,
-            ),
-            query = rawQuery.trim(),
-            catalogIndex = catalogIndex,
-            userMemoryLines = memoryLines,
-        )
+        val response = try {
+            aiProvider.searchDuasWithAi(
+                config = AiApiConfig(
+                    protocol = aiSettings.protocol,
+                    baseUrl = aiSettings.baseUrl,
+                    apiKey = apiKey,
+                    modelName = aiSettings.modelName,
+                ),
+                query = rawQuery.trim(),
+                catalogIndex = catalogIndex,
+                userMemoryLines = memoryLines,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return@withContext AiSearchOutcome.Error("AI সার্চ সম্পন্ন করা যায়নি। দয়া করে আবার চেষ্টা করুন।")
+        }
 
-        return when (response) {
+        when (response) {
             is AiSearchResponse.Success -> {
                 val validMatches = response.matches
                     .filter { it.id in duaById }
                     .take(8)
-                val cacheItems = validMatches.map { CachedAiSearchItem(it.id, it.reason) }
-                val json = cacheAdapter.toJson(CachedAiSearchEnvelope(cacheItems))
-                searchCacheDao.upsert(
-                    AiSearchCacheEntity(
-                        queryKey = normalizedKey,
-                        resultsJson = json,
-                        createdAt = nowMs,
-                    ),
-                )
-                searchCacheDao.deleteOlderThan(nowMs - CACHE_TTL_MS)
+                // Only cache non-empty results so future catalog syncs or retries aren't poisoned
+                if (validMatches.isNotEmpty()) {
+                    val cacheItems = validMatches.map { CachedAiSearchItem(it.id, it.reason) }
+                    val json = cacheAdapter.toJson(CachedAiSearchEnvelope(cacheItems))
+                    searchCacheDao.upsertAndPrune(
+                        entry = AiSearchCacheEntity(
+                            queryKey = normalizedKey,
+                            resultsJson = json,
+                            createdAt = nowMs,
+                        ),
+                        minCreatedAt = nowMs - CACHE_TTL_MS,
+                    )
+                }
                 AiSearchOutcome.Success(
                     items = validMatches.mapNotNull { m ->
                         duaById[m.id]?.let { AiRecommendedDuaItem(it, m.reason) }

@@ -6,17 +6,30 @@ import com.example.domain.model.ContextTimeSlot
 import com.example.domain.model.RecommendationContext
 import com.example.domain.model.TimeSceneActionType
 import com.example.domain.model.TimeSceneSuggestion
+import com.squareup.moshi.JsonDataException
+import com.squareup.moshi.JsonEncodingException
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.EOFException
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.ProtocolException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 class OpenAiCompatibleProvider(
     private val client: OkHttpClient = defaultClient(),
@@ -24,6 +37,70 @@ class OpenAiCompatibleProvider(
 ) : AIProvider {
 
     override val protocolName: String = "OpenAI-Compatible"
+
+    // Cached Moshi adapters to avoid reflective adapter creation on every AI transaction
+    private val chatRequestAdapter by lazy { moshi.adapter(ChatCompletionRequest::class.java) }
+    private val chatResponseAdapter by lazy { moshi.adapter(ChatCompletionResponse::class.java) }
+    private val selectionAdapter by lazy { moshi.adapter(AiSelectionPayload::class.java) }
+    private val translationAdapter by lazy { moshi.adapter(AiTranslationPayload::class.java) }
+    private val searchAdapter by lazy { moshi.adapter(AiSearchPayload::class.java) }
+    private val chatAgentAdapter by lazy { moshi.adapter(AiChatAgentPayload::class.java) }
+    private val timeSceneAdapter by lazy { moshi.adapter(AiTimeScenePayload::class.java) }
+    private val geminiRequestAdapter by lazy { moshi.adapter(GeminiGenerateContentRequest::class.java) }
+    private val geminiResponseAdapter by lazy { moshi.adapter(GeminiGenerateContentResponse::class.java) }
+    private val errorEnvelopeAdapter by lazy { moshi.adapter(ApiErrorEnvelope::class.java) }
+    private val errorEnvelopeListAdapter by lazy {
+        val listType = Types.newParameterizedType(List::class.java, ApiErrorEnvelope::class.java)
+        moshi.adapter<List<ApiErrorEnvelope>>(listType)
+    }
+
+    private sealed class GeminiWebSearchResult {
+        data class Success(val response: AiChatAgentResponse.Success) : GeminiWebSearchResult()
+        data class FallbackToOpenAi(val reason: String? = null) : GeminiWebSearchResult()
+        data class FatalError(val message: String) : GeminiWebSearchResult()
+    }
+
+    private suspend fun executeWithTransientRetry(request: Request): okhttp3.Response {
+        var attempt = 0
+        while (true) {
+            attempt++
+            try {
+                val response = client.newCall(request).execute()
+                if (attempt < 2 && response.code in setOf(502, 503, 504)) {
+                    response.close()
+                    delay(300L)
+                    continue
+                }
+                return response
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val isTransientSocketDrop = e is EOFException || e is ProtocolException
+                if (attempt < 2 && isTransientSocketDrop) {
+                    delay(250L)
+                    continue
+                }
+                throw e
+            }
+        }
+    }
+
+    internal fun classifyExceptionMessage(e: Exception, featureLabelBn: String): String = when (e) {
+        is SocketTimeoutException, is InterruptedIOException ->
+            "$featureLabelBn: সার্ভার থেকে উত্তর আসতে বেশি সময় লেগেছে (টাইমআউট)। আবার চেষ্টা করুন।"
+        is UnknownHostException ->
+            "$featureLabelBn: ইন্টারনেট বা সার্ভার ঠিকানা (DNS) পাওয়া যায়নি। নেটওয়ার্ক সংযোগ যাচাই করুন।"
+        is SSLException ->
+            "$featureLabelBn: নিরাপদ HTTPS সংযোগ (SSL/TLS) স্থাপন করা যায়নি। ফোনের তারিখ, সময় ও নেটওয়ার্ক যাচাই করুন।"
+        is ConnectException ->
+            "$featureLabelBn: AI সার্ভারে সংযোগ করা যায়নি। ইন্টারনেট বা Base URL যাচাই করুন।"
+        is JsonDataException, is JsonEncodingException ->
+            "$featureLabelBn: AI সার্ভারের উত্তর পড়া যায়নি (অপ্রত্যাশিত ফরম্যাট)। মডেল নাম যাচাই করে আবার চেষ্টা করুন।"
+        is IOException ->
+            "$featureLabelBn: নেটওয়ার্ক সংযোগ বিচ্ছিন্ন হয়েছে। আবার চেষ্টা করুন।"
+        else ->
+            "$featureLabelBn সম্পন্ন করা যায়নি। দয়া করে আবার চেষ্টা করুন।"
+    }
 
     override suspend fun selectVerifiedDuaId(
         config: AiApiConfig,
@@ -73,15 +150,11 @@ class OpenAiCompatibleProvider(
                     content = "Context: $userContextSnippet\nCandidates(id|category|tags):\n$compactCandidates",
                 ),
             ),
-            maxTokens = 110,
+            maxTokens = 1024,
             temperature = 0.2,
         )
 
-        val requestAdapter = moshi.adapter(ChatCompletionRequest::class.java)
-        val responseAdapter = moshi.adapter(ChatCompletionResponse::class.java)
-        val selectionAdapter = moshi.adapter(AiSelectionPayload::class.java)
-
-        val bodyJson = requestAdapter.toJson(requestPayload)
+        val bodyJson = chatRequestAdapter.toJson(requestPayload)
         val request = Request.Builder()
             .url(endpoint)
             .addHeader("Authorization", "Bearer ${config.apiKey.trim()}")
@@ -90,7 +163,7 @@ class OpenAiCompatibleProvider(
             .build()
 
         try {
-            client.newCall(request).execute().use { response ->
+            executeWithTransientRetry(request).use { response ->
                 if (!response.isSuccessful) {
                     val detail = extractSafeErrorMessage(response.body?.string(), config.apiKey)
                     return@withContext AiSelectionResponse.Failed(
@@ -99,10 +172,14 @@ class OpenAiCompatibleProvider(
                     )
                 }
                 val rawBody = response.body?.string().orEmpty()
-                val parsed = responseAdapter.fromJson(rawBody)
-                val content = parsed?.choices?.firstOrNull()?.message?.content.orEmpty()
+                val parsed = chatResponseAdapter.fromJson(rawBody)
+                val choice = parsed?.choices?.firstOrNull()
+                val content = choice?.message?.content.orEmpty()
                 val cleanJson = extractJsonObject(content)
-                    ?: return@withContext AiSelectionResponse.Failed("AI থেকে সঠিক JSON উত্তর পাওয়া যায়নি।")
+                    ?: return@withContext AiSelectionResponse.Failed(
+                        if (choice?.finishReason == "length") "AI উত্তর অসম্পূর্ণ ছিল (টোকেন সীমা)।"
+                        else "AI থেকে সঠিক JSON উত্তর পাওয়া যায়নি।",
+                    )
                 val selection = selectionAdapter.fromJson(cleanJson)
                 val action = selection?.action?.trim()?.lowercase().orEmpty()
                 val chosenId = selection?.selectedDuaId?.trim().orEmpty()
@@ -123,8 +200,10 @@ class OpenAiCompatibleProvider(
                     shouldKeepCurrent = keepCurrent,
                 )
             }
-        } catch (_: Exception) {
-            AiSelectionResponse.Failed("নেটওয়ার্ক বা সার্ভার সংযোগ ব্যর্থ হয়েছে। লোকাল ইঞ্জিন সচল আছে।")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AiSelectionResponse.Failed(classifyExceptionMessage(e, "AI সুপারিশ"))
         }
     }
 
@@ -166,23 +245,19 @@ class OpenAiCompatibleProvider(
                     content = userPrompt,
                 ),
             ),
-            maxTokens = 320,
+            maxTokens = 1536,
             temperature = 0.2,
         )
-
-        val requestAdapter = moshi.adapter(ChatCompletionRequest::class.java)
-        val responseAdapter = moshi.adapter(ChatCompletionResponse::class.java)
-        val translationAdapter = moshi.adapter(AiTranslationPayload::class.java)
 
         val request = Request.Builder()
             .url(endpoint)
             .addHeader("Authorization", "Bearer ${config.apiKey.trim()}")
             .addHeader("Content-Type", "application/json")
-            .post(requestAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
+            .post(chatRequestAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
         try {
-            client.newCall(request).execute().use { response ->
+            executeWithTransientRetry(request).use { response ->
                 if (!response.isSuccessful) {
                     val detail = extractSafeErrorMessage(response.body?.string(), config.apiKey)
                     return@withContext AiTranslationResponse.Failure(
@@ -191,10 +266,14 @@ class OpenAiCompatibleProvider(
                     )
                 }
                 val rawBody = response.body?.string().orEmpty()
-                val parsed = responseAdapter.fromJson(rawBody)
-                val content = parsed?.choices?.firstOrNull()?.message?.content.orEmpty()
+                val parsed = chatResponseAdapter.fromJson(rawBody)
+                val choice = parsed?.choices?.firstOrNull()
+                val content = choice?.message?.content.orEmpty()
                 val cleanJson = extractJsonObject(content)
-                    ?: return@withContext AiTranslationResponse.Failure("AI অনুবাদ থেকে সঠিক JSON পাওয়া যায়নি।")
+                    ?: return@withContext AiTranslationResponse.Failure(
+                        if (choice?.finishReason == "length") "AI অনুবাদ অসম্পূর্ণ ছিল। আবার চেষ্টা করুন।"
+                        else "AI অনুবাদ থেকে সঠিক JSON পাওয়া যায়নি।",
+                    )
                 val translated = translationAdapter.fromJson(cleanJson)?.translation?.trim().orEmpty()
                 if (translated.isBlank()) {
                     return@withContext AiTranslationResponse.Failure("AI অনুবাদ খালি ছিল।")
@@ -204,8 +283,10 @@ class OpenAiCompatibleProvider(
                     modelName = normalizedModel,
                 )
             }
-        } catch (_: Exception) {
-            AiTranslationResponse.Failure("নেটওয়ার্ক ত্রুটির কারণে AI অনুবাদ সম্পন্ন হয়নি।")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AiTranslationResponse.Failure(classifyExceptionMessage(e, "AI অনুবাদ"))
         }
     }
 
@@ -252,23 +333,19 @@ class OpenAiCompatibleProvider(
                 ),
                 ChatMessageDto(role = "user", content = userPrompt),
             ),
-            maxTokens = 450,
+            maxTokens = 2048,
             temperature = 0.2,
         )
-
-        val requestAdapter = moshi.adapter(ChatCompletionRequest::class.java)
-        val responseAdapter = moshi.adapter(ChatCompletionResponse::class.java)
-        val searchAdapter = moshi.adapter(AiSearchPayload::class.java)
 
         val request = Request.Builder()
             .url(endpoint)
             .addHeader("Authorization", "Bearer ${config.apiKey.trim()}")
             .addHeader("Content-Type", "application/json")
-            .post(requestAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
+            .post(chatRequestAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
         try {
-            client.newCall(request).execute().use { response ->
+            executeWithTransientRetry(request).use { response ->
                 if (!response.isSuccessful) {
                     val detail = extractSafeErrorMessage(response.body?.string(), config.apiKey)
                     return@withContext AiSearchResponse.Failure(
@@ -277,16 +354,22 @@ class OpenAiCompatibleProvider(
                     )
                 }
                 val rawBody = response.body?.string().orEmpty()
-                val parsed = responseAdapter.fromJson(rawBody)
-                val content = parsed?.choices?.firstOrNull()?.message?.content.orEmpty()
+                val parsed = chatResponseAdapter.fromJson(rawBody)
+                val choice = parsed?.choices?.firstOrNull()
+                val content = choice?.message?.content.orEmpty()
                 val cleanJson = extractJsonObject(content)
-                    ?: return@withContext AiSearchResponse.Failure("AI সার্চ থেকে সঠিক JSON উত্তর পাওয়া যায়নি।")
+                    ?: return@withContext AiSearchResponse.Failure(
+                        if (choice?.finishReason == "length") "AI সার্চের উত্তর অসম্পূর্ণ ছিল। ছোট শব্দ দিয়ে আবার চেষ্টা করুন।"
+                        else "AI সার্চ থেকে সঠিক JSON উত্তর পাওয়া যায়নি।",
+                    )
                 val decoded = searchAdapter.fromJson(cleanJson)
                 val validated = validateAiSearchMatches(decoded, validIds)
                 AiSearchResponse.Success(validated)
             }
-        } catch (_: Exception) {
-            AiSearchResponse.Failure("অফলাইন বা নেটওয়ার্ক ত্রুটির কারণে AI সার্চ সম্পন্ন হয়নি।")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AiSearchResponse.Failure(classifyExceptionMessage(e, "AI সার্চ"))
         }
     }
 
@@ -312,15 +395,20 @@ class OpenAiCompatibleProvider(
         // try native Gemini generateContent with Google Search grounding first so answers
         // are grounded with live web search and verified source links.
         if (enableWebSearch && isGeminiHost(config.baseUrl) && !isActionTurn) {
-            val grounded = chatWithGeminiWebSearch(
-                config = config,
-                historyLast12 = historyLast12,
-                userMemoryLines = userMemoryLines,
-                catalogSummaryLines = catalogSummaryLines,
-                currentTimeContext = currentTimeContext,
-            )
-            if (grounded != null) {
-                return@withContext grounded
+            when (
+                val grounded = chatWithGeminiWebSearch(
+                    config = config,
+                    historyLast12 = historyLast12,
+                    userMemoryLines = userMemoryLines,
+                    catalogSummaryLines = catalogSummaryLines,
+                    currentTimeContext = currentTimeContext,
+                )
+            ) {
+                is GeminiWebSearchResult.Success -> return@withContext grounded.response
+                is GeminiWebSearchResult.FatalError -> return@withContext AiChatAgentResponse.Failure(grounded.message)
+                is GeminiWebSearchResult.FallbackToOpenAi -> {
+                    // Tool unsupported on this model/endpoint; continue to OpenAI-compatible path
+                }
             }
         }
 
@@ -375,19 +463,15 @@ class OpenAiCompatibleProvider(
             temperature = 0.3,
         )
 
-        val requestAdapter = moshi.adapter(ChatCompletionRequest::class.java)
-        val responseAdapter = moshi.adapter(ChatCompletionResponse::class.java)
-        val chatAdapter = moshi.adapter(AiChatAgentPayload::class.java)
-
         val request = Request.Builder()
             .url(endpoint)
             .addHeader("Authorization", "Bearer ${config.apiKey.trim()}")
             .addHeader("Content-Type", "application/json")
-            .post(requestAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
+            .post(chatRequestAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
         try {
-            client.newCall(request).execute().use { response ->
+            executeWithTransientRetry(request).use { response ->
                 if (!response.isSuccessful) {
                     val detail = extractSafeErrorMessage(response.body?.string(), config.apiKey)
                     return@withContext AiChatAgentResponse.Failure(
@@ -396,16 +480,22 @@ class OpenAiCompatibleProvider(
                     )
                 }
                 val rawBody = response.body?.string().orEmpty()
-                val parsed = responseAdapter.fromJson(rawBody)
-                val content = parsed?.choices?.firstOrNull()?.message?.content.orEmpty().trim()
+                val parsed = chatResponseAdapter.fromJson(rawBody)
+                val choice = parsed?.choices?.firstOrNull()
+                val content = choice?.message?.content.orEmpty().trim()
                 if (content.isBlank()) {
-                    return@withContext AiChatAgentResponse.Failure("AI উত্তর খালি ছিল।")
+                    return@withContext AiChatAgentResponse.Failure(
+                        if (choice?.finishReason == "length") "AI উত্তর অসম্পূর্ণ ছিল (টোকেন সীমা)। সংক্ষিপ্ত করে আবার জিজ্ঞেস করুন।"
+                        else "AI উত্তর খালি ছিল। আবার চেষ্টা করুন।",
+                    )
                 }
 
-                parseChatAgentContent(content, chatAdapter)
+                parseChatAgentContent(content, chatAgentAdapter)
             }
-        } catch (_: Exception) {
-            AiChatAgentResponse.Failure("অফলাইন বা নেটওয়ার্ক ত্রুটির কারণে উত্তর পাওয়া যায়নি।")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AiChatAgentResponse.Failure(classifyExceptionMessage(e, "AI চ্যাট"))
         }
     }
 
@@ -465,15 +555,17 @@ class OpenAiCompatibleProvider(
         return AiChatAgentResponse.Failure("AI থেকে সঠিক উত্তর পাওয়া যায়নি। দয়া করে আবার চেষ্টা করুন।")
     }
 
-    private fun chatWithGeminiWebSearch(
+    private suspend fun chatWithGeminiWebSearch(
         config: AiApiConfig,
         historyLast12: List<AiChatHistoryMessage>,
         userMemoryLines: List<String>,
         catalogSummaryLines: List<String>,
         currentTimeContext: String = "",
-    ): AiChatAgentResponse.Success? {
+    ): GeminiWebSearchResult {
         val model = normalizeModelName(config.modelName)
-        if (model.isBlank() || config.apiKey.isBlank()) return null
+        if (model.isBlank() || config.apiKey.isBlank()) {
+            return GeminiWebSearchResult.FallbackToOpenAi()
+        }
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
 
         val systemText = buildString {
@@ -512,7 +604,7 @@ class OpenAiCompatibleProvider(
                 parts = listOf(GeminiPartDto(text = msg.content.take(1500))),
             )
         }
-        if (contents.isEmpty()) return null
+        if (contents.isEmpty()) return GeminiWebSearchResult.FallbackToOpenAi()
 
         val payload = GeminiGenerateContentRequest(
             systemInstruction = GeminiContentDto(parts = listOf(GeminiPartDto(text = systemText))),
@@ -524,27 +616,35 @@ class OpenAiCompatibleProvider(
             ),
         )
 
-        val reqAdapter = moshi.adapter(GeminiGenerateContentRequest::class.java)
-        val respAdapter = moshi.adapter(GeminiGenerateContentResponse::class.java)
-
         val request = Request.Builder()
             .url(url)
             .addHeader("x-goog-api-key", config.apiKey.trim())
             .addHeader("Content-Type", "application/json")
-            .post(reqAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
+            .post(geminiRequestAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
-        return runCatching {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use null
+        return try {
+            executeWithTransientRetry(request).use { response ->
+                if (!response.isSuccessful) {
+                    val detail = extractSafeErrorMessage(response.body?.string(), config.apiKey)
+                    return@use when (response.code) {
+                        401, 403, 404, 429 -> GeminiWebSearchResult.FatalError(
+                            if (detail != null) "AI চ্যাট ব্যর্থ (HTTP ${response.code}): $detail"
+                            else "AI চ্যাট ব্যর্থ হয়েছে (HTTP ${response.code})। API Key বা মডেল নাম যাচাই করুন।",
+                        )
+                        else -> GeminiWebSearchResult.FallbackToOpenAi(detail)
+                    }
+                }
                 val rawBody = response.body?.string().orEmpty()
-                val parsed = respAdapter.fromJson(rawBody) ?: return@use null
-                val candidate = parsed.candidates?.firstOrNull() ?: return@use null
+                val parsed = geminiResponseAdapter.fromJson(rawBody)
+                    ?: return@use GeminiWebSearchResult.FallbackToOpenAi("empty response")
+                val candidate = parsed.candidates?.firstOrNull()
+                    ?: return@use GeminiWebSearchResult.FallbackToOpenAi("no candidate")
                 val text = candidate.content?.parts.orEmpty()
                     .mapNotNull { it.text?.trim() }
                     .filter { it.isNotBlank() }
                     .joinToString("\n\n")
-                if (text.isBlank()) return@use null
+                if (text.isBlank()) return@use GeminiWebSearchResult.FallbackToOpenAi("empty text")
 
                 val sources = candidate.groundingMetadata?.groundingChunks.orEmpty()
                     .mapNotNull { chunk ->
@@ -565,15 +665,21 @@ class OpenAiCompatibleProvider(
                 val usedWeb = sources.isNotEmpty() ||
                     !candidate.groundingMetadata?.webSearchQueries.isNullOrEmpty()
 
-                AiChatAgentResponse.Success(
-                    reply = stripLeakedInternalIds(text),
-                    memoryUpdates = emptyList(),
-                    actions = emptyList(),
-                    webSources = sources,
-                    usedWebSearch = usedWeb,
+                GeminiWebSearchResult.Success(
+                    AiChatAgentResponse.Success(
+                        reply = stripLeakedInternalIds(text),
+                        memoryUpdates = emptyList(),
+                        actions = emptyList(),
+                        webSources = sources,
+                        usedWebSearch = usedWeb,
+                    ),
                 )
             }
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            GeminiWebSearchResult.FatalError(classifyExceptionMessage(e, "AI চ্যাট"))
+        }
     }
 
     override suspend fun determineTimeScene(
@@ -619,23 +725,19 @@ class OpenAiCompatibleProvider(
                 ),
                 ChatMessageDto(role = "user", content = userPrompt),
             ),
-            maxTokens = 520,
+            maxTokens = 1536,
             temperature = 0.25,
         )
-
-        val requestAdapter = moshi.adapter(ChatCompletionRequest::class.java)
-        val responseAdapter = moshi.adapter(ChatCompletionResponse::class.java)
-        val sceneAdapter = moshi.adapter(AiTimeScenePayload::class.java)
 
         val request = Request.Builder()
             .url(endpoint)
             .addHeader("Authorization", "Bearer ${config.apiKey.trim()}")
             .addHeader("Content-Type", "application/json")
-            .post(requestAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
+            .post(chatRequestAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
         try {
-            client.newCall(request).execute().use { response ->
+            executeWithTransientRetry(request).use { response ->
                 if (!response.isSuccessful) {
                     val detail = extractSafeErrorMessage(response.body?.string(), config.apiKey)
                     return@withContext AiTimeSceneResponse.Failure(
@@ -644,12 +746,14 @@ class OpenAiCompatibleProvider(
                     )
                 }
                 val rawBody = response.body?.string().orEmpty()
-                val parsed = responseAdapter.fromJson(rawBody)
+                val parsed = chatResponseAdapter.fromJson(rawBody)
                 val content = parsed?.choices?.firstOrNull()?.message?.content.orEmpty()
-                parseTimeSceneContent(content, validIds, context.timeSlot, sceneAdapter)
+                parseTimeSceneContent(content, validIds, context.timeSlot, timeSceneAdapter)
             }
-        } catch (_: Exception) {
-            AiTimeSceneResponse.Failure("অফলাইন বা নেটওয়ার্ক ত্রুটির কারণে লোকাল সময় ব্যবহার করা হচ্ছে।")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AiTimeSceneResponse.Failure(classifyExceptionMessage(e, "AI সময় দৃশ্য"))
         }
     }
 
@@ -743,21 +847,19 @@ class OpenAiCompatibleProvider(
                 messages = listOf(
                     ChatMessageDto(role = "user", content = "Reply with OK"),
                 ),
-                maxTokens = 64,
+                maxTokens = 256,
                 temperature = 0.0,
             )
-            val requestAdapter = moshi.adapter(ChatCompletionRequest::class.java)
-            val responseAdapter = moshi.adapter(ChatCompletionResponse::class.java)
 
             val request = Request.Builder()
                 .url(endpoint)
                 .addHeader("Authorization", "Bearer ${config.apiKey.trim()}")
                 .addHeader("Content-Type", "application/json")
-                .post(requestAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
+                .post(chatRequestAdapter.toJson(payload).toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
             try {
-                client.newCall(request).execute().use { response ->
+                executeWithTransientRetry(request).use { response ->
                     if (!response.isSuccessful) {
                         val detail = extractSafeErrorMessage(response.body?.string(), config.apiKey)
                         val hint = when {
@@ -771,16 +873,19 @@ class OpenAiCompatibleProvider(
                         )
                     }
                     val rawBody = response.body?.string().orEmpty()
-                    val parsed = responseAdapter.fromJson(rawBody)
-                    val reply = parsed?.choices?.firstOrNull()?.message?.content
+                    val parsed = chatResponseAdapter.fromJson(rawBody)
+                    val choice = parsed?.choices?.firstOrNull()
+                    val reply = choice?.message?.content
                     if (reply.isNullOrBlank()) {
                         AiConnectionTestResult.Failure("সার্ভার সাড়া দিয়েছে কিন্তু Chat Completion উত্তর খালি।")
                     } else {
                         AiConnectionTestResult.Success("সংযোগ সফল! মডেল '$normalizedModel' প্রস্তুত।")
                     }
                 }
-            } catch (_: Exception) {
-                AiConnectionTestResult.Failure("সার্ভারে পৌঁছানো যায়নি। ইন্টারনেট বা Base URL যাচাই করুন।")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AiConnectionTestResult.Failure(classifyExceptionMessage(e, "সংযোগ পরীক্ষা"))
             }
         }
 
@@ -798,13 +903,8 @@ class OpenAiCompatibleProvider(
         val extracted = runCatching {
             val trimmed = rawErrorBody.trim()
             val envelope: ApiErrorEnvelope? = when {
-                trimmed.startsWith("[") -> {
-                    val listType = Types.newParameterizedType(List::class.java, ApiErrorEnvelope::class.java)
-                    moshi.adapter<List<ApiErrorEnvelope>>(listType).fromJson(trimmed)?.firstOrNull()
-                }
-                trimmed.startsWith("{") -> {
-                    moshi.adapter(ApiErrorEnvelope::class.java).fromJson(trimmed)
-                }
+                trimmed.startsWith("[") -> errorEnvelopeListAdapter.fromJson(trimmed)?.firstOrNull()
+                trimmed.startsWith("{") -> errorEnvelopeAdapter.fromJson(trimmed)
                 else -> null
             }
             envelope?.error?.message?.takeIf { it.isNotBlank() }
@@ -854,7 +954,9 @@ class OpenAiCompatibleProvider(
     }
 
     companion object {
-        const val AI_TIMEOUT_SECONDS = 15L
+        const val AI_TIMEOUT_SECONDS = 45L
+        const val AI_CONNECT_TIMEOUT_SECONDS = 20L
+        const val AI_CALL_TIMEOUT_SECONDS = 60L
         const val GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
         const val OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
@@ -940,7 +1042,27 @@ class OpenAiCompatibleProvider(
         fun normalizeModelName(rawModel: String): String =
             rawModel.trim().removePrefix("models/").trim()
 
-        fun defaultClient(): OkHttpClient =
-            com.example.data.remote.sources.SourceHttpHelper.sharedClient()
+        @Volatile
+        private var aiHttpClientInstance: OkHttpClient? = null
+
+        /**
+         * Dedicated singleton OkHttpClient for AI POST calls (no disk-cache lock contention,
+         * generous read/call timeouts for thinking & Google Search-grounded responses,
+         * and warm TLS connection pool reuse).
+         */
+        fun defaultClient(): OkHttpClient {
+            aiHttpClientInstance?.let { return it }
+            return synchronized(this) {
+                aiHttpClientInstance ?: OkHttpClient.Builder()
+                    .connectTimeout(AI_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    .writeTimeout(AI_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    .readTimeout(AI_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    .callTimeout(AI_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
+                    .retryOnConnectionFailure(true)
+                    .build()
+                    .also { aiHttpClientInstance = it }
+            }
+        }
     }
 }

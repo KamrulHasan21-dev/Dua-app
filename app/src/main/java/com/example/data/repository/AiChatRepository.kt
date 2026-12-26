@@ -20,18 +20,15 @@ class AiChatRepository(
         role: String,
         content: String,
         appliedActionsJson: String = "[]",
-    ): Long {
-        val id = aiChatDao.insert(
-            AiChatMessageEntity(
-                role = role,
-                content = content.trim(),
-                appliedActionsJson = appliedActionsJson,
-                createdAt = System.currentTimeMillis(),
-            ),
-        )
-        aiChatDao.trimToLatest(MAX_STORED_MESSAGES)
-        return id
-    }
+    ): Long = aiChatDao.insertAndTrim(
+        message = AiChatMessageEntity(
+            role = role,
+            content = content.trim(),
+            appliedActionsJson = appliedActionsJson,
+            createdAt = System.currentTimeMillis(),
+        ),
+        keepCount = MAX_STORED_MESSAGES,
+    )
 
     suspend fun clearChat() {
         aiChatDao.clearAll()

@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -58,6 +59,29 @@ interface FeedbackDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAllPreferences(profiles: List<PreferenceProfileEntity>)
+
+    @Transaction
+    suspend fun recordFeedbackAndPreference(
+        feedback: FeedbackEntity,
+        category: String,
+        scoreDelta: Double,
+        minScore: Double,
+        maxScore: Double,
+        isLike: Boolean,
+    ) {
+        insertFeedback(feedback)
+        val current = getPreferenceByCategory(category)
+        val newScore = ((current?.score ?: 0.0) + scoreDelta).coerceIn(minScore, maxScore)
+        upsertPreference(
+            PreferenceProfileEntity(
+                category = category,
+                score = newScore,
+                likeCount = (current?.likeCount ?: 0) + if (isLike) 1 else 0,
+                dislikeCount = (current?.dislikeCount ?: 0) + if (isLike) 0 else 1,
+                lastUpdated = System.currentTimeMillis(),
+            ),
+        )
+    }
 
     @Query("DELETE FROM preference_profile")
     suspend fun clearPreferences()

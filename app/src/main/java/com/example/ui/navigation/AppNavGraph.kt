@@ -925,6 +925,7 @@ fun AdaptiveDuaNavGraph(
                 },
                 onOpenSettings = { navController.navigate(SettingsRoute) },
                 onSendMessage = chatVm::sendMessage,
+                onRetryLastMessage = chatVm::retryLastMessage,
                 onUndoAction = chatVm::undoAction,
                 onAddMemory = chatVm::addMemoryManual,
                 onUpdateMemory = chatVm::updateMemory,

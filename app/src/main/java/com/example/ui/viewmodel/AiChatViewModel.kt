@@ -26,10 +26,13 @@ import com.example.domain.recommendation.AiCatalogIndexBuilder
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -93,17 +96,25 @@ class AiChatViewModel(
                     Triple(memories, logs, undoneIds),
                     aiSettings.isConfigured,
                 )
-            }.collect { (mappedMessages, memLogsUndone, configured) ->
-                _uiState.update { state ->
-                    state.copy(
-                        messages = mappedMessages,
-                        memories = memLogsUndone.first,
-                        actionLogs = memLogsUndone.second,
-                        undoneLogIds = memLogsUndone.third,
-                        isAiConfigured = configured,
-                    )
+            }.flowOn(Dispatchers.Default)
+                .collect { (mappedMessages, memLogsUndone, configured) ->
+                    _uiState.update { state ->
+                        state.copy(
+                            messages = mappedMessages,
+                            memories = memLogsUndone.first,
+                            actionLogs = memLogsUndone.second,
+                            undoneLogIds = memLogsUndone.third,
+                            isAiConfigured = configured,
+                        )
+                    }
                 }
-            }
+        }
+    }
+
+    fun retryLastMessage() {
+        val lastUserText = _uiState.value.messages.lastOrNull { it.role == "user" }?.content?.trim().orEmpty()
+        if (lastUserText.isNotBlank() && !_uiState.value.isSending) {
+            sendMessage(lastUserText)
         }
     }
 
@@ -112,7 +123,7 @@ class AiChatViewModel(
         if (text.isBlank() || _uiState.value.isSending) return
 
         _uiState.update { it.copy(isSending = true, statusMessage = null) }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 // Persist user message immediately so chat feels responsive
                 chatRepository.appendMessage(role = "user", content = text)
@@ -227,7 +238,9 @@ class AiChatViewModel(
                         )
                     }
                 }
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 chatRepository.appendMessage(
                     role = "assistant",
                     content = "দুঃখিত, এই মুহূর্তে AI চ্যাট সম্পন্ন করা যায়নি। ইন্টারনেট সংযোগ ও API সেটিংস যাচাই করুন।",

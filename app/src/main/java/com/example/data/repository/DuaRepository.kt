@@ -86,7 +86,7 @@ class DuaRepository(
         verifiedOnly: Boolean,
         limit: Int = 30,
         offset: Int = 0,
-    ): List<DuaEntity> {
+    ): List<DuaEntity> = withContext(Dispatchers.IO) {
         val clauses = mutableListOf<String>()
         val args = mutableListOf<Any>()
 
@@ -112,7 +112,7 @@ class DuaRepository(
         val sql = "SELECT * FROM duas $whereClause ORDER BY isVerified DESC, createdAt ASC LIMIT ? OFFSET ?"
         args.add(limit)
         args.add(offset)
-        return duaDao.searchCatalogRaw(SimpleSQLiteQuery(sql, args.toTypedArray()))
+        duaDao.searchCatalogRaw(SimpleSQLiteQuery(sql, args.toTypedArray()))
     }
 
     suspend fun importVerifiedJson(
@@ -285,7 +285,7 @@ class DuaRepository(
     fun observeLatestReactionForDua(duaId: String): Flow<String?> =
         feedbackDao.observeLatestReactionForDua(duaId).map { it?.actionType }
 
-    suspend fun toggleFavorite(dua: DuaEntity): Boolean {
+    suspend fun toggleFavorite(dua: DuaEntity): Boolean = withContext(Dispatchers.IO) {
         val next = !dua.isFavorite
         duaDao.updateFavorite(dua.id, next)
         feedbackDao.insertFeedback(
@@ -296,49 +296,37 @@ class DuaRepository(
             ),
         )
         memoryRepository?.recordFeedbackFavorite(dua, next)
-        return next
+        next
     }
 
-    suspend fun recordLike(dua: DuaEntity, timeSlot: String) {
-        feedbackDao.insertFeedback(
-            FeedbackEntity(
+    suspend fun recordLike(dua: DuaEntity, timeSlot: String) = withContext(Dispatchers.IO) {
+        feedbackDao.recordFeedbackAndPreference(
+            feedback = FeedbackEntity(
                 duaId = dua.id,
                 actionType = FeedbackActionType.LIKE,
                 timeSlot = timeSlot,
             ),
-        )
-        val current = feedbackDao.getPreferenceByCategory(dua.category)
-        val newScore = min(3.0, (current?.score ?: 0.0) + 0.35)
-        feedbackDao.upsertPreference(
-            PreferenceProfileEntity(
-                category = dua.category,
-                score = newScore,
-                likeCount = (current?.likeCount ?: 0) + 1,
-                dislikeCount = current?.dislikeCount ?: 0,
-                lastUpdated = System.currentTimeMillis(),
-            ),
+            category = dua.category,
+            scoreDelta = 0.35,
+            minScore = -2.5,
+            maxScore = 3.0,
+            isLike = true,
         )
         memoryRepository?.recordFeedbackLike(dua)
     }
 
-    suspend fun recordDislike(dua: DuaEntity, timeSlot: String) {
-        feedbackDao.insertFeedback(
-            FeedbackEntity(
+    suspend fun recordDislike(dua: DuaEntity, timeSlot: String) = withContext(Dispatchers.IO) {
+        feedbackDao.recordFeedbackAndPreference(
+            feedback = FeedbackEntity(
                 duaId = dua.id,
                 actionType = FeedbackActionType.DISLIKE,
                 timeSlot = timeSlot,
             ),
-        )
-        val current = feedbackDao.getPreferenceByCategory(dua.category)
-        val newScore = max(-2.5, (current?.score ?: 0.0) - 0.45)
-        feedbackDao.upsertPreference(
-            PreferenceProfileEntity(
-                category = dua.category,
-                score = newScore,
-                likeCount = current?.likeCount ?: 0,
-                dislikeCount = (current?.dislikeCount ?: 0) + 1,
-                lastUpdated = System.currentTimeMillis(),
-            ),
+            category = dua.category,
+            scoreDelta = -0.45,
+            minScore = -2.5,
+            maxScore = 3.0,
+            isLike = false,
         )
         memoryRepository?.recordFeedbackDislike(dua)
     }

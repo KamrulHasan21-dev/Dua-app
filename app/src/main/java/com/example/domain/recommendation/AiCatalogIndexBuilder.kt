@@ -90,6 +90,7 @@ object AiCatalogIndexBuilder {
         setOf("sokal", "morning", "সকাল", "সকালের"),
         setOf("sondha", "evening", "সন্ধ্যা", "বিকাল"),
         setOf("tawba", "toba", "khoma", "ক্ষমা", "তওবা", "forgiveness", "istighfar"),
+        setOf("durud", "durood", "darood", "dorud", "salawat", "salat", "দরুদ", "দুরুদ", "দরূদ", "সালাওয়াত", "ইব্রাহিম", "ibrahim", "ibrahimi", "prophet", "নবী", "সাল্লাল্লাহু"),
         setOf("khatam", "khotom", "sesh", "শেষ", "খতম", "completing", "complete", "finish"),
     )
 

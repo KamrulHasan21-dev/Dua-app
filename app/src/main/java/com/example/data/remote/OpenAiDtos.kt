@@ -24,7 +24,15 @@ data class ChatCompletionResponse(
 
 @JsonClass(generateAdapter = true)
 data class ChatChoiceDto(
-    @Json(name = "message") val message: ChatMessageDto? = null,
+    @Json(name = "message") val message: ChatCompletionMessageDto? = null,
+    @Json(name = "finish_reason") val finishReason: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class ChatCompletionMessageDto(
+    @Json(name = "role") val role: String? = null,
+    @Json(name = "content") val content: String? = null,
+    @Json(name = "reasoning_content") val reasoningContent: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

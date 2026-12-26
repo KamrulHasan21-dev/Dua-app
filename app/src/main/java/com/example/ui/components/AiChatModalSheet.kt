@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.Add
@@ -41,9 +42,11 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -78,6 +81,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -113,6 +117,7 @@ fun AiChatModalSheet(
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
     onSendMessage: (String) -> Unit,
+    onRetryLastMessage: () -> Unit = {},
     onUndoAction: (Long) -> Unit,
     onAddMemory: (type: String, text: String) -> Unit,
     onUpdateMemory: (id: String, type: String, text: String) -> Unit,
@@ -137,6 +142,7 @@ fun AiChatModalSheet(
                 onOpenSettings()
             },
             onSendMessage = onSendMessage,
+            onRetryLastMessage = onRetryLastMessage,
             onUndoAction = onUndoAction,
             onAddMemory = onAddMemory,
             onUpdateMemory = onUpdateMemory,
@@ -158,6 +164,7 @@ private fun AiChatSheetBody(
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     onSendMessage: (String) -> Unit,
+    onRetryLastMessage: () -> Unit,
     onUndoAction: (Long) -> Unit,
     onAddMemory: (String, String) -> Unit,
     onUpdateMemory: (String, String, String) -> Unit,
@@ -359,8 +366,12 @@ private fun AiChatSheetBody(
                     items(state.messages, key = { it.id }) { msg ->
                         SheetChatBubble(
                             message = msg,
+                            isLatest = msg.id == state.messages.lastOrNull()?.id,
+                            isSending = state.isSending,
                             undoneLogIds = state.undoneLogIds,
                             onUndoChip = onUndoAction,
+                            onRetry = onRetryLastMessage,
+                            onOpenSettings = onOpenSettings,
                         )
                     }
                     if (state.isSending) {
@@ -516,11 +527,16 @@ private fun AiChatSheetBody(
 @Composable
 private fun SheetChatBubble(
     message: ChatMessageUiItem,
+    isLatest: Boolean,
+    isSending: Boolean,
     undoneLogIds: Set<Long>,
     onUndoChip: (Long) -> Unit,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val isUser = message.role == "user"
     val adaptiveColors = LocalAdaptiveColors.current
+    val isErrorLike = !isUser && isErrorReplyText(message.content)
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
@@ -533,15 +549,110 @@ private fun SheetChatBubble(
                 bottomStart = if (isUser) 18.dp else 4.dp,
                 bottomEnd = if (isUser) 4.dp else 18.dp,
             ),
-            color = if (isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-            border = if (isUser) null else BorderStroke(1.dp, adaptiveColors.border),
+            color = when {
+                isUser -> MaterialTheme.colorScheme.primary
+                isErrorLike -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.42f)
+                else -> MaterialTheme.colorScheme.surface
+            },
+            border = when {
+                isUser -> null
+                isErrorLike -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.28f))
+                else -> BorderStroke(1.dp, adaptiveColors.border)
+            },
         ) {
             Text(
                 text = message.content,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                color = when {
+                    isUser -> MaterialTheme.colorScheme.onPrimary
+                    isErrorLike -> MaterialTheme.colorScheme.onErrorContainer
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             )
+        }
+        if (isErrorLike && isLatest && !isSending) {
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                AssistChip(
+                    onClick = onRetry,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    label = { Text("আবার চেষ্টা করুন") },
+                    modifier = Modifier.testTag("ai_chat_retry_chip"),
+                )
+                AssistChip(
+                    onClick = onOpenSettings,
+                    label = { Text("AI সেটিংস") },
+                )
+            }
+        }
+        if (!isUser && (message.usedWebSearch || message.webSources.isNotEmpty())) {
+            val uriHandler = LocalUriHandler.current
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (message.usedWebSearch) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Language,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = "Google সার্চ",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+                message.webSources.forEach { src ->
+                    AssistChip(
+                        onClick = {
+                            if (src.url.startsWith("https://", ignoreCase = true) ||
+                                src.url.startsWith("http://", ignoreCase = true)
+                            ) {
+                                runCatching { uriHandler.openUri(src.url) }
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = src.title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 180.dp),
+                            )
+                        },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = "ওয়েব লিংক খুলুন",
+                                modifier = Modifier.size(14.dp),
+                            )
+                        },
+                    )
+                }
+            }
         }
         if (!isUser && message.chips.isNotEmpty()) {
             Spacer(modifier = Modifier.height(6.dp))
@@ -560,6 +671,18 @@ private fun SheetChatBubble(
         }
     }
 }
+
+private fun isErrorReplyText(content: String): Boolean =
+    content.contains("ব্যর্থ") ||
+        content.contains("টাইমআউট") ||
+        content.contains("পাওয়া যায়নি") ||
+        content.contains("পাওয়া যায়নি") ||
+        content.contains("নেটওয়ার্ক") ||
+        content.contains("নেটওয়ার্ক") ||
+        content.contains("সংযোগ") ||
+        content.contains("HTTP ") ||
+        content.contains("সঠিক উত্তর পড়া যায়নি") ||
+        content.contains("খালি ছিল")
 
 @Composable
 private fun SheetAgentConfirmationCard(

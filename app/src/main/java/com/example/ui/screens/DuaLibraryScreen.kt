@@ -291,7 +291,7 @@ fun DuaLibraryScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(24.dp),
+                            .padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 96.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -312,13 +312,19 @@ fun DuaLibraryScreen(
                                 textAlign = TextAlign.Center,
                             )
                             state.aiSearchError?.let { err ->
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = err,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                    textAlign = TextAlign.Center,
-                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                                ) {
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(16.dp))
                             if (state.allDuas.isEmpty()) {
@@ -358,7 +364,7 @@ fun DuaLibraryScreen(
                     }
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 28.dp),
+                        contentPadding = PaddingValues(bottom = 96.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         if (state.aiSearchError != null) {
