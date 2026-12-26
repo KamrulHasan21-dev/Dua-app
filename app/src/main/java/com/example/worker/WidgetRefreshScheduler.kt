@@ -44,9 +44,13 @@ object WidgetRefreshScheduler {
 
     fun ensureRotationIfWidgetsExist(context: Context, intervalMinutes: Int = RotationScheduler.DEFAULT_INTERVAL_MINUTES) {
         cancelLegacyWork(context)
-        if (WidgetPinHelper.getActiveWidgetCount(context) > 0) {
-            scheduleRotation(context, intervalMinutes, ExistingPeriodicWorkPolicy.KEEP)
-        }
+        // Random periodic auto-refresh is replaced by exact time-scene transitions
+        // (05:00 MORNING, 12:00 AFTERNOON, 17:00 EVENING, 21:00 NIGHT).
+        cancelRotation(context)
+        TimeSceneScheduler.scheduleNextTransition(
+            context = context,
+            policy = androidx.work.ExistingWorkPolicy.KEEP,
+        )
     }
 
     fun cancelRotation(context: Context) {

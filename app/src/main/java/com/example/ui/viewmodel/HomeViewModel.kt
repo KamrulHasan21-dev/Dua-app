@@ -123,12 +123,19 @@ class HomeViewModel(
         val repo = timeSceneRepository ?: return
         viewModelScope.launch {
             if (!forceRefresh) {
-                val immediateLocal = repo.buildImmediateLocalScene()
-                _uiState.update { it.copy(timeScene = immediateLocal, isTimeSceneLoading = true) }
+                val immediateLocal = repo.applyImmediateLocalSceneDua(
+                    appContext = appContext,
+                    allowWidgetUpdate = false,
+                )
+                _uiState.update { it.copy(timeScene = immediateLocal, timeSlot = immediateLocal.scene, isTimeSceneLoading = true) }
             } else {
                 _uiState.update { it.copy(isTimeSceneLoading = true) }
             }
-            val resolved = repo.resolveCurrentTimeScene(forceRefresh = forceRefresh)
+            val resolved = repo.resolveAndApplyTimeScene(
+                appContext = appContext,
+                forceRefresh = forceRefresh,
+                allowWidgetUpdate = true,
+            )
             val notice = if (forceRefresh) resolved.fallbackNoteBn else null
             _uiState.update {
                 it.copy(

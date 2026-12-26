@@ -63,6 +63,7 @@ import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontFamily
 import androidx.glance.text.FontStyle
+import com.example.domain.model.ContextTimeSlot
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
@@ -1663,37 +1664,25 @@ class AdaptiveDuaGlanceWidget : GlanceAppWidget() {
                                     )
                                 }
                             } else {
-                                Text(
-                                    text = "পরবর্তী দোয়া • ",
-                                    style = TextStyle(
-                                        color = ColorProvider(countdownColor),
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        fontFamily = glanceFontFamily,
-                                    ),
-                                    maxLines = 1,
-                                )
-                                if (remainingMs > 0L) {
-                                    val chronometerViews = RemoteViews(
-                                        context.packageName,
-                                        R.layout.widget_countdown_chronometer,
-                                    ).apply {
-                                        setChronometerCountDown(R.id.widget_countdown_chronometer, true)
-                                        setChronometer(
-                                            R.id.widget_countdown_chronometer,
-                                            SystemClock.elapsedRealtime() + remainingMs,
-                                            "%s",
-                                            true,
-                                        )
-                                        setTextColor(R.id.widget_countdown_chronometer, countdownArgb)
-                                    }
-                                    AndroidRemoteViews(remoteViews = chronometerViews)
-                                } else {
+                                val currentSlot = ContextTimeSlot.current()
+                                Row(
+                                    modifier = GlanceModifier
+                                        .background(Color(0x28FFFFFF))
+                                        .let { mod ->
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                mod.cornerRadius(50.dp)
+                                            } else {
+                                                mod
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 1.dp),
+                                    verticalAlignment = Alignment.Vertical.CenterVertically,
+                                ) {
                                     Text(
-                                        text = "শীঘ্রই বদলাবে",
+                                        text = "${currentSlot.labelBn} • ${currentSlot.sceneCueBn}",
                                         style = TextStyle(
                                             color = ColorProvider(countdownColor),
-                                            fontSize = 9.sp,
+                                            fontSize = 8.5.sp,
                                             fontWeight = FontWeight.Medium,
                                             fontFamily = glanceFontFamily,
                                         ),

@@ -396,7 +396,7 @@ fun HomeScreen(
                     testTag = "quick_action_customize",
                 )
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(84.dp))
             }
         }
     }

@@ -17,12 +17,21 @@ internal object WidgetReceiverLifecycleHelper {
 
     fun onWidgetEnabled(context: Context) {
         WidgetRefreshScheduler.cancelLegacyWork(context)
-        WidgetRefreshScheduler.scheduleRotation(context, savedIntervalMinutes(context))
+        WidgetRefreshScheduler.cancelRotation(context)
+        com.example.worker.TimeSceneScheduler.scheduleNextTransition(
+            context = context,
+            policy = androidx.work.ExistingWorkPolicy.REPLACE,
+        )
         WidgetRefreshScheduler.ensureUmmahApiSyncScheduled(context)
     }
 
     fun onWidgetUpdated(context: Context) {
-        WidgetRefreshScheduler.ensureRotationIfWidgetsExist(context, savedIntervalMinutes(context))
+        WidgetRefreshScheduler.cancelLegacyWork(context)
+        WidgetRefreshScheduler.cancelRotation(context)
+        com.example.worker.TimeSceneScheduler.scheduleNextTransition(
+            context = context,
+            policy = androidx.work.ExistingWorkPolicy.KEEP,
+        )
     }
 
     fun onWidgetDisabled(context: Context) {

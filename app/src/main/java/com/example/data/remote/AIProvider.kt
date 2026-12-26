@@ -136,6 +136,7 @@ interface AIProvider {
         settingsSnapshot: String,
         catalogSummaryLines: List<String> = emptyList(),
         enableWebSearch: Boolean = true,
+        currentTimeContext: String = "",
     ): AiChatAgentResponse = AiChatAgentResponse.Failure("এই প্রোভাইডার AI চ্যাট সমর্থন করে না।")
 
     suspend fun determineTimeScene(

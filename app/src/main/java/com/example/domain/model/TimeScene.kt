@@ -57,4 +57,5 @@ data class TimeSceneState(
     val suggestions: List<TimeSceneSuggestion>,
     val updatedAtMs: Long,
     val fallbackNoteBn: String? = null,
+    val recommendedDuaId: String? = null,
 )

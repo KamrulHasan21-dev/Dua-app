@@ -212,6 +212,7 @@ class AdaptiveDuaApplication : Application() {
             prefsRepo = prefsRepository,
             aiProvider = aiProvider,
             memoryRepository = aiMemoryRepository,
+            backgroundRepository = backgroundRepository,
         )
     }
 
@@ -272,12 +273,19 @@ class AdaptiveDuaApplication : Application() {
                 runCatching {
                     SourceHttpHelper.configureCacheDir(cacheDir)
                     WidgetRefreshScheduler.cancelLegacyWork(this@AdaptiveDuaApplication)
+                    WidgetRefreshScheduler.cancelRotation(this@AdaptiveDuaApplication)
                     WidgetRefreshScheduler.ensureUmmahApiSyncScheduled(this@AdaptiveDuaApplication)
                     WidgetRefreshScheduler.ensureWeeklyCatalogSyncScheduled(this@AdaptiveDuaApplication)
-                    val interval = prefsRepository.getRefreshIntervalMinutesSnapshot()
-                    WidgetRefreshScheduler.ensureRotationIfWidgetsExist(this@AdaptiveDuaApplication, interval)
-                    com.example.widget.WidgetUpdater.updateAllWidgets(this@AdaptiveDuaApplication, force = true)
                     duaRepository.ensureSeededIfFirstLaunch()
+                    timeSceneRepository.applyImmediateLocalSceneDua(
+                        appContext = this@AdaptiveDuaApplication,
+                        allowWidgetUpdate = true,
+                    )
+                    com.example.worker.TimeSceneScheduler.scheduleNextTransition(
+                        context = this@AdaptiveDuaApplication,
+                        policy = androidx.work.ExistingWorkPolicy.KEEP,
+                    )
+                    com.example.widget.WidgetUpdater.updateAllWidgets(this@AdaptiveDuaApplication, force = true)
                     ummahApiRepository.syncFullCatalogIfStale()
                 }
             }

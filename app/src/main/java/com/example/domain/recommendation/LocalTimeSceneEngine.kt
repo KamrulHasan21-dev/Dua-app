@@ -54,6 +54,8 @@ class LocalTimeSceneEngine {
         }
 
         val suggestions = buildSuggestionsForScene(scene, isFriday, pool)
+        val recommendedDuaId = suggestions.firstOrNull { !it.duaId.isNullOrBlank() }?.duaId
+            ?: resolveDuaForScene(pool, scene, isFriday)?.id
 
         return TimeSceneState(
             scene = scene,
@@ -64,6 +66,7 @@ class LocalTimeSceneEngine {
             suggestions = suggestions,
             updatedAtMs = calendar.timeInMillis,
             fallbackNoteBn = fallbackNoteBn,
+            recommendedDuaId = recommendedDuaId,
         )
     }
 
@@ -213,6 +216,45 @@ class LocalTimeSceneEngine {
         }
     }
 
+    fun resolveDuaForScene(
+        verifiedDuas: List<DuaEntity>,
+        scene: ContextTimeSlot,
+        isFriday: Boolean = false,
+    ): DuaEntity? {
+        val pool = verifiedDuas.filter { it.isEffectivelyVerified }
+        if (pool.isEmpty()) return null
+        return when (scene) {
+            ContextTimeSlot.MORNING -> findBestDua(
+                pool,
+                preferredTags = listOf("waking", "morning", "fajr", "dhikr"),
+                preferredKeywords = listOf("ঘুম থেকে", "সকাল", "waking", "morning"),
+            )
+            ContextTimeSlot.AFTERNOON -> findBestDua(
+                pool,
+                preferredTags = if (isFriday) {
+                    listOf("friday", "afternoon", "dhikr", "gratitude")
+                } else {
+                    listOf("afternoon", "dhikr", "work", "study", "rizq", "forgiveness")
+                },
+                preferredKeywords = if (isFriday) {
+                    listOf("জুমা", "দরুদ", "friday", "ক্ষমা")
+                } else {
+                    listOf("রিজিক", "কাজ", "পড়া", "দুপুর", "বিকেল", "afternoon", "dhikr")
+                },
+            )
+            ContextTimeSlot.EVENING -> findBestDua(
+                pool,
+                preferredTags = listOf("evening", "protection", "gratitude", "family"),
+                preferredKeywords = listOf("সন্ধ্যা", "সুরক্ষা", "পরিবার", "evening", "protection"),
+            )
+            ContextTimeSlot.NIGHT -> findBestDua(
+                pool,
+                preferredTags = listOf("sleep", "bedtime", "night", "forgiveness", "istighfar"),
+                preferredKeywords = listOf("ঘুম", "রাত", "ক্ষমা", "তাওবা", "sleep", "night"),
+            )
+        }
+    }
+
     private fun findBestDua(
         duas: List<DuaEntity>,
         preferredTags: List<String>,
@@ -240,6 +282,17 @@ class LocalTimeSceneEngine {
     }
 
     companion object {
+        fun formatDayOfWeekBn(dayOfWeek: Int): String = when (dayOfWeek) {
+            Calendar.SUNDAY -> "রবিবার"
+            Calendar.MONDAY -> "সোমবার"
+            Calendar.TUESDAY -> "মঙ্গলবার"
+            Calendar.WEDNESDAY -> "বুধবার"
+            Calendar.THURSDAY -> "বৃহস্পতিবার"
+            Calendar.FRIDAY -> "শুক্রবার (জুমাবার)"
+            Calendar.SATURDAY -> "শনিবার"
+            else -> ""
+        }
+
         fun formatLocalTimeBn(hourOfDay: Int, minuteOfHour: Int): String {
             val hour12 = when (val h = hourOfDay % 12) {
                 0 -> 12

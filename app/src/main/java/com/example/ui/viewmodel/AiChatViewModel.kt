@@ -148,6 +148,8 @@ class AiChatViewModel(
                     query = text,
                 ).take(60).map { it.toCompactLine() }
 
+                val currentTimeContext = buildCurrentTimeContext(verifiedDuas)
+
                 val response = aiProvider.chatWithAgent(
                     config = AiApiConfig(
                         protocol = aiSettings.protocol,
@@ -160,6 +162,7 @@ class AiChatViewModel(
                     settingsSnapshot = settingsSnapshot,
                     catalogSummaryLines = catalogSummary,
                     enableWebSearch = _uiState.value.webSearchEnabled,
+                    currentTimeContext = currentTimeContext,
                 )
 
                 when (response) {
@@ -327,6 +330,32 @@ class AiChatViewModel(
             append(",start=").append(sleep.startHHmm)
             append(",end=").append(sleep.endHHmm).append("}; ")
             append("pinnedDuaId=").append(pinned.ifBlank { "none" })
+        }
+    }
+
+    private suspend fun buildCurrentTimeContext(
+        verifiedDuas: List<com.example.data.local.db.DuaEntity>,
+    ): String {
+        val cal = java.util.Calendar.getInstance()
+        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        val minute = cal.get(java.util.Calendar.MINUTE)
+        val dayOfWeek = cal.get(java.util.Calendar.DAY_OF_WEEK)
+        val scene = com.example.domain.model.ContextTimeSlot.fromHour(hour)
+        val timeBn = com.example.domain.recommendation.LocalTimeSceneEngine.formatLocalTimeBn(hour, minute)
+        val dayBn = com.example.domain.recommendation.LocalTimeSceneEngine.formatDayOfWeekBn(dayOfWeek)
+        val clock24 = "${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}"
+        val activeDuaId = prefsRepository.getActiveDuaIdSnapshot()
+        val activeDuaTitle = verifiedDuas.firstOrNull { it.id == activeDuaId }?.titleBn.orEmpty()
+        val tz = cal.timeZone.id
+        return buildString {
+            append("localTimeBn=").append(timeBn)
+            append(", clock24=").append(clock24)
+            append(", dayBn=").append(dayBn)
+            append(", timeScene=").append(scene.key).append(" (").append(scene.labelBn).append(" - ").append(scene.sceneCueBn).append(")")
+            append(", timezone=").append(tz)
+            if (activeDuaTitle.isNotBlank()) {
+                append(", currentActiveDua=\"").append(activeDuaTitle).append("\"")
+            }
         }
     }
 

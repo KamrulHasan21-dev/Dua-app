@@ -269,6 +269,38 @@ class TimeSceneTest {
         )
         assertEquals(TimeSceneSource.LOCAL, fallbackResolved.source)
         assertEquals(ContextTimeSlot.AFTERNOON, fallbackResolved.scene)
+        assertEquals(afternoonDua.id, fallbackResolved.recommendedDuaId)
         assertTrue(fallbackResolved.fallbackNoteBn?.contains("লোকাল সময়") == true)
+    }
+
+    @Test
+    fun contextTimeSlot_nextTransitionDelayMs_targetsExactSceneBoundaries() {
+        val earlyMorning = calendarAt(4, 30)
+        val delayToMorning = ContextTimeSlot.nextTransitionDelayMs(earlyMorning)
+        assertTrue(delayToMorning in (30L * 60_000L)..(30L * 60_000L + 10_000L))
+
+        val midMorning = calendarAt(8, 36)
+        val delayToAfternoon = ContextTimeSlot.nextTransitionDelayMs(midMorning)
+        val expectedAfternoonMs = ((3L * 60L) + 24L) * 60_000L
+        assertTrue(delayToAfternoon in expectedAfternoonMs..(expectedAfternoonMs + 10_000L))
+
+        val afternoon = calendarAt(14, 0)
+        val delayToEvening = ContextTimeSlot.nextTransitionDelayMs(afternoon)
+        assertTrue(delayToEvening in (3L * 3600_000L)..(3L * 3600_000L + 10_000L))
+
+        val evening = calendarAt(19, 0)
+        val delayToNight = ContextTimeSlot.nextTransitionDelayMs(evening)
+        assertTrue(delayToNight in (2L * 3600_000L)..(2L * 3600_000L + 10_000L))
+
+        val lateNight = calendarAt(23, 0)
+        val delayToNextMorning = ContextTimeSlot.nextTransitionDelayMs(lateNight)
+        assertTrue(delayToNextMorning in (6L * 3600_000L)..(6L * 3600_000L + 10_000L))
+    }
+
+    @Test
+    fun localEngine_resolveDuaForScene_picksMorningDuaAt836Am() {
+        val engine = LocalTimeSceneEngine()
+        val picked = engine.resolveDuaForScene(allDuas, ContextTimeSlot.fromHour(8), isFriday = false)
+        assertEquals(morningDua.id, picked?.id)
     }
 }
