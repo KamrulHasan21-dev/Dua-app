@@ -320,6 +320,14 @@ fun AdaptiveDuaNavGraph(
                         onDismissAiVoiceNote = {
                             scope.launch { app.prefsRepository.saveAiVoiceNoteSeen(true) }
                         },
+                        onRefreshTimeScene = { vm.loadTimeScene(forceRefresh = true) },
+                        onTimeSceneSuggestionClick = { suggestion ->
+                            if (suggestion.actionType == com.example.domain.model.TimeSceneActionType.OPEN_DUA &&
+                                !suggestion.duaId.isNullOrBlank()
+                            ) {
+                                vm.openDuaById(suggestion.duaId)
+                            }
+                        },
                     )
                 }
 

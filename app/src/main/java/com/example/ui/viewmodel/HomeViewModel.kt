@@ -14,7 +14,10 @@ import com.example.data.local.prefs.WidgetConfig
 import com.example.data.remote.TranslationTargetLanguage
 import com.example.data.repository.DuaRepository
 import com.example.data.repository.RecommendationRepository
+import com.example.data.repository.TimeSceneRepository
 import com.example.domain.model.ContextTimeSlot
+import com.example.domain.model.TimeSceneState
+import com.example.domain.recommendation.LocalTimeSceneEngine
 import com.example.widget.WidgetPinHelper
 import com.example.widget.WidgetPinOutcome
 import com.example.widget.WidgetSizePreset
@@ -41,6 +44,8 @@ data class HomeUiState(
     val reason: String = "",
     val source: String = "LOCAL",
     val timeSlot: ContextTimeSlot = ContextTimeSlot.current(),
+    val timeScene: TimeSceneState = LocalTimeSceneEngine().buildLocalScene(emptyList()),
+    val isTimeSceneLoading: Boolean = false,
     val widgetConfig: WidgetConfig = WidgetConfig(),
     val showManualPinInstructions: Boolean = false,
     val feedbackBanner: String? = null,
@@ -54,6 +59,7 @@ class HomeViewModel(
     private val duaRepository: DuaRepository,
     private val recommendationRepository: RecommendationRepository,
     private val prefsRepository: UserPreferencesRepository,
+    private val timeSceneRepository: TimeSceneRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -62,6 +68,7 @@ class HomeViewModel(
     init {
         observeState()
         loadInitialRecommendation()
+        loadTimeScene(forceRefresh = false)
     }
 
     private fun observeState() {
@@ -109,6 +116,28 @@ class HomeViewModel(
                 forceRefresh = false,
                 allowAiCall = false,
             )
+        }
+    }
+
+    fun loadTimeScene(forceRefresh: Boolean = false) {
+        val repo = timeSceneRepository ?: return
+        viewModelScope.launch {
+            if (!forceRefresh) {
+                val immediateLocal = repo.buildImmediateLocalScene()
+                _uiState.update { it.copy(timeScene = immediateLocal, isTimeSceneLoading = true) }
+            } else {
+                _uiState.update { it.copy(isTimeSceneLoading = true) }
+            }
+            val resolved = repo.resolveCurrentTimeScene(forceRefresh = forceRefresh)
+            val notice = if (forceRefresh) resolved.fallbackNoteBn else null
+            _uiState.update {
+                it.copy(
+                    timeScene = resolved,
+                    timeSlot = resolved.scene,
+                    isTimeSceneLoading = false,
+                    feedbackBanner = notice ?: it.feedbackBanner,
+                )
+            }
         }
     }
 
@@ -266,6 +295,7 @@ class HomeViewModel(
                         duaRepository = app.duaRepository,
                         recommendationRepository = app.recommendationRepository,
                         prefsRepository = app.prefsRepository,
+                        timeSceneRepository = app.timeSceneRepository,
                     ) as T
                 }
             }

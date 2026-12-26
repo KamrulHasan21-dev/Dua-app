@@ -206,6 +206,15 @@ class AdaptiveDuaApplication : Application() {
         )
     }
 
+    val timeSceneRepository: com.example.data.repository.TimeSceneRepository by lazy {
+        com.example.data.repository.TimeSceneRepository(
+            duaRepository = duaRepository,
+            prefsRepo = prefsRepository,
+            aiProvider = aiProvider,
+            memoryRepository = aiMemoryRepository,
+        )
+    }
+
     val aiSearchRepository: AiSearchRepository by lazy {
         AiSearchRepository(
             duaRepository = duaRepository,

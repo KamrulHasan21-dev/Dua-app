@@ -65,11 +65,14 @@ import com.example.audio.PlaybackStatus
 import com.example.data.local.db.DuaEntity
 import com.example.data.local.prefs.VoiceSettings
 import com.example.data.remote.TranslationTargetLanguage
+import com.example.domain.model.TimeSceneActionType
+import com.example.domain.model.TimeSceneSuggestion
 import com.example.ui.components.AppLogoBadge
 import com.example.ui.components.AppTopBar
 import com.example.ui.components.ChipItem
 import com.example.ui.components.MosqueIllustration
 import com.example.ui.components.ReferenceFilterChipRow
+import com.example.ui.components.TimeSceneCard
 import com.example.ui.theme.AdaptiveDuaTheme
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.InterFontFamily
@@ -115,6 +118,8 @@ fun HomeScreen(
     onSelectAudioSpeed: (Float) -> Unit = {},
     onSelectAudioRepeat: (Int) -> Unit = {},
     onDismissAiVoiceNote: () -> Unit = {},
+    onRefreshTimeScene: () -> Unit = {},
+    onTimeSceneSuggestionClick: (TimeSceneSuggestion) -> Unit = {},
 ) {
     val extra = LocalAdaptiveColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -319,6 +324,30 @@ fun HomeScreen(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                TimeSceneCard(
+                    state = state.timeScene,
+                    isLoading = state.isTimeSceneLoading,
+                    onRefresh = onRefreshTimeScene,
+                    onSuggestionClick = { suggestion ->
+                        onTimeSceneSuggestionClick(suggestion)
+                        when (suggestion.actionType) {
+                            TimeSceneActionType.OPEN_DUA -> {
+                                val targetId = suggestion.duaId
+                                if (!targetId.isNullOrBlank()) {
+                                    // Handled via onTimeSceneSuggestionClick in AppNavGraph
+                                } else {
+                                    onNavigateLibrary()
+                                }
+                            }
+                            TimeSceneActionType.OPEN_LIBRARY -> onNavigateLibrary()
+                            TimeSceneActionType.OPEN_QURAN -> onNavigateQuran()
+                            TimeSceneActionType.OPEN_AI_CHAT -> onNavigateAiChat()
+                        }
+                    },
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 

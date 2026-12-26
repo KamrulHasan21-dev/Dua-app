@@ -82,6 +82,23 @@ data class AiAgentActionDto(
     @Json(name = "text") val text: String? = null,
 )
 
+@JsonClass(generateAdapter = true)
+data class AiTimeScenePayload(
+    @Json(name = "scene") val scene: String? = null,
+    @Json(name = "headlineBn") val headlineBn: String? = null,
+    @Json(name = "summaryBn") val summaryBn: String? = null,
+    @Json(name = "suggestions") val suggestions: List<AiTimeSceneSuggestionDto>? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AiTimeSceneSuggestionDto(
+    @Json(name = "titleBn") val titleBn: String? = null,
+    @Json(name = "subtitleBn") val subtitleBn: String? = null,
+    @Json(name = "actionType") val actionType: String? = null,
+    @Json(name = "duaId") val duaId: String? = null,
+    @Json(name = "iconKey") val iconKey: String? = null,
+)
+
 // --- Native Gemini REST generateContent DTOs (for Google Search Grounding) ---
 
 @JsonClass(generateAdapter = true)

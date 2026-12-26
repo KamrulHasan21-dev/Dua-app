@@ -1,7 +1,9 @@
 package com.example.data.remote
 
 import com.example.data.local.db.DuaEntity
+import com.example.domain.model.ContextTimeSlot
 import com.example.domain.model.RecommendationContext
+import com.example.domain.model.TimeSceneSuggestion
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -87,6 +89,17 @@ sealed class AiChatAgentResponse {
     data class Failure(val userSafeMessage: String) : AiChatAgentResponse()
 }
 
+sealed class AiTimeSceneResponse {
+    data class Success(
+        val scene: ContextTimeSlot,
+        val headlineBn: String,
+        val summaryBn: String,
+        val suggestions: List<TimeSceneSuggestion>,
+    ) : AiTimeSceneResponse()
+
+    data class Failure(val userSafeMessage: String) : AiTimeSceneResponse()
+}
+
 /**
  * Modular AI provider contract. Providers may ONLY select existing verified Dua IDs,
  * generate clearly-marked fallback translations, return structured search suggestions,
@@ -124,6 +137,14 @@ interface AIProvider {
         catalogSummaryLines: List<String> = emptyList(),
         enableWebSearch: Boolean = true,
     ): AiChatAgentResponse = AiChatAgentResponse.Failure("এই প্রোভাইডার AI চ্যাট সমর্থন করে না।")
+
+    suspend fun determineTimeScene(
+        config: AiApiConfig,
+        context: RecommendationContext,
+        minuteOfHour: Int,
+        candidates: List<DuaEntity>,
+        userMemoryLines: List<String> = emptyList(),
+    ): AiTimeSceneResponse = AiTimeSceneResponse.Failure("এই প্রোভাইডার AI সময় দৃশ্য সমর্থন করে না।")
 
     suspend fun testConnection(config: AiApiConfig): AiConnectionTestResult
 }
