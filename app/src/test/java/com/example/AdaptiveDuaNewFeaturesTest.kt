@@ -125,12 +125,12 @@ class AdaptiveDuaNewFeaturesTest {
     }
 
     @Test
-    fun `openai provider enforces 15s timeout and validates ai search matches strictly`() {
+    fun `openai provider enforces dedicated ai timeouts and validates ai search matches strictly`() {
         val client = OpenAiCompatibleProvider.defaultClient()
-        assertEquals(15_000, client.connectTimeoutMillis)
-        assertEquals(15_000, client.readTimeoutMillis)
-        assertEquals(15_000, client.writeTimeoutMillis)
-        assertEquals(15_000, client.callTimeoutMillis)
+        assertEquals(20_000, client.connectTimeoutMillis)
+        assertEquals(45_000, client.readTimeoutMillis)
+        assertEquals(20_000, client.writeTimeoutMillis)
+        assertEquals(60_000, client.callTimeoutMillis)
 
         val provider = OpenAiCompatibleProvider(client = client)
         val validIds = (1..10).map { "id_$it" }.toSet()
