@@ -267,6 +267,7 @@ class AdaptiveDuaApplication : Application() {
                     WidgetRefreshScheduler.ensureWeeklyCatalogSyncScheduled(this@AdaptiveDuaApplication)
                     val interval = prefsRepository.getRefreshIntervalMinutesSnapshot()
                     WidgetRefreshScheduler.ensureRotationIfWidgetsExist(this@AdaptiveDuaApplication, interval)
+                    com.example.widget.WidgetUpdater.updateAllWidgets(this@AdaptiveDuaApplication, force = true)
                     duaRepository.ensureSeededIfFirstLaunch()
                     ummahApiRepository.syncFullCatalogIfStale()
                 }
